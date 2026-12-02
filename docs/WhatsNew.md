@@ -5,6 +5,12 @@ nav_order: 16
 
 # What's New
 
+## Unreleased
+
+### File-list refresh
+
+*   **Refresh the input folder without reselecting it.** The Convert, Verify, Extract and Recompress tabs each have a new **Refresh** button, and **F5** rescans the active tab. Files added, removed or renamed outside CHD Studio appear immediately without opening the folder picker again; rows the user unchecked stay unchecked and newly found files start checked. The total-files counter also resets when a rescan finds an empty folder.
+
 ## 3.17.1 (2026-11-28)
 
 ### Bug fixes

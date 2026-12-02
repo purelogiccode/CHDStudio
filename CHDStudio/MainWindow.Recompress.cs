@@ -25,6 +25,8 @@ internal partial class MainWindow
         if (string.IsNullOrEmpty(inputFolder) || !Directory.Exists(inputFolder))
             return;
 
+        var deselectedPaths = GetDeselectedPaths(_recompressFiles);
+
         CancellationToken token;
         lock (_ctsLock)
         {
@@ -48,7 +50,7 @@ internal partial class MainWindow
                         FileName = Path.GetRelativePath(inputFolder, f),
                         FullPath = f,
                         FileSize = new FileInfo(f).Length,
-                        IsSelected = true
+                        IsSelected = !deselectedPaths.Contains(f)
                     })
                     .ToList();
 

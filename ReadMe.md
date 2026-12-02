@@ -40,6 +40,7 @@
 ### 💻 Modern Side-by-Side Dashboard
 *   **Dual-Pane Interface**: View your settings and file list on the left, while monitoring real-time process logs on the right.
 *   **Interactive File Selection**: Automatically scans folders and allows you to manually pick exactly which files to process via a detailed file list.
+*   **Refresh Without Reselecting**: **Refresh** or **F5** rescans the active tab for files added, removed or renamed outside the app, keeping manually unchecked rows unchecked and selecting newly found files.
 *   **Optimized File Loader**: Utilizes a chunked loading strategy to maintain UI responsiveness even when scanning directories with thousands of files.
 *   **Resizable Layout**: Includes a built-in grid splitter to adjust the balance between the file explorer and the terminal view.
 

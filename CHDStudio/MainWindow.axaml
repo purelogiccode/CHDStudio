@@ -436,7 +436,14 @@
                                         ItemSpacing="10"
                                         LineSpacing="8"
                                         Margin="0,0,0,10"
-                                        ToolTip.Tip="Select, move, copy or submit files in the conversion list">
+                                        ToolTip.Tip="Refresh, select, move, copy or submit files in the conversion list">
+                                        <Button
+                                            x:Name="RefreshConversionFilesButton"
+                                            AutomationProperties.Name="Refresh source file list"
+                                            Classes="primary"
+                                            Content="_Refresh"
+                                            Click="RefreshFileListButton_Click"
+                                            ToolTip.Tip="Rescan the current input folder for new or removed files (F5)" />
                                         <Button
                                             Classes="primary"
                                             Content="_Select All"
@@ -663,7 +670,14 @@
                                         HorizontalAlignment="Right"
                                         Spacing="10"
                                         Margin="0,0,0,10"
-                                        ToolTip.Tip="Select or deselect all files in the verification list">
+                                        ToolTip.Tip="Refresh or select files in the verification list">
+                                        <Button
+                                            x:Name="RefreshVerificationFilesButton"
+                                            AutomationProperties.Name="Refresh verification file list"
+                                            Classes="primary"
+                                            Content="_Refresh"
+                                            Click="RefreshFileListButton_Click"
+                                            ToolTip.Tip="Rescan the current input folder for new or removed files (F5)" />
                                         <Button Classes="primary" Content="_Select All" Click="SelectAllVerification_Click" ToolTip.Tip="Select all files in the list" />
                                         <Button Classes="primary" Content="_Deselect All" Click="DeselectAllVerification_Click" ToolTip.Tip="Deselect all files in the list" />
                                     </StackPanel>
@@ -883,7 +897,14 @@
                                         HorizontalAlignment="Right"
                                         Spacing="10"
                                         Margin="0,0,0,10"
-                                        ToolTip.Tip="Select or deselect all files in the extraction list">
+                                        ToolTip.Tip="Refresh or select files in the extraction list">
+                                        <Button
+                                            x:Name="RefreshExtractionFilesButton"
+                                            AutomationProperties.Name="Refresh extraction file list"
+                                            Classes="primary"
+                                            Content="_Refresh"
+                                            Click="RefreshFileListButton_Click"
+                                            ToolTip.Tip="Rescan the current input folder for new or removed files (F5)" />
                                         <Button Classes="primary" Content="_Select All" Click="SelectAllExtraction_Click" ToolTip.Tip="Select all files in the list" />
                                         <Button Classes="primary" Content="_Deselect All" Click="DeselectAllExtraction_Click" ToolTip.Tip="Deselect all files in the list" />
                                     </StackPanel>
@@ -1070,7 +1091,14 @@
                                         HorizontalAlignment="Right"
                                         Spacing="10"
                                         Margin="0,0,0,10"
-                                        ToolTip.Tip="Select or deselect all files in the recompression list">
+                                        ToolTip.Tip="Refresh or select files in the recompression list">
+                                        <Button
+                                            x:Name="RefreshRecompressFilesButton"
+                                            AutomationProperties.Name="Refresh recompression file list"
+                                            Classes="primary"
+                                            Content="_Refresh"
+                                            Click="RefreshFileListButton_Click"
+                                            ToolTip.Tip="Rescan the current input folder for new or removed files (F5)" />
                                         <Button Classes="primary" Content="_Select All" Click="SelectAllRecompress_Click" ToolTip.Tip="Select all files in the list" />
                                         <Button Classes="primary" Content="_Deselect All" Click="DeselectAllRecompress_Click" ToolTip.Tip="Deselect all files in the list" />
                                     </StackPanel>

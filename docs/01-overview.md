@@ -16,6 +16,7 @@ Developed by [Pure Logic Code](https://www.purelogiccode.com), the application c
 ### Modern Side-by-Side Dashboard
 - **Dual-pane interface** — settings and file list on the left, real-time terminal-style log on the right.
 - **Interactive file selection** — automatically scans folders; the user picks exactly which files to process via a detailed list with checkboxes.
+- **Refresh without reselecting** — **Refresh** on any input tab (or **F5**) rescans the current folder for files added, removed or renamed outside the app; unchecked rows stay unchecked and new files start checked.
 - **Chunked file loading** — directory scans with thousands of files are loaded in chunks of 100 items at background priority to keep the UI responsive (`MainWindow.axaml.cs:820–975`).
 - **Resizable layout** — built-in grid splitter between file explorer and log view.
 
