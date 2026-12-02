@@ -361,7 +361,7 @@ internal partial class MainWindow : Window, IDisposable
             // _cts), so cancellation here is the normal shutdown path, not an error.
             Log.Debug("MainWindow_LoadedAsync cancelled - window closed during startup");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             LogError("MainWindow_Loaded error", ex);
         }

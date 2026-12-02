@@ -353,15 +353,17 @@ public class MainWindowUiTests
         {
             using var window = new MainWindow(new DonationState());
 
-            foreach (var name in new[]
-                     {
-                         "RefreshConversionFilesButton",
-                         "RefreshVerificationFilesButton",
-                         "RefreshExtractionFilesButton",
-                         "RefreshRecompressFilesButton"
-                     })
+            var buttons = new[]
+                {
+                    "RefreshConversionFilesButton",
+                    "RefreshVerificationFilesButton",
+                    "RefreshExtractionFilesButton",
+                    "RefreshRecompressFilesButton"
+                }
+                .Select(window.FindControl<Button>);
+
+            foreach (var button in buttons)
             {
-                var button = window.FindControl<Button>(name);
                 Assert.NotNull(button);
                 Assert.Equal("_Refresh", button.Content as string);
                 var tip = Assert.IsType<string>(ToolTip.GetTip(button));
