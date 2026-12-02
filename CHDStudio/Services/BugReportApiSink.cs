@@ -107,11 +107,10 @@ internal class BugReportApiSink : ILogEventSink
     {
         if (_recentMessages.Count >= RecentMessageLimit)
         {
-            var stale = new List<string>();
-            foreach (var entry in _recentMessages)
-            {
-                if (now - entry.Value >= DuplicateWindow) stale.Add(entry.Key);
-            }
+            var stale = _recentMessages
+                .Where(entry => now - entry.Value >= DuplicateWindow)
+                .Select(static entry => entry.Key)
+                .ToList();
 
             foreach (var key in stale) _recentMessages.Remove(key);
             if (_recentMessages.Count >= RecentMessageLimit) _recentMessages.Clear();
