@@ -7,6 +7,8 @@ nav_order: 5
 
 The main window has five tabs: **Convert to CHD**, **Verify CHD Files**, **Extract CHD Files**, **Recompress CHD**, and **Explorer**. A terminal-style log view sits on the right, stat cards and the progress bar at the bottom, and a status bar with the CHDSharp and CHDMAN encoder indicators at the very bottom.
 
+Each input tab can rescan its current folder with **Refresh** or **F5**, so files copied, removed or renamed outside CHD Studio appear without opening the folder picker again. Rows you unchecked stay unchecked; newly found files start checked.
+
 Title-bar buttons: **About** (info dialog, scrollable), **AppData** (opens `%LocalAppData%\CHDStudio`), **Exit**. A dismissible donation banner below the title bar offers **Donate** and **I already donated**; the latter stores your donation email locally and checks it against the website's donation API. A confirmed donation hides the banner.
 
 ---

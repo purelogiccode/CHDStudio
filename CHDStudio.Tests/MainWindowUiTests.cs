@@ -87,7 +87,7 @@ public class MainWindowUiTests
             var panel = window.FindControl<WrapPanel>("FailedActionPanel");
 
             Assert.NotNull(panel);
-            Assert.Equal(6, panel.Children.OfType<Button>().Count());
+            Assert.Equal(7, panel.Children.OfType<Button>().Count());
             Assert.Equal(
                 4,
                 panel.Children
@@ -100,6 +100,7 @@ public class MainWindowUiTests
                             or "SubmitSampleButton"
                     )
             );
+            Assert.Contains(panel.Children, child => child is Button { Name: "RefreshConversionFilesButton" });
             Assert.Contains(panel.Children, child => child is Button { Name: "SelectFailedConversionButton" });
             Assert.Contains(panel.Children, child => child is Button { Name: "MoveFailedConversionButton" });
             Assert.Contains(panel.Children, child => child is Button { Name: "CopyFailureDetailsButton" });
@@ -330,6 +331,91 @@ public class MainWindowUiTests
                     "The bin should move with its cue"
                 );
                 Assert.False(button.IsEnabled);
+            }
+            finally
+            {
+                try
+                {
+                    if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                    // Best-effort cleanup only.
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void RefreshButtons_AreAvailableOnEveryInputTab()
+    {
+        UiTestSession.Run(() =>
+        {
+            using var window = new MainWindow(new DonationState());
+
+            foreach (var name in new[]
+                     {
+                         "RefreshConversionFilesButton",
+                         "RefreshVerificationFilesButton",
+                         "RefreshExtractionFilesButton",
+                         "RefreshRecompressFilesButton"
+                     })
+            {
+                var button = window.FindControl<Button>(name);
+                Assert.NotNull(button);
+                Assert.Equal("_Refresh", button.Content as string);
+                var tip = Assert.IsType<string>(ToolTip.GetTip(button));
+                Assert.Contains("F5", tip, StringComparison.Ordinal);
+            }
+        });
+    }
+
+    [Fact]
+    public void RefreshConversionFiles_ReloadsTheFolderAndKeepsUncheckedRowsUnchecked()
+    {
+        UiTestSession.RunAsync(async () =>
+        {
+            var root = Path.Join(
+                Path.GetTempPath(),
+                $"CHDStudio_UiRefresh_{Guid.NewGuid():N}"
+            );
+            Directory.CreateDirectory(root);
+            try
+            {
+                var first = Path.Join(root, "first.iso");
+                await File.WriteAllBytesAsync(first, []);
+
+                using var window = new MainWindow(new DonationState());
+                var inputBox = window.FindControl<TextBox>("ConversionInputFolderTextBox");
+                Assert.NotNull(inputBox);
+                inputBox.Text = root;
+
+                var files = GetConversionFiles(window);
+                var button = window.FindControl<Button>("RefreshConversionFilesButton");
+                Assert.NotNull(button);
+
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitForFileCountAsync(files, 1);
+                Assert.True(files[0].IsSelected);
+
+                files[0].IsSelected = false;
+                await File.WriteAllBytesAsync(Path.Join(root, "second.iso"), []);
+
+                window.RaiseEvent(
+                    new KeyEventArgs
+                    {
+                        RoutedEvent = InputElement.KeyDownEvent,
+                        Key = Key.F5
+                    }
+                );
+                await WaitForFileCountAsync(files, 2);
+
+                var byName = files.ToDictionary(
+                    static file => file.FileName,
+                    StringComparer.Ordinal
+                );
+                Assert.False(byName["first.iso"].IsSelected);
+                Assert.True(byName["second.iso"].IsSelected);
             }
             finally
             {
@@ -626,6 +712,22 @@ public class MainWindowUiTests
             BindingFlags.Instance | BindingFlags.NonPublic
         );
         return Assert.IsType<ObservableCollection<FileItem>>(field?.GetValue(window));
+    }
+
+    /// <summary>Waits for an asynchronous folder scan to publish the expected row count.</summary>
+    /// <param name="files">The file collection being scanned into.</param>
+    /// <param name="expected">The expected number of rows.</param>
+    private static async Task WaitForFileCountAsync(
+        ObservableCollection<FileItem> files,
+        int expected
+    )
+    {
+        for (var attempt = 0; attempt < 100 && files.Count != expected; attempt++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.Equal(expected, files.Count);
     }
 
     /// <summary>Invokes the production control-state update so action buttons reflect the list.</summary>

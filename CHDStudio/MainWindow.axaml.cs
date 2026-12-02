@@ -367,9 +367,16 @@ internal partial class MainWindow : Window, IDisposable
         }
     }
 
-    /// <summary>Handles the F8 hotkey by saving a screenshot of the window.</summary>
+    /// <summary>Handles the F5 file-list refresh and F8 screenshot hotkeys.</summary>
     private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F5)
+        {
+            e.Handled = true;
+            RefreshActiveFileList();
+            return;
+        }
+
         if (e.Key != Key.F8) return;
 
         try
@@ -1436,26 +1443,72 @@ internal partial class MainWindow : Window, IDisposable
     }
 
     /// <summary>Reloads the file list for the currently selected tab.</summary>
-    private void RefreshFileListForActiveTab()
+    /// <returns><see langword="true" /> when the active tab has a rescanable file list.</returns>
+    private bool RefreshFileListForActiveTab()
     {
-        if (MainTabControl.SelectedItem is TabItem selectedTab)
+        if (MainTabControl.SelectedItem is not TabItem selectedTab)
         {
-            switch (selectedTab.Name)
-            {
-                case "ConvertTab":
-                    SafeFireAndForget(LoadFilesForConversionAsync());
-                    break;
-                case "VerifyTab":
-                    SafeFireAndForget(LoadFilesForVerificationAsync());
-                    break;
-                case "ExtractTab":
-                    SafeFireAndForget(LoadFilesForExtractionAsync());
-                    break;
-                case "RecompressTab":
-                    SafeFireAndForget(LoadFilesForRecompressionAsync());
-                    break;
-            }
+            return false;
         }
+
+        switch (selectedTab.Name)
+        {
+            case "ConvertTab":
+                SafeFireAndForget(LoadFilesForConversionAsync());
+                return true;
+            case "VerifyTab":
+                SafeFireAndForget(LoadFilesForVerificationAsync());
+                return true;
+            case "ExtractTab":
+                SafeFireAndForget(LoadFilesForExtractionAsync());
+                return true;
+            case "RecompressTab":
+                SafeFireAndForget(LoadFilesForRecompressionAsync());
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    ///     Rescans the active tab's input folder for files added, removed or renamed outside the
+    ///     application.
+    /// </summary>
+    private void RefreshFileListButton_Click(object? sender, RoutedEventArgs e)
+    {
+        RefreshActiveFileList();
+    }
+
+    /// <summary>Rescans the active tab's input folder unless a batch operation is running.</summary>
+    private void RefreshActiveFileList()
+    {
+        if (Interlocked.CompareExchange(ref _operationRunningState, 0, 0) != 0)
+        {
+            return;
+        }
+
+        if (RefreshFileListForActiveTab())
+        {
+            UpdateStatusBarMessage("Refreshing file list...");
+        }
+    }
+
+    /// <summary>
+    ///     Captures the paths the user unchecked before a rescan, so a refresh keeps those rows
+    ///     unchecked while any newly discovered files start selected.
+    /// </summary>
+    /// <param name="files">The current file list.</param>
+    /// <returns>The full paths of the unchecked files.</returns>
+    private static HashSet<string> GetDeselectedPaths(IEnumerable<FileItem> files)
+    {
+        return files
+            .Where(static file => !file.IsSelected)
+            .Select(static file => file.FullPath)
+            .ToHashSet(
+                OperatingSystem.IsWindows()
+                    ? StringComparer.OrdinalIgnoreCase
+                    : StringComparer.Ordinal
+            );
     }
 
     /// <summary>Scans the conversion input folder and populates the conversion file grid.</summary>
@@ -1466,6 +1519,7 @@ internal partial class MainWindow : Window, IDisposable
         if (string.IsNullOrEmpty(inputFolder) || !Directory.Exists(inputFolder)) return;
 
         var includeSub = SearchSubfoldersConversionCheckBox.IsChecked ?? false;
+        var deselectedPaths = GetDeselectedPaths(_conversionFiles);
 
         CancellationToken token;
         lock (_ctsLock)
@@ -1510,11 +1564,15 @@ internal partial class MainWindow : Window, IDisposable
                             FileName = Path.GetRelativePath(inputFolder, f),
                             FullPath = f,
                             FileSize = new FileInfo(f).Length,
-                            IsSelected = true
+                            IsSelected = !deselectedPaths.Contains(f)
                         })
                     ;
 
-                Dispatcher.UIThread.Invoke(() => _conversionFiles.Clear());
+                Dispatcher.UIThread.Invoke(() =>
+                {
+                    _conversionFiles.Clear();
+                    TotalFilesValue.Text = "0";
+                });
 
                 // Add items in chunks to avoid freezing the UI thread if there are thousands of files
                 const int chunkSize = 100;
@@ -1554,6 +1612,7 @@ internal partial class MainWindow : Window, IDisposable
         if (string.IsNullOrEmpty(inputFolder) || !Directory.Exists(inputFolder)) return;
 
         var includeSub = SearchSubfoldersVerificationCheckBox.IsChecked ?? false;
+        var deselectedPaths = GetDeselectedPaths(_verificationFiles);
 
         CancellationToken token;
         lock (_ctsLock)
@@ -1587,11 +1646,15 @@ internal partial class MainWindow : Window, IDisposable
                         FileName = Path.GetRelativePath(inputFolder, f),
                         FullPath = f,
                         FileSize = new FileInfo(f).Length,
-                        IsSelected = true
+                        IsSelected = !deselectedPaths.Contains(f)
                     })
                     .ToList();
 
-                Dispatcher.UIThread.Invoke(() => _verificationFiles.Clear());
+                Dispatcher.UIThread.Invoke(() =>
+                {
+                    _verificationFiles.Clear();
+                    TotalFilesValue.Text = "0";
+                });
 
                 // Add items in chunks to avoid freezing the UI thread
                 const int chunkSize = 100;
@@ -1631,6 +1694,7 @@ internal partial class MainWindow : Window, IDisposable
         if (string.IsNullOrEmpty(inputFolder) || !Directory.Exists(inputFolder)) return;
 
         var includeSub = SearchSubfoldersExtractionCheckBox.IsChecked ?? false;
+        var deselectedPaths = GetDeselectedPaths(_extractionFiles);
 
         CancellationToken token;
         lock (_ctsLock)
@@ -1664,11 +1728,15 @@ internal partial class MainWindow : Window, IDisposable
                         FileName = Path.GetRelativePath(inputFolder, f),
                         FullPath = f,
                         FileSize = new FileInfo(f).Length,
-                        IsSelected = true
+                        IsSelected = !deselectedPaths.Contains(f)
                     })
                     .ToList();
 
-                Dispatcher.UIThread.Invoke(() => _extractionFiles.Clear());
+                Dispatcher.UIThread.Invoke(() =>
+                {
+                    _extractionFiles.Clear();
+                    TotalFilesValue.Text = "0";
+                });
 
                 // Add items in chunks to avoid freezing the UI thread
                 const int chunkSize = 100;
