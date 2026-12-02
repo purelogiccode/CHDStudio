@@ -168,7 +168,7 @@ Generated cue sheets reference the disc image where it already lies rather than 
 *   **Built-in Encoder**: [CHDSharp](https://www.nuget.org/packages/CHDSharp) (CHDSharpLib 1.7.3) runs in-process on every platform — the automatic fallback behind chdman on Windows and the primary encoder on Linux/macOS.
 *   **No Other Dependencies**: every format above is handled inside the application. There is nothing else to download, and both x64 and ARM64 get the same feature set.
 *   **Library Dependencies**:
-    * [Avalonia](https://avaloniaui.net/) (v12.2.0) - Cross-platform Fluent Design UI framework and controls
+    * [Avalonia](https://avaloniaui.net/) (v12.2.1) - Cross-platform Fluent Design UI framework and controls
     * [CHDSharp](https://www.nuget.org/packages/CHDSharp) (v1.7.3) - Pure C# CHD reading, verification, extraction, and in-process creation (chdman byte-identical output)
     * [CSOSharp](https://www.nuget.org/packages/CSOSharp) (v1.0.2) - Pure C# CSO/CISO decompression (deflate + LZ4)
     * [PBPSharp](https://www.nuget.org/packages/PBPSharp) (v1.1.9 source; NuGet 1.1.8) - Pure C# PBP extraction and SFO parsing
@@ -177,7 +177,7 @@ Generated cue sheets reference the disc image where it already lies rather than 
     * [ISZSharp](https://www.nuget.org/packages/ISZSharp) (v1.0.3) — Pure C# UltraISO ISZ decompression
     * [SharpCompress](https://github.com/adamhathcock/sharpcompress) (v0.50.12) - Archive extraction, and bzip2 decompression for ISZ images
     * [NAudio](https://github.com/naudio/NAudio) (v3.3.0) - MP3 audio track decoding on Windows (Media Foundation); Linux and macOS use `ffmpeg` from `PATH`
-    * [Serilog](https://serilog.net/) (v4.4.0) — Structured diagnostic logging
+    * [Serilog](https://serilog.net/) (v4.4.1) — Structured diagnostic logging
 
 ---
 
@@ -188,7 +188,7 @@ Generated cue sheets reference the disc image where it already lies rather than 
 3.  **Important** (Windows): ensure the tool `.exe` files (including ARM64 variants) remain in the same directory as `CHDStudio.exe`. On Linux and macOS, keep `7zz` next to the app inside the `CHDStudio` folder; nothing else is required because the CHDSharp encoder is built in.
 4.  Launch the application.
 
-Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.17.1_win-x64.zip`, `release_3.17.1_linux-x64.tar.gz` or `release_3.17.1_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
+Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.18.0_win-x64.zip`, `release_3.18.0_linux-x64.tar.gz` or `release_3.18.0_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
 
 Every release bundle is built by GitHub Actions and gets a signed build-provenance attestation. Verify a download with the GitHub CLI:
 

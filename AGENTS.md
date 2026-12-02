@@ -39,7 +39,7 @@ project.
   `net11.0-windows`; the Windows UI and NAudio need it.
 - Node.js 24 - used only for the zero-dependency helper scripts in
   `scripts/ci/`. Do not add npm packages or a `package.json`.
-- Avalonia 12.1 (desktop, Fluent theme, DataGrid); the neutral TFM must keep
+- Avalonia 12.2 (desktop, Fluent theme, DataGrid); the neutral TFM must keep
   building without Windows-only packages so Linux/macOS publishes stay clean.
 
 ## Commands

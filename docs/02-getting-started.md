@@ -18,7 +18,7 @@ nav_order: 3
 
 ### Build (developers)
 - .NET SDK **11.0.x** (`global.json` pins `11.0.0` with `rollForward: latestMajor`)
-- No Windows SDK required — Avalonia 12.1 and the Windows-only NAudio package are restored via NuGet, and the project sets `EnableWindowsTargeting` for the Windows TFM
+- No Windows SDK required — Avalonia 12.2 and the Windows-only NAudio package are restored via NuGet, and the project sets `EnableWindowsTargeting` for the Windows TFM
 - No other global tools required
 
 ---
@@ -70,14 +70,14 @@ The solution contains seven projects:
 | Package | Version | Purpose |
 |---------|---------|---------|
 | CHDSharp | 1.7.3 | Pure C# CHD reading, verification, extraction, and creation (chdman byte-identical output) |
-| Avalonia (+ Desktop, Fluent theme, DataGrid) | 12.2.0 | Cross-platform Fluent Design UI framework and controls |
+| Avalonia (+ Desktop, Fluent theme, DataGrid) | 12.2.1 | Cross-platform Fluent Design UI framework and controls |
 | SharpCompress | 0.50.12 | Archive extraction (7z/rar), and bzip2 decompression for ISZ chunks |
 | NAudio | 3.3.0 | MP3 decoding via Media Foundation |
-| Serilog | 4.4.0 | Structured logging |
+| Serilog | 4.4.1 | Structured logging |
 | Serilog.Sinks.File | 7.0.0 | Rolling file logs |
 | Serilog.Sinks.Debug | 3.0.0 | Debugger sink |
 | SharpZipLib | 1.4.2 | Reference-compatible inflater for PBP PSAR blocks (via PBPSharp) |
-| Meziantou.Analyzer | 3.0.342 | Roslyn analyzers (build-time only) |
+| Meziantou.Analyzer | 3.0.344 | Roslyn analyzers (build-time only) |
 | Roslynator.Analyzers | 5.0.1 | Roslyn analyzers (build-time only) |
 
 ---

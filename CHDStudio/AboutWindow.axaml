@@ -181,7 +181,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the Avalonia UI framework for the cross-platform front end">
-                        <Run Text="Uses " /><Run Text="Avalonia" FontWeight="Bold" /><Run Text=" (v12.2.0) for the cross-platform Fluent Design user interface." />
+                        <Run Text="Uses " /><Run Text="Avalonia" FontWeight="Bold" /><Run Text=" (v12.2.1) for the cross-platform Fluent Design user interface." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -325,7 +325,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses Serilog for structured diagnostic logging">
-                        <Run Text="Uses " /><Run Text="Serilog" FontWeight="Bold" /><Run Text=" (v4.4.0) for structured diagnostic logging." />
+                        <Run Text="Uses " /><Run Text="Serilog" FontWeight="Bold" /><Run Text=" (v4.4.1) for structured diagnostic logging." />
                     </TextBlock>
                     <Button
                         Classes="link"

@@ -5,11 +5,23 @@ nav_order: 16
 
 # What's New
 
-## Unreleased
+## 3.18.0 (2026-12-02)
 
 ### File-list refresh
 
 *   **Refresh the input folder without reselecting it.** The Convert, Verify, Extract and Recompress tabs each have a new **Refresh** button, and **F5** rescans the active tab. Files added, removed or renamed outside CHD Studio appear immediately without opening the folder picker again; rows the user unchecked stay unchecked and newly found files start checked. The total-files counter also resets when a rescan finds an empty folder.
+
+### Bug fixes and maintenance
+
+*   **CodeQL alert #1319 resolved.** The duplicate-report sink now filters stale entries with an explicit LINQ `Where(...).Select(...)` projection instead of an implicitly filtering `foreach` loop; behavior is unchanged.
+*   **Dependencies refreshed.** Avalonia 12.2.1 (desktop, headless, Fluent theme and Inter fonts), Serilog 4.4.1 and Meziantou.Analyzer 3.0.344, plus CodeQL Action 4.39.5 for the CodeQL and Scorecard workflows.
+*   **Post-3.17.1 review.** Every commit after `release_3.17.1` was reviewed; no regressions were found.
+
+### Tests and verification
+
+*   **Test suite:** 1,404 tests pass (1,375 unit, including 31 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** zero open alerts on `master`.
 
 ## 3.17.1 (2026-11-28)
 
