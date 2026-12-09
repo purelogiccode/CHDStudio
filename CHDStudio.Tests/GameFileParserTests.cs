@@ -51,6 +51,24 @@ public class GameFileParserTests : IDisposable
     }
 
     [Fact]
+    public async Task GetReferencedFilesFromCueAsyncTrimsNullTerminatedFileName()
+    {
+        var cuePath = Path.Combine(_tempDir, "nul.cue");
+        const string content =
+            "FILE \"track1.bin\0padding-from-a-fixed-field\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
+        await File.WriteAllTextAsync(cuePath, content);
+
+        var result = await GameFileParser.GetReferencedFilesFromCueAsync(
+            cuePath,
+            static _ => { },
+            CancellationToken.None
+        );
+
+        Assert.Single(result);
+        Assert.Equal(Path.Combine(_tempDir, "track1.bin"), result[0]);
+    }
+
+    [Fact]
     public async Task GetReferencedFilesFromCueAsyncUnquotedFileReturnsReferencedFiles()
     {
         var cuePath = Path.Combine(_tempDir, "game.cue");

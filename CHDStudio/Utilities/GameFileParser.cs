@@ -85,11 +85,11 @@ internal static class GameFileParser
 
                 if (firstQuote != -1 && lastQuote > firstQuote)
                 {
-                    var fileName = trimmedLine.Substring(
-                        firstQuote + 1,
-                        lastQuote - firstQuote - 1
+                    var fileName = PathUtils.TrimAtNullCharacter(
+                        trimmedLine.Substring(firstQuote + 1, lastQuote - firstQuote - 1)
                     );
-                    referencedFiles.Add(Path.Combine(gdiDir, fileName));
+                    if (fileName.Length > 0)
+                        referencedFiles.Add(Path.Combine(gdiDir, fileName));
                 }
                 else
                 {
@@ -107,7 +107,9 @@ internal static class GameFileParser
                         fileName = parts[4];
                     }
 
-                    referencedFiles.Add(Path.Combine(gdiDir, fileName));
+                    fileName = PathUtils.TrimAtNullCharacter(fileName);
+                    if (fileName.Length > 0)
+                        referencedFiles.Add(Path.Combine(gdiDir, fileName));
                 }
             }
         }
@@ -233,6 +235,9 @@ internal static class GameFileParser
                 tail = rest[(nameEnd + 1)..].Trim();
             }
         }
+
+        fileName = PathUtils.TrimAtNullCharacter(fileName);
+        tail = PathUtils.TrimAtNullCharacter(tail);
 
         return !string.IsNullOrWhiteSpace(fileName);
     }
@@ -422,6 +427,8 @@ internal static class GameFileParser
                 fileName = rest;
             }
         }
+
+        fileName = PathUtils.TrimAtNullCharacter(fileName);
 
         return !string.IsNullOrWhiteSpace(fileName);
     }

@@ -974,7 +974,12 @@ internal class ArchiveService
                 }
 
                 throw new InvalidOperationException(
-                    $"{_sevenZipName} extraction failed with exit code {process.ExitCode}. Output: {outputText}"
+                    DescribeSevenZipFailure(
+                        process.ExitCode,
+                        outputText,
+                        _sevenZipName,
+                        Path.GetFileName(archivePath)
+                    )
                 );
             }
 
@@ -994,6 +999,74 @@ internal class ArchiveService
 
             throw;
         }
+    }
+
+    /// <summary>
+    ///     Builds the message for a 7-Zip run that exited with a nonzero status. A signal exit
+    ///     (128 + signal on Unix, for example 137 = SIGKILL) is reported explicitly: the tool
+    ///     printed nothing, so the generic "exit code 137" text left users with no clue about what
+    ///     happened or what to do.
+    /// </summary>
+    /// <param name="exitCode">The process exit code reported by the OS.</param>
+    /// <param name="outputText">The combined standard output and error text.</param>
+    /// <param name="sevenZipName">Name of the executable that ran (7zz, 7za, ...).</param>
+    /// <param name="archiveFileName">File name of the archive being extracted.</param>
+    /// <returns>A user-facing description of the failure.</returns>
+    internal static string DescribeSevenZipFailure(
+        int exitCode,
+        string outputText,
+        string sevenZipName,
+        string archiveFileName
+    )
+    {
+        return DescribeSevenZipFailure(
+            exitCode,
+            outputText,
+            sevenZipName,
+            archiveFileName,
+            !OperatingSystem.IsWindows()
+        );
+    }
+
+    /// <summary>
+    ///     Signal-aware overload of <see cref="DescribeSevenZipFailure(int, string, string, string)" />.
+    ///     The Unix flag is explicit so the message can be tested on any host.
+    /// </summary>
+    /// <param name="exitCode">The process exit code reported by the OS.</param>
+    /// <param name="outputText">The combined standard output and error text.</param>
+    /// <param name="sevenZipName">Name of the executable that ran (7zz, 7za, ...).</param>
+    /// <param name="archiveFileName">File name of the archive being extracted.</param>
+    /// <param name="isUnix">True to interpret codes above 128 as 128 + signal number.</param>
+    /// <returns>A user-facing description of the failure.</returns>
+    internal static string DescribeSevenZipFailure(
+        int exitCode,
+        string outputText,
+        string sevenZipName,
+        string archiveFileName,
+        bool isUnix
+    )
+    {
+        var suffix = string.IsNullOrWhiteSpace(outputText)
+            ? string.Empty
+            : $" Output: {outputText}";
+
+        if (isUnix && exitCode is > 128 and < 160)
+        {
+            var signal = exitCode - 128;
+            var reason = exitCode == 137
+                ? " The system ran out of memory or a security tool stopped the process."
+                : string.Empty;
+
+            return $"{sevenZipName} was terminated by signal {signal} while extracting "
+                + $"'{archiveFileName}' (exit code {exitCode}).{reason} "
+                + "Close other applications and try again, or extract the archive manually with 7-Zip "
+                + "and add the extracted image to the conversion list. On macOS, an unsigned bundled "
+                + "7zz blocked by Gatekeeper can also be stopped this way; allowing the app in "
+                + "System Settings > Privacy & Security clears it."
+                + suffix;
+        }
+
+        return $"{sevenZipName} extraction failed with exit code {exitCode}. Output: {outputText}";
     }
 
     /// <summary>

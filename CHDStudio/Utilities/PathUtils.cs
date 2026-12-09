@@ -168,6 +168,26 @@ internal static class PathUtils
     }
 
     /// <summary>
+    ///     Removes the NUL characters a descriptor can carry into a referenced file name. Alcohol
+    ///     descriptors and some cue writers store names in fixed-size, NUL-padded fields, so the
+    ///     combined path contains an embedded NUL that every <see cref="Path" /> helper accepts but
+    ///     <see cref="FileInfo" /> and the file APIs reject with "Null character in path". Only the
+    ///     text before the first NUL can be a real file name, so that is what this returns.
+    /// </summary>
+    /// <param name="pathOrName">Path or file name read from a descriptor.</param>
+    /// <returns>The text before the first NUL, with padding spaces removed; unchanged otherwise.</returns>
+    internal static string TrimAtNullCharacter(string pathOrName)
+    {
+        if (string.IsNullOrEmpty(pathOrName)) return pathOrName;
+
+        var nul = pathOrName.IndexOf('\0');
+        if (nul < 0) return pathOrName;
+
+        // Fixed-size descriptor fields pad the unused tail with NULs and sometimes spaces.
+        return pathOrName[..nul].TrimEnd(' ', '\t');
+    }
+
+    /// <summary>
     ///     Sanitizes a file name by replacing invalid characters with underscores.
     ///     Also removes trailing periods which are problematic on Windows.
     /// </summary>

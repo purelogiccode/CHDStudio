@@ -441,6 +441,15 @@ internal static class SelectedInputMover
             if (File.Exists(descriptor)) companions.Add(descriptor);
         }
 
+        // A fixed-size descriptor field can leave a NUL terminator on a referenced name; every
+        // file API rejects such a path, so drop only the NUL tail before the set is moved.
+        companions =
+        [
+            .. companions
+                .Select(PathUtils.TrimAtNullCharacter)
+                .Where(static companion => companion.Length > 0)
+        ];
+
         companions.RemoveAll(companion => PathComparer.Equals(companion, input));
         return companions;
     }

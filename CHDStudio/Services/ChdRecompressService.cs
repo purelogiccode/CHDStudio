@@ -75,7 +75,142 @@ internal static class ChdRecompressService
             NoMetadataUpgrade = !upgradeMetadata
         };
 
-        ChdEncoder.Copy(sourcePath, outputPath, codecTags, options, token);
+        try
+        {
+            ChdEncoder.Copy(sourcePath, outputPath, codecTags, options, token);
+        }
+        catch (Exception ex)
+            when (ex is not OperationCanceledException and not OutOfMemoryException
+                && IsSourceReadFailure(ex)
+            )
+        {
+            throw new InvalidDataException(
+                DescribeSourceReadFailure(sourcePath, parentPath, ex),
+                ex
+            );
+        }
+    }
+
+    /// <summary>
+    ///     Returns the chdman <c>-c</c> codec argument for recompressing a source with the given
+    ///     preset, or <see langword="null" /> when chdman should keep the source's codecs. Used by
+    ///     the chdman fallback when the built-in decoder cannot read a hunk of the source.
+    /// </summary>
+    /// <param name="sourcePath">Source CHD path (standalone or child).</param>
+    /// <param name="parentPath">Optional parent of a child source.</param>
+    /// <param name="preset">Codec preset selected for the output.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The codec list for chdman, or null to use chdman's default.</returns>
+    internal static string? GetChdmanCodecArgument(
+        string sourcePath,
+        string? parentPath,
+        ChdCompressionPreset preset,
+        CancellationToken token
+    )
+    {
+        var openError = ChdFile.Open(sourcePath, parentPath, out var source, token);
+        if (openError != ChdError.Chderrnone || source is null)
+            return null;
+
+        using (source)
+        {
+            var command = DetectCommand(source);
+            if (!ChdCompressionPresets.IsSupported(preset, command))
+                preset = ChdCompressionPreset.Compatible;
+
+            DiscPlatform? platform = null;
+            if (
+                preset == ChdCompressionPreset.Auto
+                && command is "createcd" or "createdvd"
+            )
+            {
+                platform = DiscDetector.Detect(source).Platform;
+            }
+
+            return ChdCompressionPresets.GetChdmanCodecArgument(preset, command, platform);
+        }
+    }
+
+    /// <summary>
+    ///     Returns whether a copy failure came from reading the source CHD, as opposed to
+    ///     compressing or writing the output. Both a damaged hunk (decompression error) and a
+    ///     storage read failure qualify: chdman's read path propagates both, and both can be
+    ///     retried through the chdman copy fallback.
+    /// </summary>
+    /// <param name="exception">The failure raised by the encoder.</param>
+    /// <returns>True when the source data could not be read.</returns>
+    internal static bool IsSourceReadFailure(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is not InvalidDataException)
+                continue;
+
+            if (
+                current.Message.Contains("Chderrdecompressionerror", StringComparison.Ordinal)
+                || current.Message.Contains("Decompression failed", StringComparison.Ordinal)
+                || current.Message.Contains("Chderrreaderror", StringComparison.Ordinal)
+                || current.Message.Contains("Read failed", StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Builds the explanation for a recompression whose source data could not be decoded. The
+    ///     library message names the hunk; the rest tells the user whether the file (or a child's
+    ///     parent) is the problem and how to confirm it, instead of surfacing a bare
+    ///     "Decompression failed".
+    /// </summary>
+    /// <param name="sourcePath">Source CHD that could not be read.</param>
+    /// <param name="parentPath">Parent selected for a child source, or null.</param>
+    /// <param name="exception">The encoder's failure.</param>
+    /// <returns>A user-facing failure description.</returns>
+    internal static string DescribeSourceReadFailure(
+        string sourcePath,
+        string? parentPath,
+        Exception exception
+    )
+    {
+        var fileName = Path.GetFileName(sourcePath);
+        if (IsStorageReadFailure(exception))
+        {
+            return $"The source CHD could not be read from storage: {exception.Message} "
+                   + $"'{fileName}' may be on a failing or disconnected drive. Reconnect it and try again; "
+                   + "if the read keeps failing, copy the file to a local disk and verify it on the Verify tab before recompressing.";
+        }
+
+        var parentHint = string.IsNullOrWhiteSpace(parentPath)
+            ? "If this is a child CHD, select its correct parent on the Recompress tab."
+            : $"This is a child CHD; check that the selected parent ('{Path.GetFileName(parentPath)}') is the one it was created against.";
+
+        return $"The source CHD's data could not be read: {exception.Message} "
+               + $"'{fileName}' is damaged or truncated, or it references hunks its parent does not contain. "
+               + "Verify the file on the Verify tab (or with chdman verify), or re-create/re-download it, before recompressing. "
+               + parentHint;
+    }
+
+    /// <summary>Returns whether the failure is a storage read error rather than a damaged hunk.</summary>
+    /// <param name="exception">The encoder's failure.</param>
+    /// <returns>True for a file-level read failure.</returns>
+    private static bool IsStorageReadFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (
+                current.Message.Contains("Chderrreaderror", StringComparison.Ordinal)
+                || current.Message.Contains("I/O error reading", StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Selects the creation command that matches the source media type.</summary>

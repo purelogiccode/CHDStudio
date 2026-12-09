@@ -48,6 +48,104 @@ public class ChdRecompressServiceTests : IDisposable
     }
 
     [Fact]
+    public void IsSourceReadFailure_RecognizesHunkReadFailures()
+    {
+        var failure = new InvalidDataException(
+            "Failed to read hunk 16105 from source CHD: Decompression failed (Chderrdecompressionerror)"
+        );
+
+        Assert.True(ChdRecompressService.IsSourceReadFailure(failure));
+        Assert.True(
+            ChdRecompressService.IsSourceReadFailure(
+                new InvalidOperationException("outer", failure)
+            )
+        );
+        Assert.False(
+            ChdRecompressService.IsSourceReadFailure(
+                new InvalidDataException("Failed to read hunk 7 from source CHD: invalid parameter")
+            )
+        );
+        Assert.False(ChdRecompressService.IsSourceReadFailure(new IOException("disk full")));
+        Assert.True(
+            ChdRecompressService.IsSourceReadFailure(
+                new InvalidDataException(
+                    "Failed to read hunk 7 from source CHD (zlib): Read failed (Chderrreaderror) - I/O error reading compressed hunk data at offset 0x1F4"
+                )
+            )
+        );
+    }
+
+    [Fact]
+    public void DescribeSourceReadFailure_ExplainsStorageReadError()
+    {
+        var failure = new InvalidDataException(
+            "Failed to read hunk 7 from source CHD (zlib): Read failed (Chderrreaderror) - I/O error reading compressed hunk data at offset 0x1F4"
+        );
+
+        var message = ChdRecompressService.DescribeSourceReadFailure(
+            PathFor("Driv3r (USA).chd"),
+            null,
+            failure
+        );
+
+        Assert.Contains("could not be read from storage", message, StringComparison.Ordinal);
+        Assert.Contains("disconnected drive", message, StringComparison.Ordinal);
+        Assert.Contains("Verify tab", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GetChdmanCodecArgument_DvdCompatiblePreset_ReturnsZlib()
+    {
+        File.WriteAllBytes(PathFor("codec.iso"), new byte[2048 * 32]);
+        var sourcePath = PathFor("codec-source.chd");
+        ChdSharpEncoderService.Encode(
+            "createdvd",
+            PathFor("codec.iso"),
+            sourcePath,
+            false,
+            2,
+            CancellationToken.None
+        );
+
+        Assert.Equal(
+            "zlib",
+            ChdRecompressService.GetChdmanCodecArgument(
+                sourcePath,
+                null,
+                ChdCompressionPreset.Compatible,
+                CancellationToken.None
+            )
+        );
+        Assert.Null(
+            ChdRecompressService.GetChdmanCodecArgument(
+                sourcePath,
+                null,
+                ChdCompressionPreset.Default,
+                CancellationToken.None
+            )
+        );
+    }
+
+    [Fact]
+    public void DescribeSourceReadFailure_ExplainsCorruptSourceAndParent()
+    {
+        var failure = new InvalidDataException(
+            "Failed to read hunk 16105 from source CHD: Decompression failed (Chderrdecompressionerror)"
+        );
+
+        var message = ChdRecompressService.DescribeSourceReadFailure(
+            PathFor("Driv3r (USA).chd"),
+            PathFor("parent.chd"),
+            failure
+        );
+
+        Assert.Contains("Driv3r (USA).chd", message, StringComparison.Ordinal);
+        Assert.Contains("Failed to read hunk 16105", message, StringComparison.Ordinal);
+        Assert.Contains("parent.chd", message, StringComparison.Ordinal);
+        Assert.Contains("Verify the file", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Recompress_DvdWithCompatiblePreset_UsesZlibAndVerifies()
     {
         var isoPath = PathFor("disc.iso");

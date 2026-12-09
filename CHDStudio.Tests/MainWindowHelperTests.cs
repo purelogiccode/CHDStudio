@@ -34,6 +34,40 @@ public class MainWindowHelperTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    [Fact]
+    public void BuildChdmanCopyArguments_IncludesParentAndCodecs()
+    {
+        var args = MainWindow.BuildChdmanCopyArguments(
+            @"C:\in\game.chd",
+            @"C:\out\game.chd",
+            @"C:\in\parent.chd",
+            "cdlz,cdzl",
+            8
+        );
+
+        Assert.Equal(
+            "copy -i \"C:\\in\\game.chd\" -o \"C:\\out\\game.chd\" -f -np 8 -ip \"C:\\in\\parent.chd\" -c cdlz,cdzl",
+            args
+        );
+    }
+
+    [Fact]
+    public void BuildChdmanCopyArguments_OmitsOptionalPartsAndClampsCores()
+    {
+        var args = MainWindow.BuildChdmanCopyArguments(
+            @"C:\in\game.chd",
+            @"C:\out\game.chd",
+            null,
+            null,
+            999
+        );
+
+        Assert.Equal(
+            "copy -i \"C:\\in\\game.chd\" -o \"C:\\out\\game.chd\" -f -np 64",
+            args
+        );
+    }
+
     [Theory]
     [InlineData(59, false)]
     [InlineData(61, true)]

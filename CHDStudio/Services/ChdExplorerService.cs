@@ -286,9 +286,29 @@ internal sealed class ChdExplorerService : IDisposable
         if (offset < entry.Size)
         {
             throw new InvalidDataException(
-                $"Unexpected end of data while extracting '{entry.Name}': expected {entry.Size} bytes, got {offset}."
+                DescribeShortRead(entry, offset, _container.VolumeSize)
             );
         }
+    }
+
+    /// <summary>
+    ///     Builds the error for an entry whose data ended before its declared size. A zero-byte read
+    ///     usually means the entry table points at a sector the image cannot provide (a truncated
+    ///     or damaged CHD, or a file system parser that does not match the disc), so the message
+    ///     names the entry's location instead of only the byte counts.
+    /// </summary>
+    /// <param name="entry">The entry that could not be read completely.</param>
+    /// <param name="readBytes">The number of bytes that were read before the data ended.</param>
+    /// <param name="volumeBytes">Total size of the CHD's decompressed image, for context.</param>
+    /// <returns>A user-facing description of the failure.</returns>
+    internal static string DescribeShortRead(FileEntry entry, ulong readBytes, ulong volumeBytes)
+    {
+        var location =
+            $"entry LBA {entry.Lba}, size {entry.Size} bytes, image size {volumeBytes} bytes";
+
+        return readBytes == 0
+            ? $"The image returned no data for '{entry.Name}' ({location}). The file system entry points outside the data the CHD can provide, which usually means the image is truncated or damaged, or the selected console type does not match the disc. Try another file system parser, or verify the CHD."
+            : $"Unexpected end of data while extracting '{entry.Name}': expected {entry.Size} bytes, got {readBytes} ({location}). The CHD is truncated or damaged.";
     }
 
     /// <summary>

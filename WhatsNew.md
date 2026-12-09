@@ -5,6 +5,28 @@ nav_order: 16
 
 # What's New
 
+## 3.19.0 (2026-12-09)
+
+### Bug fixes
+
+*   **Compressed archives whose extractor is killed no longer report a bare exit code.** When the bundled 7-Zip fallback is terminated by the operating system (Unix exit code 137, SIGKILL - usually macOS memory pressure or a security tool blocking the unsigned `7zz`), the error now names the signal, explains the likely cause and gives the remediation (close other applications, extract manually, or allow the app in System Settings > Privacy & Security).
+*   **A descriptor path containing a NUL character no longer aborts the batch.** Fixed-size descriptor fields can leave a NUL terminator on a referenced file name; the size pre-flight now trims it before use and treats an unrepresentable path as best-effort. `GameFileParser`, `SelectedInputMover` and `ConversionReport` apply the same normalization.
+*   **A damaged single-file installation now fails with an explanation instead of a crash.** Startup probes the bundled managed libraries before building the main window and, when one cannot be loaded, shows a dialog and writes `startup-error.log` naming the missing assembly and the extract/reinstall remedy. This covers the `FileNotFoundException: VideoGameFileSystemParser` reports from incomplete 3.12.0 installations.
+*   **CHD Explorer extraction errors identify the entry and the likely cause.** A zero-byte read now reports the entry name, LBA, declared size and image size, and suggests another file-system parser or verifying the CHD, instead of only "expected N bytes, got 0".
+*   **Recompression reads valid CHD maps that chdman accepts.** CHDSharp 1.7.4 resolves a `COMPRESSION_SELF` hunk recursively like chdman's `read_hunk`, including a SELF entry that references a `PARENT` entry; the previous library returned `Chderrdecompressionerror` for that map. When the built-in decoder still fails, the app retries the copy with the bundled chdman, and a storage read failure is reported separately from a damaged hunk.
+*   **Actionable encoder diagnostics.** `ChdEncoder.Copy` names the failing hunk's codec and the codec-level detail (for example a CRC16 mismatch), and compressed-hunk I/O failures return `Chderrreaderror` instead of a decompression error.
+
+### Dependencies
+
+*   **CHDSharp 1.7.4.** chdman read-path parity for SELF-to-PARENT hunks, correct read-error classification and codec/diagnostic details in copy failures; no encoder-output or public API changes. Published on NuGet.
+
+### Tests and verification
+
+*   **Test suite:** 1,426 tests pass (1,397 unit, including 31 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **CHDSharp dependency:** 4,227 library + 456 encoder tests per target framework, 3,174/3,174 battle checks against chdman 0.289, and 12 real CD/DVD CHDs verified and copied with parity.
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.18.0 (2026-12-02)
 
 ### File-list refresh

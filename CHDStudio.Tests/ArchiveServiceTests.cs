@@ -31,6 +31,38 @@ public class ArchiveServiceTests : IDisposable
     }
 
     [Fact]
+    public void DescribeSevenZipFailureReportsSignalKill()
+    {
+        var message = ArchiveService.DescribeSevenZipFailure(
+            137,
+            string.Empty,
+            "7zz",
+            "Fear Effect (Europe) (Disc 3).7z",
+            isUnix: true
+        );
+
+        Assert.Contains("signal 9", message, StringComparison.Ordinal);
+        Assert.Contains("137", message, StringComparison.Ordinal);
+        Assert.Contains("memory", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Fear Effect (Europe) (Disc 3).7z", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DescribeSevenZipFailureKeepsGenericMessageForNormalExitCodes()
+    {
+        var message = ArchiveService.DescribeSevenZipFailure(
+            2,
+            "Cannot open the file as archive",
+            "7zz",
+            "set.7z",
+            isUnix: true
+        );
+
+        Assert.StartsWith("7zz extraction failed with exit code 2", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("signal", message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task ExtractArchiveAsyncMissingFileReturnsFailureAndLogsWarning()
     {
         var service = new ArchiveService("7za.exe", false);

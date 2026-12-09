@@ -106,6 +106,38 @@ public class ConversionReportTests : IDisposable
     }
 
     [Fact]
+    public async Task GetSourceBytesAsync_CueWithNullTerminatedNameCountsTheRealFile()
+    {
+        var binPath = Path.Join(_tempDir, "game.bin");
+        await File.WriteAllBytesAsync(binPath, new byte[2048]);
+        var cuePath = Path.Join(_tempDir, "game.cue");
+        await File.WriteAllTextAsync(
+            cuePath,
+            "FILE \"game.bin\0padding\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
+        );
+
+        var bytes = await ConversionReport.GetSourceBytesAsync(
+            [cuePath],
+            CancellationToken.None
+        );
+
+        Assert.Equal(new FileInfo(cuePath).Length + 2048, bytes);
+    }
+
+    [Fact]
+    public async Task GetSourceBytesByInputAsync_PathWithNullCharacterDoesNotThrow()
+    {
+        var invalidPath = Path.Join(_tempDir, "broken\0image.iso");
+
+        var bytes = await ConversionReport.GetSourceBytesByInputAsync(
+            [invalidPath],
+            CancellationToken.None
+        );
+
+        Assert.Equal(0, bytes[invalidPath]);
+    }
+
+    [Fact]
     public async Task WriteFailureReportAsync_WritesEveryFailedInput()
     {
         var first = Path.Join(_tempDir, "first.cue");

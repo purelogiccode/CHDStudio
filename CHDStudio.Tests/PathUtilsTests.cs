@@ -36,6 +36,17 @@ public class PathUtilsTests
         Assert.Equal("game…iso", result);
     }
 
+    [Theory]
+    [InlineData("game.bin", "game.bin")]
+    [InlineData("game.bin\0", "game.bin")]
+    [InlineData("game.bin\0ignored-padding", "game.bin")]
+    [InlineData("game.bin\0   ", "game.bin")]
+    [InlineData("", "")]
+    public void TrimAtNullCharacterRemovesDescriptorPadding(string input, string expected)
+    {
+        Assert.Equal(expected, PathUtils.TrimAtNullCharacter(input));
+    }
+
     [Fact]
     public void GetSafeTempFileNameReturnsCorrectPath()
     {

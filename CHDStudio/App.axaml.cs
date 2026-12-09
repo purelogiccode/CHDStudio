@@ -85,6 +85,28 @@ public class App : Application
                 return;
             }
 
+            // A damaged installation (a partial copy of the single-file bundle, an interrupted
+            // download) makes the compiled XAML fail with FileNotFoundException while the main
+            // window is built. Probe the bundled libraries first so the user gets an explanation
+            // and a remedy instead of an anonymous crash report.
+            if (!StartupDiagnostics.TryVerifyBundledAssemblies(out var startupError))
+            {
+                var message = StartupDiagnostics.BuildMissingAssemblyMessage(startupError);
+                Log.Error("{Message}", message);
+                Program.WriteStartupFailure(message);
+
+                var dialog = new MessageDialog(
+                    message,
+                    AppConfig.ApplicationName,
+                    MessageBoxButton.Ok,
+                    MessageBoxImage.Error
+                );
+                dialog.Closed += (_, _) => desktop.Shutdown();
+                desktop.MainWindow = dialog;
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             desktop.MainWindow = new MainWindow();
         }

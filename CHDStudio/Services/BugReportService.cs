@@ -38,6 +38,12 @@ internal class BugReportService
         // chdman failing on a user file is routine and the built-in CHDSharp fallback usually
         // succeeds. When both encoders fail, the classified LogError below reports the real cause.
         "chdman failed for",
+        // The chdman copy fallback runs after the built-in decoder failed on a source hunk; a
+        // chdman failure there is the same damaged-file condition the caller already reports.
+        "chdman copy failed",
+        // Reading the source header to map the preset for the same fallback fails on the same
+        // damaged file; the caller logs the classified failure.
+        "Could not resolve the codec preset",
         "Falling back to the built-in CHDSharp",
         // chdman-side failures on user data: its exit summary and C++ runtime crashes.
         // CHDSharp and PBPSharp extraction failures are intentionally NOT excluded —
@@ -63,6 +69,9 @@ internal class BugReportService
         // user-data/environment problems; the app already shows per-cause guidance.
         "Error parsing input file",
         "failed due to an I/O error",
+        // A recompression source read failing at the storage layer (failing disk, disconnected
+        // drive) is an environment condition; the message names the reconnect/local-copy remedy.
+        "could not be read from storage",
         // Skip notices for files whose content does not match their extension (incomplete
         // downloads etc.); skipping is the intended behaviour.
         "and it is not a usable disc image",
@@ -151,6 +160,9 @@ internal class BugReportService
         // A release bundle missing one of the app's own managed libraries cannot load optional
         // functionality. The size pre-flight degrades gracefully; this is an installation issue.
         "Could not load file or assembly 'MDSSharp",
+        // A damaged single-file bundle (partial copy, interrupted download) fails the startup
+        // probe before the main window is built; the app shows the extraction/reinstall remedy.
+        "Could not load a bundled application library",
         // Windows privilege failures while opening the output file are storage/permission
         // conditions (for example a restricted root directory), not an encoder defect.
         "A required privilege is not held by the client",
@@ -354,6 +366,52 @@ internal class BugReportService
                     "Unable to load shared library",
                     StringComparison.OrdinalIgnoreCase
                 )
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Returns whether an exception was caused by one of the app's own managed assemblies
+    ///     failing to load. The primary bundles are single-file, so a missing managed library means
+    ///     the installation is incomplete or damaged (a partial copy or an interrupted download),
+    ///     not an application defect.
+    /// </summary>
+    /// <param name="exception">The exception to inspect, including its inner exceptions.</param>
+    /// <returns>True when a managed dependency could not be loaded.</returns>
+    internal static bool IsMissingBundledAssembly(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (
+                current
+                is not (
+                    FileNotFoundException
+                    or FileLoadException
+                    or BadImageFormatException
+                    or TypeLoadException
+                )
+            )
+            {
+                continue;
+            }
+
+            var message = current.Message;
+            if (
+                message.Contains("Could not load file or assembly", StringComparison.OrdinalIgnoreCase)
+                || message.Contains(
+                    "Could not load the file or assembly",
+                    StringComparison.OrdinalIgnoreCase
+                )
+                || message.Contains(
+                    "The located assembly's manifest definition",
+                    StringComparison.OrdinalIgnoreCase
+                )
+                || message.Contains("Could not load type", StringComparison.OrdinalIgnoreCase)
             )
             {
                 return true;

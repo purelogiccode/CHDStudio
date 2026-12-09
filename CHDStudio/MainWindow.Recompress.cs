@@ -434,20 +434,58 @@ internal partial class MainWindow
 
             try
             {
-                await Task.Run(
-                    () =>
-                        ChdRecompressService.Recompress(
+                try
+                {
+                    await Task.Run(
+                        () =>
+                            ChdRecompressService.Recompress(
+                                sourcePath,
+                                staging,
+                                preset,
+                                resolution.ParentPath,
+                                upgradeMetadata,
+                                cores,
+                                token,
+                                progress.ReportHunk
+                            ),
+                        token
+                    );
+                }
+                catch (InvalidDataException ex)
+                    when (ChdRecompressService.IsSourceReadFailure(ex)
+                          && _isChdmanAvailable
+                          && !_chdmanUnusableThisBatch)
+                {
+                    // The built-in decoder could not decompress a source hunk. chdman is the
+                    // reference implementation and retries the read with different code, so give
+                    // it one chance before telling the user the file is unreadable.
+                    LogWarning(
+                        $" The built-in decoder could not read the source CHD ({ex.Message})."
+                    );
+                    if (
+                        await TryRecompressWithChdmanAsync(
                             sourcePath,
                             staging,
                             preset,
                             resolution.ParentPath,
-                            upgradeMetadata,
                             cores,
-                            token,
-                            progress.ReportHunk
-                        ),
-                    token
-                );
+                            token
+                        )
+                    )
+                    {
+                        LogMessage(
+                            $" {_chdmanResolvedName} successfully recompressed {Path.GetFileName(sourcePath)}."
+                        );
+                    }
+                    else
+                    {
+                        LogError(
+                            $" Failed to recompress '{Path.GetFileName(sourcePath)}': {ex.Message}"
+                        );
+                        TryBestEffortDelete(staging);
+                        return false;
+                    }
+                }
             }
             finally
             {
@@ -530,5 +568,95 @@ internal partial class MainWindow
             LogError($" Failed to recompress '{Path.GetFileName(sourcePath)}': {ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    ///     Builds the command-line arguments for chdman's <c>copy</c> command, used when the
+    ///     built-in decoder cannot read a source hunk.
+    /// </summary>
+    /// <param name="sourcePath">Source CHD.</param>
+    /// <param name="outputPath">Destination CHD.</param>
+    /// <param name="parentPath">Parent of a child source, or null.</param>
+    /// <param name="codecArgument">Value for chdman's -c option, or null to keep the source codecs.</param>
+    /// <param name="processors">Worker count for chdman's -np option.</param>
+    /// <returns>The argument string.</returns>
+    internal static string BuildChdmanCopyArguments(
+        string sourcePath,
+        string outputPath,
+        string? parentPath,
+        string? codecArgument,
+        int processors
+    )
+    {
+        var args =
+            $"copy -i \"{sourcePath}\" -o \"{outputPath}\" -f -np {Math.Clamp(processors, 1, 64)}";
+        if (!string.IsNullOrWhiteSpace(parentPath))
+            args += $" -ip \"{parentPath}\"";
+        if (!string.IsNullOrWhiteSpace(codecArgument))
+            args += $" -c {codecArgument}";
+        return args;
+    }
+
+    /// <summary>
+    ///     Runs chdman's copy command as a fallback when the built-in decoder cannot read the
+    ///     source CHD. The result is verified by the caller like any other recompressed output.
+    /// </summary>
+    /// <param name="sourcePath">Source CHD.</param>
+    /// <param name="outputPath">Staging path for the recompressed CHD.</param>
+    /// <param name="preset">Selected compression preset.</param>
+    /// <param name="parentPath">Parent of a child source, or null.</param>
+    /// <param name="cores">Worker count.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>True when chdman produced the output file.</returns>
+    private async Task<bool> TryRecompressWithChdmanAsync(
+        string sourcePath,
+        string outputPath,
+        ChdCompressionPreset preset,
+        string? parentPath,
+        int cores,
+        CancellationToken token
+    )
+    {
+        if (
+            !_isChdmanAvailable
+            || string.IsNullOrEmpty(_chdmanExePath)
+            || !File.Exists(_chdmanExePath)
+        )
+        {
+            return false;
+        }
+
+        string? codecArgument = null;
+        try
+        {
+            codecArgument = ChdRecompressService.GetChdmanCodecArgument(
+                sourcePath,
+                parentPath,
+                preset,
+                token
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogWarning(
+                $" Could not resolve the codec preset for {_chdmanResolvedName} ({ex.Message}); keeping the source codecs."
+            );
+        }
+
+        var args = BuildChdmanCopyArguments(
+            sourcePath,
+            outputPath,
+            parentPath,
+            codecArgument,
+            cores
+        );
+        LogMessage($" Retrying with {_chdmanResolvedName}: copy {Path.GetFileName(sourcePath)}");
+
+        return await RunChdmanExtractAsync(_chdmanExePath, args, token).ConfigureAwait(false)
+               && File.Exists(outputPath);
     }
 }

@@ -80,7 +80,7 @@ internal static class ConversionReport
 
     /// <summary>Adds up the lengths of the paths in a source set.</summary>
     /// <param name="sourceFiles">Paths to measure.</param>
-    /// <returns>The total size in bytes; missing files contribute nothing.</returns>
+    /// <returns>The total size in bytes; missing or unrepresentable paths contribute nothing.</returns>
     private static long SumSourceSetBytes(HashSet<string> sourceFiles)
     {
         long total = 0;
@@ -93,6 +93,13 @@ internal static class ConversionReport
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // A file that vanished while the folder was scanned simply does not contribute.
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+            {
+                // A descriptor can carry a path the filesystem APIs reject (a NUL terminator left
+                // by a fixed-size field, invalid characters). Size accounting is best effort, so
+                // such an entry contributes nothing instead of aborting the whole batch.
+                Logger.Debug(ex, "Ignoring unrepresentable source path {File}", file);
             }
         }
 
@@ -340,6 +347,11 @@ internal static class ConversionReport
     /// <param name="sourceFiles">Set that receives every source path.</param>
     private static void AddFile(string file, HashSet<string> sourceFiles)
     {
+        // Descriptor fields can carry a trailing NUL terminator; every Path helper tolerates it
+        // but FileInfo does not, so normalize before the path enters the set.
+        file = PathUtils.TrimAtNullCharacter(file);
+        if (string.IsNullOrWhiteSpace(file)) return;
+
         List<string>? volumes;
         try
         {

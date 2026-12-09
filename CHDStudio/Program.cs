@@ -28,6 +28,11 @@ internal static class Program
             WriteStartupFailure(ex);
             return 1;
         }
+        catch (Exception ex) when (BugReportService.IsMissingBundledAssembly(ex))
+        {
+            WriteStartupFailure(StartupDiagnostics.BuildMissingAssemblyMessage(ex.Message));
+            return 1;
+        }
     }
 
     /// <summary>
@@ -51,16 +56,29 @@ internal static class Program
     /// <param name="exception">The native-library exception that stopped startup.</param>
     private static void WriteStartupFailure(Exception exception)
     {
-        var message = new StringBuilder()
-            .AppendLine("CHD Studio could not start because a required native library is missing.")
-            .AppendLine()
-            .AppendLine(GetNativeLibraryHint())
-            .AppendLine()
-            .AppendLine($"Executable folder: {AppContext.BaseDirectory}")
-            .AppendLine()
-            .AppendLine(exception.ToString())
-            .ToString();
+        WriteStartupFailure(
+            new StringBuilder()
+                .AppendLine(
+                    "CHD Studio could not start because a required native library is missing."
+                )
+                .AppendLine()
+                .AppendLine(GetNativeLibraryHint())
+                .AppendLine()
+                .AppendLine($"Executable folder: {AppContext.BaseDirectory}")
+                .AppendLine()
+                .AppendLine(exception.ToString())
+                .ToString()
+        );
+    }
 
+    /// <summary>
+    ///     Writes an arbitrary startup failure to stderr and to <c>startup-error.log</c>. The
+    ///     desktop lifetime has no console when the app is a WinExe, so the log file is the copy
+    ///     that survives for support.
+    /// </summary>
+    /// <param name="message">The complete diagnostic message to persist.</param>
+    internal static void WriteStartupFailure(string message)
+    {
         try
         {
             Console.Error.WriteLine(message);

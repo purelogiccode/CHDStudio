@@ -601,5 +601,33 @@ public class BugReportServiceTests
         Assert.False(result);
     }
 
+    [Fact]
+    public void IsMissingBundledAssembly_RecognizesLoaderFailure()
+    {
+        var failure = new FileNotFoundException(
+            "Could not load file or assembly 'VideoGameFileSystemParser, Version=1.4.0.0, Culture=neutral, PublicKeyToken=null'. El sistema no puede encontrar el archivo especificado."
+        );
+
+        Assert.True(BugReportService.IsMissingBundledAssembly(failure));
+        Assert.True(
+            BugReportService.IsMissingBundledAssembly(
+                new InvalidOperationException("outer", failure)
+            )
+        );
+        Assert.False(
+            BugReportService.IsMissingBundledAssembly(new InvalidOperationException("other"))
+        );
+    }
+
+    [Fact]
+    public void IsExcludedFromBugReport_ExcludesMissingBundledAssemblyMessage()
+    {
+        Assert.True(
+            BugReportService.IsExcludedFromBugReport(
+                StartupDiagnostics.MissingBundledAssemblyMessage
+            )
+        );
+    }
+
     #endregion
 }
