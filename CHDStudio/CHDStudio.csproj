@@ -39,7 +39,7 @@
         <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
         <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
         <PackageReference Include="CHDSharp" Version="1.7.4" />
-        <PackageReference Include="Meziantou.Analyzer" Version="3.0.346">
+        <PackageReference Include="Meziantou.Analyzer" Version="3.0.347">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
