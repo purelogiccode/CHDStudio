@@ -12,6 +12,10 @@ nav_order: 16
 *   **Operation options survive a restart.** The option toggles and selectors on the Convert, Verify, Extract and Recompress tabs are written to `%LocalAppData%\CHDStudio\options.json` when the window closes and restored on the next launch. This covers **Search subfolders** and **Delete originals** on every tab, smaller-files-first, the per-file time limit, Force CD/DVD and PSP hunk mode, the compression presets, checksum and header-repair choices, parent auto-detection, the extraction output format and the delta-child option. Selected folders and parent CHD paths are not saved.
 *   **Defaults and recovery.** A missing or unreadable options file falls back to the original defaults, and read/write failures are logged at warning level, so a read-only or missing AppData folder never blocks startup or shutdown. Deleting `options.json` restores the defaults.
 
+### Maintenance
+
+*   **Code scanning is clean.** The seven open CodeQL notes were resolved: cue/gdi/toc referenced paths are now resolved without `Path.Combine` argument dropping (absolute paths from descriptors are still honored), the temporary-path fallback uses `Path.Join`, and the two generic catch clauses name the exceptions they expect. Dependabot's `actions/setup-node` 7.2.0 update is included.
+
 ### Tests and verification
 
 *   **Test suite:** 1,433 tests pass (1,404 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
