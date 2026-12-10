@@ -8,7 +8,7 @@ public class RetryingFileOperationsTests : IDisposable
 
     public RetryingFileOperationsTests()
     {
-        _tempDir = Path.Combine(
+        _tempDir = Path.Join(
             Path.GetTempPath(),
             $"RetryingFileOperationsTests_{Guid.NewGuid():N}"
         );
@@ -32,7 +32,7 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryDeleteAsyncExistingFileDeletesAndReturnsTrue()
     {
-        var path = Path.Combine(_tempDir, "game.bin");
+        var path = Path.Join(_tempDir, "game.bin");
         await File.WriteAllTextAsync(path, "data");
 
         var deleted = await RetryingFileOperations.TryDeleteAsync(path, CancellationToken.None);
@@ -45,7 +45,7 @@ public class RetryingFileOperationsTests : IDisposable
     public async Task TryDeleteAsyncMissingFileReturnsTrue()
     {
         var deleted = await RetryingFileOperations.TryDeleteAsync(
-            Path.Combine(_tempDir, "missing.bin"),
+            Path.Join(_tempDir, "missing.bin"),
             CancellationToken.None
         );
 
@@ -55,7 +55,7 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryDeleteAsyncReadOnlyFileClearsAttributeAndDeletes()
     {
-        var path = Path.Combine(_tempDir, "readonly.bin");
+        var path = Path.Join(_tempDir, "readonly.bin");
         await File.WriteAllTextAsync(path, "data");
         File.SetAttributes(path, FileAttributes.ReadOnly);
 
@@ -79,7 +79,7 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryDeleteAsyncLockedFileRetriesThenGivesUp()
     {
-        var path = Path.Combine(_tempDir, "locked.bin");
+        var path = Path.Join(_tempDir, "locked.bin");
         await File.WriteAllTextAsync(path, "data");
         var retries = 0;
 
@@ -105,7 +105,7 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryDeleteAsyncLockedFileSucceedsAfterLockReleased()
     {
-        var path = Path.Combine(_tempDir, "released.bin");
+        var path = Path.Join(_tempDir, "released.bin");
         await File.WriteAllTextAsync(path, "data");
         var attempts = 0;
         var lockStream = new FileStream(
@@ -137,7 +137,7 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryDeleteAsyncLockedFileReportsFinalFailure()
     {
-        var path = Path.Combine(_tempDir, "locked-report.bin");
+        var path = Path.Join(_tempDir, "locked-report.bin");
         await File.WriteAllTextAsync(path, "data");
         Exception? failure = null;
 
@@ -197,8 +197,8 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryMoveAsyncMovesFileAndReturnsTrue()
     {
-        var source = Path.Combine(_tempDir, "move-src.bin");
-        var dest = Path.Combine(_tempDir, "move-dst.bin");
+        var source = Path.Join(_tempDir, "move-src.bin");
+        var dest = Path.Join(_tempDir, "move-dst.bin");
         await File.WriteAllTextAsync(source, "data");
 
         var moved = await RetryingFileOperations.TryMoveAsync(source, dest, CancellationToken.None);
@@ -212,8 +212,8 @@ public class RetryingFileOperationsTests : IDisposable
     public async Task TryMoveAsyncMissingSourceReturnsTrue()
     {
         var moved = await RetryingFileOperations.TryMoveAsync(
-            Path.Combine(_tempDir, "missing-src.bin"),
-            Path.Combine(_tempDir, "missing-dst.bin"),
+            Path.Join(_tempDir, "missing-src.bin"),
+            Path.Join(_tempDir, "missing-dst.bin"),
             CancellationToken.None
         );
 
@@ -223,8 +223,8 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryMoveAsyncMissingDestinationDirectoryReturnsFalse()
     {
-        var source = Path.Combine(_tempDir, "move-no-dir-src.bin");
-        var dest = Path.Combine(_tempDir, "does-not-exist", "move-no-dir-dst.bin");
+        var source = Path.Join(_tempDir, "move-no-dir-src.bin");
+        var dest = Path.Join(_tempDir, "does-not-exist", "move-no-dir-dst.bin");
         await File.WriteAllTextAsync(source, "data");
 
         var moved = await RetryingFileOperations.TryMoveAsync(
@@ -242,8 +242,8 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryMoveAsyncLockedFileRetriesThenGivesUp()
     {
-        var source = Path.Combine(_tempDir, "move-locked.bin");
-        var dest = Path.Combine(_tempDir, "move-locked-dst.bin");
+        var source = Path.Join(_tempDir, "move-locked.bin");
+        var dest = Path.Join(_tempDir, "move-locked-dst.bin");
         await File.WriteAllTextAsync(source, "data");
         var retries = 0;
 
@@ -271,8 +271,8 @@ public class RetryingFileOperationsTests : IDisposable
     [Fact]
     public async Task TryMoveAsyncLockedFileSucceedsAfterLockReleased()
     {
-        var source = Path.Combine(_tempDir, "move-released.bin");
-        var dest = Path.Combine(_tempDir, "move-released-dst.bin");
+        var source = Path.Join(_tempDir, "move-released.bin");
+        var dest = Path.Join(_tempDir, "move-released-dst.bin");
         await File.WriteAllTextAsync(source, "data");
         var attempts = 0;
         var lockStream = new FileStream(
