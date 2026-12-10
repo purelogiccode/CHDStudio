@@ -92,6 +92,13 @@ release_<version>_osx-x64.dmg
 release_<version>_osx-arm64.dmg
 ```
 
+> **Planned for the next release:** Windows setup executables for `win-x64`
+> and `win-arm64` will be added alongside the existing `.zip` bundles. The
+> release will then carry **twelve** assets. Before that tag is cut, add the
+> installer build/verification to the `Release` workflow and packaging scripts,
+> choose and verify the exact asset names, and update this page plus every
+> ten-asset check.
+
 The Linux extras are built from a self-contained publish and the same desktop,
 icon and AppStream files in `packaging/linux/`:
 
