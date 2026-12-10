@@ -33,14 +33,19 @@ internal static class RetryingFileOperations
     /// <param name="token">Cancellation token; cancelling aborts the retry loop.</param>
     /// <param name="onRetry">Called with the 0-based attempt number before each retry.</param>
     /// <param name="backoffMsProvider">Optional backoff override (used by tests).</param>
+    /// <param name="onFinalFailure">
+    ///     Called once with the last exception when every attempt failed.
+    /// </param>
     internal static async Task<bool> TryDeleteAsync(
         string path,
         CancellationToken token,
         Action<int>? onRetry = null,
-        Func<int, int>? backoffMsProvider = null
+        Func<int, int>? backoffMsProvider = null,
+        Action<Exception>? onFinalFailure = null
     )
     {
         var clearedReadOnly = false;
+        Exception? lastError = null;
         for (var attempt = 0; attempt < MaxDeleteAttempts; attempt++)
         {
             token.ThrowIfCancellationRequested();
@@ -58,18 +63,20 @@ internal static class RetryingFileOperations
             {
                 return true;
             }
-            catch (IOException)
+            catch (IOException ex)
             {
-                if (attempt >= MaxDeleteAttempts - 1) return false;
+                lastError = ex;
+                if (attempt >= MaxDeleteAttempts - 1) break;
 
                 onRetry?.Invoke(attempt);
                 await DelayAsync(backoffMsProvider, attempt, token).ConfigureAwait(false);
             }
-            catch (UnauthorizedAccessException)
+            catch (UnauthorizedAccessException ex)
             {
                 // Typically the ReadOnly attribute (or an ACL). Clear the attribute once and
                 // retry; if it still fails, the file is ACL-protected and retrying won't help.
-                if (clearedReadOnly) return false;
+                lastError = ex;
+                if (clearedReadOnly) break;
 
                 clearedReadOnly = true;
                 TryClearReadOnly(path);
@@ -78,7 +85,34 @@ internal static class RetryingFileOperations
             }
         }
 
+        if (lastError is not null) onFinalFailure?.Invoke(lastError);
         return false;
+    }
+
+    /// <summary>
+    ///     Describes why a delete attempt failed, using the OS error code when it identifies a
+    ///     common environment condition (a mounted ISO, antivirus lock, read-only file or drive).
+    /// </summary>
+    /// <param name="error">The last exception from a failed delete, or <see langword="null" />.</param>
+    /// <returns>A short user-facing reason.</returns>
+    internal static string DescribeDeleteFailure(Exception? error)
+    {
+        if (error is UnauthorizedAccessException)
+            return "access was denied or the file is read-only";
+
+        if (error is IOException io)
+        {
+            return (io.HResult & 0xFFFF) switch
+            {
+                5 => "access was denied",
+                19 => "the drive is write-protected",
+                32 => "it is in use by another program or mounted as a virtual drive",
+                33 => "it is locked by another program",
+                _ => $"the operating system could not delete it ({io.Message})"
+            };
+        }
+
+        return "the operating system could not delete it";
     }
 
     /// <summary>

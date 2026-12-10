@@ -212,6 +212,13 @@ internal class BugReportService
         // a search indexer leaves the folder behind; the OS reclaims it later, so this is
         // an environment condition rather than an app defect.
         "Could not delete temp dir",
+        // A source file that another program still holds open (a mounted ISO, antivirus, an
+        // editor) or a read-only/write-protected file cannot be deleted after a successful
+        // conversion. The CHD is already valid, and the warning names the file and the remedy.
+        // Incomplete/partial leftovers are the same environment condition.
+        "Could not delete original",
+        "Could not delete incomplete",
+        "Could not delete partially",
         // A missing native rendering library means the release bundle was not extracted in
         // full (for example, only the executable was copied out of the zip). The startup
         // guard reports the missing files to the user; nothing in the app failed.

@@ -106,6 +106,8 @@ Common messages, their meaning, and what to do.
 
 **Are my originals deleted automatically?** Only when **"Delete originals after a successful conversion"** is enabled, and only after the CHD was produced successfully. Cue-set deletions also remove referenced `.bin`/`.sub` files; CCD deletions remove `.img`/`.sub`/`.cdt`.
 
+**The conversion succeeded but the original was not deleted. Why?** The source is still in use or write-protected. Windows keeps an ISO open while it is mounted (double-clicked in Explorer), antivirus can hold a freshly converted file briefly, and read-only files or protected folders deny deletion. The CHD is already complete. Close or unmount whatever is using the file (or clear the read-only attribute), then delete it manually. The activity log names the reason, and these environment conditions are not reported as application bugs.
+
 **What happens to temp files on crash?** Leftover `CHDStudio_Temp_*` folders are deleted at next startup.
 
 **Where are the logs?** `%LocalAppData%\CHDStudio\logs` (daily files, 7 days retained). Click the **AppData** button in the title bar.

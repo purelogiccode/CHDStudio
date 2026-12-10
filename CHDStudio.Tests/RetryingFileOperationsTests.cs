@@ -135,6 +135,66 @@ public class RetryingFileOperationsTests : IDisposable
     }
 
     [Fact]
+    public async Task TryDeleteAsyncLockedFileReportsFinalFailure()
+    {
+        var path = Path.Combine(_tempDir, "locked-report.bin");
+        await File.WriteAllTextAsync(path, "data");
+        Exception? failure = null;
+
+        // Hold an exclusive lock for the whole call so every attempt fails.
+        await using var lockStream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.None
+        );
+        var deleted = await RetryingFileOperations.TryDeleteAsync(
+            path,
+            CancellationToken.None,
+            backoffMsProvider: static _ => 1,
+            onFinalFailure: ex => failure = ex
+        );
+
+        Assert.False(deleted);
+        Assert.IsType<IOException>(failure);
+        Assert.True(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData(unchecked((int)0x80070020), "in use")]
+    [InlineData(unchecked((int)0x80070021), "locked")]
+    [InlineData(unchecked((int)0x80070013), "write-protected")]
+    [InlineData(unchecked((int)0x80070005), "access was denied")]
+    public void DescribeDeleteFailure_MapsCommonOsErrors(int hresult, string expected)
+    {
+        var message = RetryingFileOperations.DescribeDeleteFailure(
+            new IOException("delete failed", hresult)
+        );
+
+        Assert.Contains(expected, message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DescribeDeleteFailure_UnauthorizedAccess_ExplainsReadOnlyOrDenied()
+    {
+        var message = RetryingFileOperations.DescribeDeleteFailure(
+            new UnauthorizedAccessException("denied")
+        );
+
+        Assert.Contains("read-only", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("denied", message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DescribeDeleteFailure_NoError_ReturnsGenericReason()
+    {
+        Assert.Equal(
+            "the operating system could not delete it",
+            RetryingFileOperations.DescribeDeleteFailure(null)
+        );
+    }
+
+    [Fact]
     public async Task TryMoveAsyncMovesFileAndReturnsTrue()
     {
         var source = Path.Combine(_tempDir, "move-src.bin");

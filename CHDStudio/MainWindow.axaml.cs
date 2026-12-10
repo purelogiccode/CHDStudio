@@ -10415,6 +10415,7 @@ internal partial class MainWindow : Window, IDisposable
     /// <returns>A task that completes when the delete attempt has finished.</returns>
     private async Task TryDeleteFileAsync(string path, string desc, CancellationToken token)
     {
+        Exception? finalFailure = null;
         var deleted = await RetryingFileOperations.TryDeleteAsync(
             path,
             token,
@@ -10422,13 +10423,17 @@ internal partial class MainWindow : Window, IDisposable
             {
                 if (attempt >= 2)
                     KillChdmanProcesses();
-            }
+            },
+            onFinalFailure: ex => finalFailure = ex
         );
 
         if (deleted)
             LogMessage($"Deleted {desc}: {Path.GetFileName(path)}");
         else
-            LogError($"Failed to delete {desc}: {Path.GetFileName(path)}");
+            LogWarning(
+                $" Could not delete {desc}: {path} - {RetryingFileOperations.DescribeDeleteFailure(finalFailure)}. "
+                    + "This does not affect the result; close any program using the file, unmount it, or delete it manually."
+            );
     }
 
     /// <summary>

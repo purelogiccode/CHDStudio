@@ -382,6 +382,11 @@ public class BugReportServiceTests
         "The bundled chdman.exe may be incompatible with this computer's CPU or Windows version, or was damaged/quarantined by antivirus software."
     )]
     [InlineData("Could not delete temp dir: CHDStudio_Temp_0020ffeda67e48c48634889815498f48")]
+    // A source file still held open by another program (mounted ISO, antivirus) or read-only
+    // after a successful conversion: the CHD is valid and the warning names the remedy.
+    [InlineData(
+        " Could not delete original file: Prince of Persia WW.iso - it is in use by another program or mounted as a virtual drive. This does not affect the result; close any program using the file, unmount it, or delete it manually."
+    )]
     [InlineData(
         "Unable to load shared library 'libHarfBuzzSharp' or one of its dependencies. ... /home/user/Downloads/libHarfBuzzSharp.so: cannot open shared object file: No such file or directory"
     )]
