@@ -164,7 +164,7 @@ internal static class PathUtils
 
         // Best effort: nothing ASCII-safe worked; use the system temp location anyway so the
         // operation still gets a chance to run.
-        return Path.Combine(Path.GetTempPath(), $"{tempDirPrefix}{guid}");
+        return Path.Join(Path.GetTempPath(), $"{tempDirPrefix}{guid}");
     }
 
     /// <summary>

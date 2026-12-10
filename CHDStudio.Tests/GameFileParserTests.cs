@@ -14,7 +14,7 @@ public class GameFileParserTests : IDisposable
 
     public GameFileParserTests()
     {
-        _tempDir = Path.Combine(Path.GetTempPath(), $"GameFileParserTests_{Guid.NewGuid():N}");
+        _tempDir = Path.Join(Path.GetTempPath(), $"GameFileParserTests_{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
     }
 
@@ -35,7 +35,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncQuotedFileReturnsReferencedFiles()
     {
-        var cuePath = Path.Combine(_tempDir, "game.cue");
+        var cuePath = Path.Join(_tempDir, "game.cue");
         const string content =
             "FILE \"track1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(cuePath, content);
@@ -47,13 +47,13 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track1.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track1.bin"), result[0]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncTrimsNullTerminatedFileName()
     {
-        var cuePath = Path.Combine(_tempDir, "nul.cue");
+        var cuePath = Path.Join(_tempDir, "nul.cue");
         const string content =
             "FILE \"track1.bin\0padding-from-a-fixed-field\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(cuePath, content);
@@ -65,13 +65,13 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track1.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track1.bin"), result[0]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncUnquotedFileReturnsReferencedFiles()
     {
-        var cuePath = Path.Combine(_tempDir, "game.cue");
+        var cuePath = Path.Join(_tempDir, "game.cue");
         const string content =
             "FILE track1.bin BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(cuePath, content);
@@ -83,13 +83,13 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track1.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track1.bin"), result[0]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncMissingFileReturnsEmptyList()
     {
-        var cuePath = Path.Combine(_tempDir, "missing.cue");
+        var cuePath = Path.Join(_tempDir, "missing.cue");
         var result = await GameFileParser.GetReferencedFilesFromCueAsync(
             cuePath,
             static _ => { },
@@ -101,7 +101,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromGdiAsyncQuotedFileReturnsReferencedFiles()
     {
-        var gdiPath = Path.Combine(_tempDir, "game.gdi");
+        var gdiPath = Path.Join(_tempDir, "game.gdi");
         const string content =
             "3\n1 0 4 2352 track01.bin 0\n2 45000 4 2352 \"track 02.raw\" 0\n3 50000 4 2352 track03.bin 0";
         await File.WriteAllTextAsync(gdiPath, content, Encoding.UTF8);
@@ -113,15 +113,15 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Equal(3, result.Count);
-        Assert.Equal(Path.Combine(_tempDir, "track01.bin"), result[0]);
-        Assert.Equal(Path.Combine(_tempDir, "track 02.raw"), result[1]);
-        Assert.Equal(Path.Combine(_tempDir, "track03.bin"), result[2]);
+        Assert.Equal(Path.Join(_tempDir, "track01.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track 02.raw"), result[1]);
+        Assert.Equal(Path.Join(_tempDir, "track03.bin"), result[2]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromGdiAsyncSpacedFilenameReturnsReferencedFiles()
     {
-        var gdiPath = Path.Combine(_tempDir, "game.gdi");
+        var gdiPath = Path.Join(_tempDir, "game.gdi");
         const string content = "2\n1 0 4 2352 track one.bin 0\n2 45000 4 2352 track two.bin 0";
         await File.WriteAllTextAsync(gdiPath, content, Encoding.UTF8);
 
@@ -132,14 +132,14 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Equal(2, result.Count);
-        Assert.Equal(Path.Combine(_tempDir, "track one.bin"), result[0]);
-        Assert.Equal(Path.Combine(_tempDir, "track two.bin"), result[1]);
+        Assert.Equal(Path.Join(_tempDir, "track one.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track two.bin"), result[1]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromGdiAsyncMissingFileReturnsEmptyList()
     {
-        var gdiPath = Path.Combine(_tempDir, "missing.gdi");
+        var gdiPath = Path.Join(_tempDir, "missing.gdi");
         var result = await GameFileParser.GetReferencedFilesFromGdiAsync(
             gdiPath,
             static _ => { },
@@ -151,7 +151,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncQuotedFileReturnsReferencedFiles()
     {
-        var tocPath = Path.Combine(_tempDir, "game.toc");
+        var tocPath = Path.Join(_tempDir, "game.toc");
         const string content =
             "FILE \"track1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(tocPath, content);
@@ -163,13 +163,13 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track1.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track1.bin"), result[0]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncMissingFileReturnsEmptyList()
     {
-        var tocPath = Path.Combine(_tempDir, "missing.toc");
+        var tocPath = Path.Join(_tempDir, "missing.toc");
         var result = await GameFileParser.GetReferencedFilesFromTocAsync(
             tocPath,
             static _ => { },
@@ -181,7 +181,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncEmptyFileReturnsNoFiles()
     {
-        var cuePath = Path.Combine(_tempDir, "empty.cue");
+        var cuePath = Path.Join(_tempDir, "empty.cue");
         await File.WriteAllTextAsync(cuePath, string.Empty);
 
         var result = await GameFileParser.GetReferencedFilesFromCueAsync(
@@ -195,7 +195,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncNoFileLinesReturnsNoFiles()
     {
-        var cuePath = Path.Combine(_tempDir, "game.cue");
+        var cuePath = Path.Join(_tempDir, "game.cue");
         const string content =
             "TITLE \"Game\"\nPERFORMER \"Artist\"\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(cuePath, content);
@@ -211,7 +211,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncMultipleFileLinesReturnsAll()
     {
-        var cuePath = Path.Combine(_tempDir, "game.cue");
+        var cuePath = Path.Join(_tempDir, "game.cue");
         const string content =
             "FILE \"track1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\nFILE \"track2.bin\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(cuePath, content);
@@ -222,14 +222,14 @@ public class GameFileParserTests : IDisposable
             CancellationToken.None
         );
         Assert.Equal(2, result.Count);
-        Assert.Contains(Path.Combine(_tempDir, "track1.bin"), result, StringComparer.Ordinal);
-        Assert.Contains(Path.Combine(_tempDir, "track2.bin"), result, StringComparer.Ordinal);
+        Assert.Contains(Path.Join(_tempDir, "track1.bin"), result, StringComparer.Ordinal);
+        Assert.Contains(Path.Join(_tempDir, "track2.bin"), result, StringComparer.Ordinal);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncFileLineWithoutTypeSkips()
     {
-        var cuePath = Path.Combine(_tempDir, "game.cue");
+        var cuePath = Path.Join(_tempDir, "game.cue");
         const string content = "FILE ";
         await File.WriteAllTextAsync(cuePath, content);
 
@@ -244,7 +244,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromCueAsyncUnquotedMp3Format()
     {
-        var cuePath = Path.Combine(_tempDir, "game.cue");
+        var cuePath = Path.Join(_tempDir, "game.cue");
         const string content = "FILE track1.mp3 MP3\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(cuePath, content);
 
@@ -254,13 +254,13 @@ public class GameFileParserTests : IDisposable
             CancellationToken.None
         );
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track1.mp3"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track1.mp3"), result[0]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromGdiAsyncInvalidHeaderLineHandled()
     {
-        var gdiPath = Path.Combine(_tempDir, "game.gdi");
+        var gdiPath = Path.Join(_tempDir, "game.gdi");
         const string content = "invalid\nnot enough fields";
         await File.WriteAllTextAsync(gdiPath, content, Encoding.UTF8);
 
@@ -275,7 +275,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromGdiAsyncSkipLessThan5Parts()
     {
-        var gdiPath = Path.Combine(_tempDir, "game.gdi");
+        var gdiPath = Path.Join(_tempDir, "game.gdi");
         const string content = "2\n1 0 4\n2 45000 4 2352 track2.bin 0";
         await File.WriteAllTextAsync(gdiPath, content, Encoding.UTF8);
 
@@ -285,13 +285,13 @@ public class GameFileParserTests : IDisposable
             CancellationToken.None
         );
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track2.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track2.bin"), result[0]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromGdiAsyncEmptyFileReturnsNoFiles()
     {
-        var gdiPath = Path.Combine(_tempDir, "game.gdi");
+        var gdiPath = Path.Join(_tempDir, "game.gdi");
         await File.WriteAllTextAsync(gdiPath, string.Empty, Encoding.UTF8);
 
         var result = await GameFileParser.GetReferencedFilesFromGdiAsync(
@@ -305,7 +305,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncEmptyFileReturnsNoFiles()
     {
-        var tocPath = Path.Combine(_tempDir, "empty.toc");
+        var tocPath = Path.Join(_tempDir, "empty.toc");
         await File.WriteAllTextAsync(tocPath, string.Empty);
 
         var result = await GameFileParser.GetReferencedFilesFromTocAsync(
@@ -319,7 +319,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncNoFileLinesReturnsNoFiles()
     {
-        var tocPath = Path.Combine(_tempDir, "game.toc");
+        var tocPath = Path.Join(_tempDir, "game.toc");
         const string content = "CATALOG \"12345\"\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(tocPath, content);
 
@@ -334,7 +334,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncFileLineWithoutTypeSkips()
     {
-        var tocPath = Path.Combine(_tempDir, "game.toc");
+        var tocPath = Path.Join(_tempDir, "game.toc");
         const string content = "FILE ";
         await File.WriteAllTextAsync(tocPath, content);
 
@@ -349,7 +349,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncUnquotedFileReturnsReferencedFiles()
     {
-        var tocPath = Path.Combine(_tempDir, "game.toc");
+        var tocPath = Path.Join(_tempDir, "game.toc");
         const string content =
             "FILE track1.bin BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
         await File.WriteAllTextAsync(tocPath, content);
@@ -361,13 +361,13 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track1.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track1.bin"), result[0]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncCdrdaoDatafileAndAudiofileReturned()
     {
-        var tocPath = Path.Combine(_tempDir, "disc.toc");
+        var tocPath = Path.Join(_tempDir, "disc.toc");
         const string content =
             "CD_DA\n\nTRACK MODE2_RAW\nNO COPY\nDATAFILE \"data.bin\" 0 1000\nTRACK AUDIO\nAUDIOFILE track02.wav 0 00:00:50\nSTART\n";
         await File.WriteAllTextAsync(tocPath, content);
@@ -379,14 +379,14 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Equal(2, result.Count);
-        Assert.Equal(Path.Combine(_tempDir, "data.bin"), result[0]);
-        Assert.Equal(Path.Combine(_tempDir, "track02.wav"), result[1]);
+        Assert.Equal(Path.Join(_tempDir, "data.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track02.wav"), result[1]);
     }
 
     [Fact]
     public async Task GetReferencedFilesFromTocAsyncBackslashEscapedQuotesReturnName()
     {
-        var tocPath = Path.Combine(_tempDir, "disc.toc");
+        var tocPath = Path.Join(_tempDir, "disc.toc");
         // Literal backslash-escaped quotes around the name, plus cdrdao offset/length arguments.
         const string content = "TRACK MODE2_RAW\nDATAFILE \\\"track01.bin\\\" 0 1000\n";
         await File.WriteAllTextAsync(tocPath, content);
@@ -398,7 +398,7 @@ public class GameFileParserTests : IDisposable
         );
 
         Assert.Single(result);
-        Assert.Equal(Path.Combine(_tempDir, "track01.bin"), result[0]);
+        Assert.Equal(Path.Join(_tempDir, "track01.bin"), result[0]);
     }
 
     [Fact]
@@ -420,7 +420,7 @@ public class GameFileParserTests : IDisposable
             "FILE \"track1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00";
 
         // UTF-8 with BOM (what many Windows-authored cue files have; chdman chokes on the BOM).
-        var bomPath = Path.Combine(_tempDir, "bom.cue");
+        var bomPath = Path.Join(_tempDir, "bom.cue");
         await File.WriteAllTextAsync(bomPath, content, Encoding.UTF8);
 
         var (bomLines, bomEncoding, hasBom) =
@@ -436,7 +436,7 @@ public class GameFileParserTests : IDisposable
         );
 
         // UTF-8 without BOM.
-        var plainPath = Path.Combine(_tempDir, "plain.cue");
+        var plainPath = Path.Join(_tempDir, "plain.cue");
         await File.WriteAllTextAsync(plainPath, content, new UTF8Encoding(false));
 
         var (_, plainEncoding, plainHasBom) =
@@ -448,7 +448,7 @@ public class GameFileParserTests : IDisposable
         Assert.Equal("utf-8", plainEncoding.WebName, true);
 
         // Legacy code page (Shift-JIS) — no BOM.
-        var sjisPath = Path.Combine(_tempDir, "sjis.cue");
+        var sjisPath = Path.Join(_tempDir, "sjis.cue");
         await File.WriteAllTextAsync(
             sjisPath,
             "FILE \"日本語.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00",
@@ -466,7 +466,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task CueDeclaresTracksAsyncFindsTrackLines()
     {
-        var cuePath = Path.Combine(_tempDir, "game.cue");
+        var cuePath = Path.Join(_tempDir, "game.cue");
         await File.WriteAllTextAsync(
             cuePath,
             "FILE \"game.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\n"
@@ -481,7 +481,7 @@ public class GameFileParserTests : IDisposable
     public async Task CueDeclaresTracksAsyncRejectsFileOnlyCue()
     {
         // The descriptor CCDSharp used to emit for a TOC-only .ccd: a FILE line and nothing else.
-        var cuePath = Path.Combine(_tempDir, "trackless.cue");
+        var cuePath = Path.Join(_tempDir, "trackless.cue");
         await File.WriteAllTextAsync(cuePath, "FILE \"game.img\" BINARY\r\n");
 
         Assert.False(
@@ -492,7 +492,7 @@ public class GameFileParserTests : IDisposable
     [Fact]
     public async Task CueDeclaresTracksAsyncHandlesUtf16Cue()
     {
-        var cuePath = Path.Combine(_tempDir, "utf16.cue");
+        var cuePath = Path.Join(_tempDir, "utf16.cue");
         await File.WriteAllTextAsync(
             cuePath,
             "FILE \"game.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n",

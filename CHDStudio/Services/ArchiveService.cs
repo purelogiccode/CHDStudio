@@ -992,9 +992,16 @@ internal class ArchiveService
                 if (!process.HasExited)
                     process.Kill(true);
             }
-            catch
+            catch (Exception ex)
+                when (ex
+                      is InvalidOperationException
+                      or NotSupportedException
+                      or Win32Exception
+                      or AggregateException
+                      or ObjectDisposedException
+                )
             {
-                /* ignore */
+                // Best effort: the process already exited or cannot be killed.
             }
 
             throw;

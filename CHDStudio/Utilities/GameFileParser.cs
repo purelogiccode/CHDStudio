@@ -89,7 +89,7 @@ internal static class GameFileParser
                         trimmedLine.Substring(firstQuote + 1, lastQuote - firstQuote - 1)
                     );
                     if (fileName.Length > 0)
-                        referencedFiles.Add(Path.Combine(gdiDir, fileName));
+                        referencedFiles.Add(ResolveReferencedPath(gdiDir, fileName));
                 }
                 else
                 {
@@ -109,7 +109,7 @@ internal static class GameFileParser
 
                     fileName = PathUtils.TrimAtNullCharacter(fileName);
                     if (fileName.Length > 0)
-                        referencedFiles.Add(Path.Combine(gdiDir, fileName));
+                        referencedFiles.Add(ResolveReferencedPath(gdiDir, fileName));
                 }
             }
         }
@@ -159,7 +159,7 @@ internal static class GameFileParser
                 if (!TryGetTocFileNameAndTail(trimmedLine, out var fileName, out _) || fileName is null)
                     continue;
 
-                referencedFiles.Add(Path.Combine(directory, fileName));
+                referencedFiles.Add(ResolveReferencedPath(directory, fileName));
             }
         }
         catch (IOException ex)
@@ -488,7 +488,7 @@ internal static class GameFileParser
 
                 if (!TryGetFileNameFromFileLine(trimmedLine, out var fileName) || fileName is null) continue;
 
-                referencedFiles.Add(Path.Combine(directory, fileName));
+                referencedFiles.Add(ResolveReferencedPath(directory, fileName));
             }
         }
         catch (IOException ex)
@@ -505,6 +505,20 @@ internal static class GameFileParser
         }
 
         return referencedFiles;
+    }
+
+    /// <summary>
+    ///     Resolves a file name read from a cue/gdi/toc descriptor against the descriptor's
+    ///     directory. A rooted name is kept as written because descriptors can carry an absolute
+    ///     path from the machine that wrote them; a relative name is joined without letting a
+    ///     rooted later argument replace the directory.
+    /// </summary>
+    /// <param name="directory">Directory containing the descriptor.</param>
+    /// <param name="fileName">Referenced file name read from the descriptor.</param>
+    /// <returns>The resolved path.</returns>
+    private static string ResolveReferencedPath(string directory, string fileName)
+    {
+        return Path.IsPathRooted(fileName) ? fileName : Path.Join(directory, fileName);
     }
 
     /// <summary>
