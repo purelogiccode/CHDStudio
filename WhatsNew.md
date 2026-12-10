@@ -5,6 +5,28 @@ nav_order: 16
 
 # What's New
 
+## 3.20.1 (2026-12-10)
+
+### Bug fixes
+
+*   **A source file that cannot be deleted no longer looks like a failed conversion or files a bug report.** When **Delete originals** is enabled and Windows still holds the source (a mounted ISO, a running antivirus scan, a read-only file, a write-protected drive or another program with the file open), the app now logs a warning with the full path, the operating-system reason and the manual remedy instead of an error. The CHD is already complete, and these environment conditions are excluded from automatic bug reporting. This covers the `Failed to delete original file: Prince of Persia WW.iso` report.
+*   **Deletion retries still run.** The existing 45-second retry/backoff remains, including stopping a leftover chdman process; the final failure now explains why the file could not be removed.
+
+### Library packages
+
+*   **All five NuGet libraries are refreshed to the current source:** PBPSharp 1.1.9 (the pending short-final-block fix), CSOSharp 1.0.3, CCDSharp 1.0.4, MDSSharp 1.3.1 and ISZSharp 1.0.4. CSOSharp, CCDSharp and ISZSharp add the `net11.0` target; MDSSharp 1.3.1 is a package refresh.
+
+### Documentation
+
+*   **Troubleshooting now explains undeletable sources.** The activity log and the troubleshooting guide name the mounted-ISO, antivirus, read-only and permission cases and tell the user to close/unmount the file and delete it manually.
+*   **Windows setup executables are planned for the 3.21.0 feature release**, alongside the existing `.zip` bundles; the release/deployment notes now say so explicitly.
+
+### Tests and verification
+
+*   **Test suite:** 1,441 tests pass (1,412 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.20.0 (2026-12-10)
 
 ### Remembered options

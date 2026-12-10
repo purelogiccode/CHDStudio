@@ -31,8 +31,8 @@ project.
   on `PATH`. There is no bundled CHDSharp CLI any more.
 - The custom title bar, status colors and terminal log are styled in
   `App.axaml`.
- - Reference codebase is inside folder .\References
- - Never delete files inside folder .\References
+- The reference codebase lives in `.\References`.
+- Never delete files inside `.\References`.
 
 ## Toolchain
 
@@ -115,13 +115,14 @@ Do not commit while InspectCode reports warnings or errors.
   volume). One bundle per runtime identifier - `win-x64`, `win-arm64`,
   `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64` - plus the two Linux
   extras per architecture, and all ten are attached to the GitHub release.
-- **Next release requirement: Windows setup executables.** The next release
-  must add installer executables for `win-x64` and `win-arm64` alongside the
-  existing `.zip` bundles. That raises the expected release assets from ten to
-  twelve. Before tagging that release, add the installer build and verification
-  to the `Release` workflow and packaging scripts, update every "ten assets"
-  check, and document the exact asset names and runtime requirements here and in
-  `docs/14-release-and-deployment.md`. Keep the `.zip` bundles for portable use.
+- **Next feature release requirement (3.21.0): Windows setup executables.**
+  The next feature release must add installer executables for `win-x64` and
+  `win-arm64` alongside the existing `.zip` bundles. That raises the expected
+  release assets from ten to twelve. Before tagging that release, add the
+  installer build and verification to the `Release` workflow and packaging
+  scripts, update every "ten assets" check, and document the exact asset names
+  and runtime requirements here and in `docs/14-release-and-deployment.md`.
+  Keep the `.zip` bundles for portable use.
 - **Linux/macOS bundles carry real Unix execute bits.** They must be packaged
   on their native operating systems: Linux `.tar.gz`, `.AppImage` and
   `.flatpak` on Linux (the ARM64 variants on a native `ubuntu-24.04-arm`
@@ -236,8 +237,8 @@ Do not commit while InspectCode reports warnings or errors.
   `osx-x64`, `osx-arm64`, plus `linux-x64`/`linux-arm64` AppImage and Flatpak.
 - Bundle formats are Windows `.zip`, Linux `.tar.gz`, Linux
   `.AppImage`/`.flatpak`, and macOS `.dmg`, packaged on their native runners.
-- The next release adds Windows setup executables for `win-x64` and
-  `win-arm64` beside the `.zip` bundles, for twelve assets total.
+- The next feature release (3.21.0) adds Windows setup executables for
+  `win-x64` and `win-arm64` beside the `.zip` bundles, for twelve assets total.
 - Every bundle carries `LICENSE.txt`, `ReadMe.md` and `WhatsNew.md`.
 - Version is in `CHDStudio/CHDStudio.csproj`, `CHDStudio.Tests/CHDStudio.Tests.csproj`,
   `WhatsNew.md` and `docs/WhatsNew.md`; `scripts/ci/version.mjs` enforces it.

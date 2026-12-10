@@ -20,12 +20,12 @@ All four values must match, and `WhatsNew.md` must contain a section whose
 heading starts with that exact version:
 
 ```markdown
-## 3.20.0 (2026-12-10)
+## 3.20.1 (2026-12-10)
 ```
 
 `scripts/ci/version.mjs` validates all of this locally and in CI. A release tag
 is `release_<version>` and must match the project version exactly, for example
-`release_3.20.0`.
+`release_3.20.1`.
 
 ## 14.2 Build the runtime bundles
 
@@ -53,7 +53,7 @@ The `Release` workflow does this automatically with one matrix job per RID and
 a native Linux-extras job. For a local build, publish and package a RID with:
 
 ```powershell
-$version = "3.20.0"
+$version = "3.20.1"
 $rid = "win-x64"          # or linux-x64 / osx-arm64
 $tfm = "net11.0-windows"  # net11.0 for Linux/macOS
 
@@ -92,12 +92,12 @@ release_<version>_osx-x64.dmg
 release_<version>_osx-arm64.dmg
 ```
 
-> **Planned for the next release:** Windows setup executables for `win-x64`
-> and `win-arm64` will be added alongside the existing `.zip` bundles. The
-> release will then carry **twelve** assets. Before that tag is cut, add the
-> installer build/verification to the `Release` workflow and packaging scripts,
-> choose and verify the exact asset names, and update this page plus every
-> ten-asset check.
+> **Planned for the 3.21.0 feature release:** Windows setup executables for
+> `win-x64` and `win-arm64` will be added alongside the existing `.zip`
+> bundles. That release will carry **twelve** assets. Before its tag is cut, add
+> the installer build/verification to the `Release` workflow and packaging
+> scripts, choose and verify the exact asset names, and update this page plus
+> every ten-asset check.
 
 The Linux extras are built from a self-contained publish and the same desktop,
 icon and AppStream files in `packaging/linux/`:
@@ -160,8 +160,8 @@ secret; without it the step reports that it skipped the sync.
 After the docs and version files are committed and pushed to `master`:
 
 ```powershell
-git tag release_3.20.0
-git push origin release_3.20.0
+git tag release_3.20.1
+git push origin release_3.20.1
 ```
 
 The `Release` workflow then:
