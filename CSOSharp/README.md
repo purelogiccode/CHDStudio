@@ -82,7 +82,7 @@ The library is the CSO extraction engine used by [CHD Studio](https://github.com
 | Target frameworks | `net8.0`, `net9.0`, `net10.0`, `net11.0` |
 | Runtime | .NET 8, .NET 9, .NET 10 or .NET 11 |
 | Platforms | Windows, Linux, macOS (pure managed code) |
-| Dependencies | [K4os.Compression.LZ4](https://www.nuget.org/packages/K4os.Compression.LZ4) 1.3.8 |
+| Dependencies | [K4os.Compression.LZ4](https://www.nuget.org/packages/K4os.Compression.LZ4) 1.3.10 |
 
 The package contains a separate assembly for each target framework, so the correct build is selected automatically by NuGet.
 
@@ -479,6 +479,12 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release --filter "FullyQua
 ```
 
 ## Version history
+
+### 1.0.3
+
+- Adds the `net11.0` target framework, so .NET 11 consumers get the matching assembly and XML documentation.
+- K4os.Compression.LZ4 updated to 1.3.10.
+- No public API or decoding-behavior changes.
 
 ### 1.0.2
 

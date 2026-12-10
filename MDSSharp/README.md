@@ -348,6 +348,11 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release
 
 ## Version history
 
+### 1.3.1
+
+- Package rebuilt from the current CHD Studio source with the latest analyzer settings; targets `net8.0`, `net9.0`, `net10.0` and `net11.0`.
+- No public API or parsing-behavior changes.
+
 ### 1.3.0
 
 - Cooked Mode 2 Form 1 tracks (2048-byte sectors) are now described with a `MODE2/2048` cue instead of being rejected as an unsupported mode.

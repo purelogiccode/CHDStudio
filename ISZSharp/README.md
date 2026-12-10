@@ -88,7 +88,7 @@ plain image before converting it to CHD with `chdman` or [CHDSharp](https://www.
 | Target frameworks | `net8.0`, `net9.0`, `net10.0`, `net11.0` |
 | Runtime | .NET 8, .NET 9, .NET 10 or .NET 11 |
 | Platforms | Windows, Linux, macOS (pure managed code) |
-| Dependencies | [SharpCompress](https://www.nuget.org/packages/SharpCompress) 0.50.8 (bzip2) |
+| Dependencies | [SharpCompress](https://www.nuget.org/packages/SharpCompress) 0.50.12 (bzip2) |
 
 The package contains a separate assembly for each target framework, so the correct build is selected
 automatically by NuGet.
@@ -401,6 +401,12 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release --filter "FullyQua
   against.
 
 ## Version history
+
+### 1.0.4
+
+- Adds the `net11.0` target framework, so .NET 11 consumers get the matching assembly and XML documentation.
+- SharpCompress dependency updated to **0.50.12**.
+- No public API or decoding-behavior changes.
 
 ### 1.0.3
 

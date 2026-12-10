@@ -561,6 +561,7 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release --filter "FullyQua
 
 ### 1.1.9
 
+- Adds the `net11.0` target framework, so .NET 11 consumers get the matching assembly and XML documentation.
 - The ISO block that contains the end of the image may now decompress to fewer than 16 sectors. When the ISO9660 volume descriptor declares a sector count that is not a multiple of 16, its expected length is derived from the image size and the block's position, so a PBP that stores only the sectors it actually contains no longer fails with `DecompressionError` ("the deflate stream produced only N of 37,632 bytes"). Position-based detection also keeps this working when an authoring tool leaves non-zero entries after the image data. This matches the documented `ReadBlock` contract that the last block may be shorter.
 - A truncated compressed block still fails: short output is accepted only for the block the declared image size ends in, and only when that shorter length is complete.
 - `EndOfStreamException` while reading a block now carries the block index, disc, file offset, requested length and stream length, so a truncated PBP is immediately identifiable in diagnostics.

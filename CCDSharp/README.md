@@ -420,6 +420,12 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release
 
 ## Version history
 
+### 1.0.4
+
+- Adds the `net11.0` target framework, so .NET 11 consumers get the matching assembly and XML documentation.
+- Internal TOC track collection now filters entries in a single LINQ projection; behavior is unchanged.
+- No public API changes.
+
 ### 1.0.3
 
 - **TOC-only descriptors are supported.** trurip-style `.ccd` files (and some other CloneCD-derived tools) list the disc layout only as `[Entry N]` rows and omit every `[TRACK N]` section. When no track sections are present, the tracks are rebuilt from the `POINT` 1–99 rows: `PLBA` is the track start, `CONTROL` bit 2 separates data from audio, and a data track's Mode 1/Mode 2 is read from its first raw sector header. Before this, such a descriptor produced a cue with zero tracks.
