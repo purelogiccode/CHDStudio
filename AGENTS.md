@@ -31,6 +31,8 @@ project.
   on `PATH`. There is no bundled CHDSharp CLI any more.
 - The custom title bar, status colors and terminal log are styled in
   `App.axaml`.
+ - Reference codebase is inside folder .\References
+ - Never delete files inside folder .\References
 
 ## Toolchain
 
