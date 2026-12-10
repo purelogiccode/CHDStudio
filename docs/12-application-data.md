@@ -12,6 +12,7 @@ Everything the application persists lives under the per-user AppData folder:
 ├── logs\                          # Serilog rolling log files
 │   └── CHDStudio-YYYYMMDD.log   (daily roll, 10 MB size roll, 7 files retained)
 ├── donation.json                  # donation email and last recognized status
+├── options.json                   # operation options restored on the next launch
 └── screenshots\                   # F8 captures
     └── screenshot_yyyy-MM-dd_HH-mm-ss-fff.png
 ```
@@ -37,7 +38,14 @@ Everything the application persists lives under the per-user AppData folder:
 - The email is sent to the website only when the user clicks **I already donated** or when a previously saved email is refreshed silently at startup. It is never included in log messages.
 - Deleting the file removes the saved email and makes the banner visible again on the next launch.
 
-## 12.4 Temporary Directories
+## 12.4 Saved Options
+
+- `options.json` stores the option controls from the Convert, Verify, Extract and Recompress tabs: subfolder search, delete-originals toggles, smaller-files-first, the per-file time limit, Force CD/DVD and PSP hunk mode, compression presets, checksum and header-repair choices, the parent auto-detection toggles, the extraction output format, and the delta-child option.
+- `AppOptionsStore` writes the file when the window closes and applies it at startup before the window is shown. Selected folders and parent CHD paths are intentionally not persisted.
+- A missing or unreadable file falls back to the defaults (recursive search off, originals kept, 15-minute time limit, Default compression, Auto extraction format, parent auto-detection on). Read and write failures are logged at warning level and never block startup or shutdown.
+- Deleting the file restores the defaults.
+
+## 12.5 Temporary Directories
 
 Temp directories use the **system temp folder** by default; a folder at a drive root is only created when the system temp path is unsafe to hand to chdman (non-ASCII or near MAX_PATH) or its volume cannot hold the operation:
 
@@ -46,7 +54,7 @@ Temp directories use the **system temp folder** by default; a folder at a drive 
 - Used for: archive extraction, CSO decompression, PBP/CCD cue generation, retry-via-temp-copy fallback, and cue work directories.
 - **Cleanup**: temp dirs are deleted after each file is processed; an emptied `CHDStudio_Temp` folder is removed with them, and at startup leftover `CHDStudio_Temp_*` folders older than one hour (plus stale Explorer extractions older than a day) are removed (`CleanupLeftoverTempDirectories`, `MainWindow.axaml.cs`). Fresh folders are kept so an in-flight conversion's output is never unlinked.
 
-## 12.5 What Lives Next to the Executable
+## 12.6 What Lives Next to the Executable
 
 | Item | Purpose |
 |------|---------|
@@ -59,7 +67,7 @@ Temp directories use the **system temp folder** by default; a folder at a drive 
 
 Legacy leftovers (`logs` and `Resources` folders; `maxcso.exe`, `psxpackager.exe`) are deleted automatically at startup by `LegacyCleanupService` (see [Services Reference](07-services-reference.md#76-legacycleanupservice)). A `Screenshot` folder next to the executable is left alone because it is the fallback location for F8 captures.
 
-## 12.6 Network Endpoints
+## 12.7 Network Endpoints
 
 | Endpoint | Purpose |
 |----------|---------|

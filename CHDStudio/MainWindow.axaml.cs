@@ -185,7 +185,7 @@ internal partial class MainWindow : Window, IDisposable
     ///     Sets up services, checks for required executables, and initializes the UI.
     /// </summary>
     public MainWindow()
-        : this(null) { }
+        : this(null, AppOptionsStore.Load(), AppOptionsStore.GetDefaultPath()) { }
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="MainWindow" /> class with the supplied
@@ -193,8 +193,23 @@ internal partial class MainWindow : Window, IDisposable
     /// </summary>
     /// <param name="donationState">Donation state to use, or <see langword="null" /> to load it.</param>
     internal MainWindow(DonationState? donationState)
+        : this(donationState, null, null) { }
+
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="MainWindow" /> class with the supplied
+    ///     donation state and operation options.
+    /// </summary>
+    /// <param name="donationState">Donation state to use, or <see langword="null" /> to load it.</param>
+    /// <param name="appOptions">Options to apply, or <see langword="null" /> to keep the XAML defaults.</param>
+    /// <param name="appOptionsPath">Options file to write on close, or <see langword="null" /> to keep options in memory.</param>
+    internal MainWindow(
+        DonationState? donationState,
+        AppOptions? appOptions,
+        string? appOptionsPath
+    )
     {
         InitializeComponent();
+        _appOptionsPath = appOptionsPath;
         _cts = new CancellationTokenSource();
 
         // Ticks once a second while an operation runs so the elapsed-time stat card keeps
@@ -272,6 +287,13 @@ internal partial class MainWindow : Window, IDisposable
         ResetOperationStats();
         LogEnvironmentDetails();
         InitializeExplorerTab();
+
+        // Restore the options saved when the window last closed, after every named control and
+        // the compression lists exist.
+        if (appOptions is not null)
+        {
+            ApplyAppOptions(appOptions);
+        }
 
         // Defer heavy initialization until after window is shown
         Opened += MainWindow_OpenedAsync;
@@ -1102,6 +1124,7 @@ internal partial class MainWindow : Window, IDisposable
             return;
         }
 
+        SaveAppOptions();
         Dispose();
 
         // Shutting down re-entrantly from inside Closing calls Close() on this window again,

@@ -266,3 +266,9 @@ Maps a `ChdCompressionPreset` to codec tags and chdman `-c` arguments. Defaults 
 - Verification posts `{ email, applicationSlug }` with the shared API key in `X-API-KEY`. A successful response reports `donated`, `totalAmount` and `lastDonationAtUtc`; network and service failures are reported as **unavailable** rather than as application errors.
 - `DonationStateStore` (`Services/DonationStateStore.cs`) persists the email, the recognized flag and the last-check time in `%LocalAppData%\CHDStudio\donation.json`. Read and write failures are logged at warning level and treated as an empty state, so a read-only or missing AppData folder never blocks the UI.
 - The banner refreshes a saved email silently at startup and on demand. A confirmed donation hides the banner permanently; **Dismiss** hides it until the next launch.
+
+---
+
+## 7.17 AppOptionsStore
+
+`AppOptionsStore` (`Services/AppOptionsStore.cs`) persists the operation options from the Convert, Verify, Extract and Recompress tabs in `%LocalAppData%\CHDStudio\options.json`. `MainWindow` applies the loaded `AppOptions` after `InitializeComponent` and captures the current controls through `CaptureAppOptions` in `Window_Closing`. Read and write failures are logged at warning level and treated as defaults, so a read-only or missing AppData folder never blocks startup or shutdown.
