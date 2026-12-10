@@ -41,6 +41,7 @@
 *   **Dual-Pane Interface**: View your settings and file list on the left, while monitoring real-time process logs on the right.
 *   **Interactive File Selection**: Automatically scans folders and allows you to manually pick exactly which files to process via a detailed file list.
 *   **Refresh Without Reselecting**: **Refresh** or **F5** rescans the active tab for files added, removed or renamed outside the app, keeping manually unchecked rows unchecked and selecting newly found files.
+*   **Remembered Options**: Every tab's option toggles and codec presets are saved when the app closes and restored on the next launch, so recursive search, delete-originals and the rest stay as you left them. Folder and parent-CHD selections are not saved.
 *   **Optimized File Loader**: Utilizes a chunked loading strategy to maintain UI responsiveness even when scanning directories with thousands of files.
 *   **Resizable Layout**: Includes a built-in grid splitter to adjust the balance between the file explorer and the terminal view.
 
@@ -188,7 +189,7 @@ Generated cue sheets reference the disc image where it already lies rather than 
 3.  **Important** (Windows): ensure the tool `.exe` files (including ARM64 variants) remain in the same directory as `CHDStudio.exe`. On Linux and macOS, keep `7zz` next to the app inside the `CHDStudio` folder; nothing else is required because the CHDSharp encoder is built in.
 4.  Launch the application.
 
-Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.19.0_win-x64.zip`, `release_3.19.0_linux-x64.tar.gz` or `release_3.19.0_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
+Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.20.0_win-x64.zip`, `release_3.20.0_linux-x64.tar.gz` or `release_3.20.0_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
 
 Every release bundle is built by GitHub Actions and gets a signed build-provenance attestation. Verify a download with the GitHub CLI:
 

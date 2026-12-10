@@ -5,6 +5,19 @@ nav_order: 16
 
 # What's New
 
+## 3.20.0 (2026-12-10)
+
+### Remembered options
+
+*   **Operation options survive a restart.** The option toggles and selectors on the Convert, Verify, Extract and Recompress tabs are written to `%LocalAppData%\CHDStudio\options.json` when the window closes and restored on the next launch. This covers **Search subfolders** and **Delete originals** on every tab, smaller-files-first, the per-file time limit, Force CD/DVD and PSP hunk mode, the compression presets, checksum and header-repair choices, parent auto-detection, the extraction output format and the delta-child option. Selected folders and parent CHD paths are not saved.
+*   **Defaults and recovery.** A missing or unreadable options file falls back to the original defaults, and read/write failures are logged at warning level, so a read-only or missing AppData folder never blocks startup or shutdown. Deleting `options.json` restores the defaults.
+
+### Tests and verification
+
+*   **Test suite:** 1,433 tests pass (1,404 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.19.0 (2026-12-09)
 
 ### Bug fixes
