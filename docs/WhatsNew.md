@@ -5,6 +5,31 @@ nav_order: 16
 
 # What's New
 
+## 3.20.2 (2026-12-14)
+
+### Bug fixes
+
+*   **Alcohol MDS images with mixed per-track sector sizes convert.** Alcohol records a sector size per track, and a disc can store a 2448-byte (2352 + 96 subchannel) data track beside plain 2352-byte audio. `MdsInputPreparer` now strips subchannel data, rebuilds pregaps and writes the cue track by track at each track's own size, instead of assuming the whole `.mdf` uses the first track's size. This covers the 16 `*.mdf is N bytes, which is not a whole number of 2448-byte sectors` reports (bugs 71114–71129).
+*   **A mismatched `.mdf` is reported as user data.** An Alcohol data file whose size matches none of the descriptor's per-track layouts is reported as truncated, still being copied or not the image the `.mds` describes, with re-copy/re-download guidance; this condition and the mixed-size-without-lengths error are excluded from automatic bug reports.
+*   **Malformed GDI descriptors are validated before encoding.** A `.gdi` whose first line declares a different number of tracks than it lists is rejected before either encoder runs, naming the exact first-line correction (or telling the user to re-create the descriptor when the track entries themselves have gaps) instead of `Track N is out of expected range of 1 to M` (bug 71051).
+*   **Stale recompression entries are skipped cleanly.** A source CHD deleted, moved or renamed after the Recompress folder was scanned is skipped with a “file no longer exists — rescan the folder” warning, and the same condition during the copy is classified the same way instead of `Cannot open CHD ... (File not found)` (bug 71166).
+*   **A drive removed mid-conversion is no longer filed as a bug report.** The classified “drive or device is no longer available” message is excluded from automatic reporting; the log already tells the user to reconnect the drive or copy the source locally (bug 71135).
+
+### Libraries and dependencies
+
+*   **CHDSharp 1.7.5.** CUE/GDI track numbering, generated descriptor track lines, extracted track filenames/`%t` and subcode warnings now follow chdman's sequence numbering (`tracknum+1`) instead of the CHD metadata track number, so a CHD with gapped metadata no longer extracts to a GDI with an invalid track count. Parallel reads of `COMPRESSION_SELF` blocks are also no longer serialized. No public API or encoder-output changes.
+*   **Analyzer and CI updates:** Meziantou.Analyzer 3.0.355, Roslynator.Analyzers 5.1.0 and `github/codeql-action` 4.39.6.
+
+### Documentation
+
+*   ReadMe, utilities reference, conversion pipeline, bug-reporting, troubleshooting and testing docs describe per-track MDS handling, GDI validation, CHDSharp 1.7.5 and the updated test counts.
+
+### Tests and verification
+
+*   **Test suite:** 1,457 tests pass (1,428 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.20.1 (2026-12-10)
 
 ### Bug fixes

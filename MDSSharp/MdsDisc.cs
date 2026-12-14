@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace MDSSharp;
 
 /// <summary>
@@ -69,17 +71,23 @@ public sealed record MdsDisc(
     public bool IsCdMedia => MediumType is MdsMedium.Cd or MdsMedium.CdR or MdsMedium.CdRw;
 
     /// <summary>
-    ///     Sector size for the image. Taken from the first track: a mixed-size disc is not something
-    ///     Alcohol produces, and a single figure is what the stripping and cue writing need.
+    ///     Sector size of the first track. Alcohol records the size per track, and a disc can mix
+    ///     them (a data track with subchannel data beside audio tracks without), so per-track
+    ///     processing uses <see cref="MdsTrack.SectorSize" /> instead of this summary value.
     /// </summary>
     public int SectorSize => Tracks.Count > 0 ? Tracks[0].SectorSize : 0;
 
     /// <summary>
     ///     True when the data file is a DVD image: the descriptor says so, or it is an older descriptor
-    ///     with no medium type whose sectors are the cooked 2048 bytes a DVD uses.
+    ///     with no medium type whose sectors are all the cooked 2048 bytes a DVD uses.
     /// </summary>
     public bool IsDvdImage =>
-        IsDvdMedia || (MediumType == MdsMedium.Unknown && SectorSize == CookedSectorSize);
+        IsDvdMedia
+        || (
+            MediumType == MdsMedium.Unknown
+            && Tracks.Count > 0
+            && Tracks.All(static t => t.SectorSize == CookedSectorSize)
+        );
 
     /// <summary>
     ///     True when a CD image stores cooked 2048-byte sectors; the cue type follows each
@@ -87,12 +95,18 @@ public sealed record MdsDisc(
     /// </summary>
     public bool IsCookedCd => IsCdMedia && SectorSize == CookedSectorSize;
 
-    /// <summary>True when every sector carries trailing subchannel bytes that chdman will not read.</summary>
+    /// <summary>
+    ///     True when any track stores trailing subchannel bytes that chdman will not read. Alcohol can
+    ///     put those on the data tracks only, so stripping is decided per track.
+    /// </summary>
     public bool NeedsSubchannelStrip =>
-        SectorSize is RawPlusSubchannelSize or RawPlusShortSubchannelSize;
+        Tracks.Any(static t =>
+            t.SectorSize is RawPlusSubchannelSize or RawPlusShortSubchannelSize
+        );
 
-    /// <summary>True when the sectors are already the plain 2352 bytes a cue can describe.</summary>
-    public bool IsPlainRawCd => SectorSize == RawSectorSize;
+    /// <summary>True when every track already stores the plain 2352 bytes a cue can describe.</summary>
+    public bool IsPlainRawCd =>
+        Tracks.Count > 0 && Tracks.All(static t => t.SectorSize == RawSectorSize);
 
     /// <summary>True when every track's mode maps to something a cue can express.</summary>
     public bool AllTracksDescribable =>
@@ -108,6 +122,16 @@ public sealed record MdsDisc(
         && Tracks.Any(static t => t.PregapSectors > 0);
 
     /// <summary>A one-line summary for the log.</summary>
-    public string Summary =>
-        $"{Tracks.Count} track(s), {SectorSize} bytes/sector: {string.Join(" ", Tracks.Select(static t => t.Description))}";
+    public string Summary
+    {
+        get
+        {
+            var sectorSizes = Tracks
+                .Select(static t => t.SectorSize)
+                .Distinct()
+                .Order()
+                .Select(static size => size.ToString(CultureInfo.InvariantCulture));
+            return $"{Tracks.Count} track(s), {string.Join('/', sectorSizes)} bytes/sector: {string.Join(" ", Tracks.Select(static t => t.Description))}";
+        }
+    }
 }

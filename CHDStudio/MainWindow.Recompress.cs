@@ -353,6 +353,17 @@ internal partial class MainWindow
         CancellationToken token
     )
     {
+        // The file list is filled when the folder is scanned; a source deleted, moved or renamed
+        // while the batch runs must be skipped with the rescan remedy, not reported as an encoder
+        // failure (ChdFile.Open would return "File not found" and file a bug report).
+        if (!File.Exists(sourcePath))
+        {
+            LogWarning(
+                $" Skipping recompression of '{Path.GetFileName(sourcePath)}': the file no longer exists (it may have been deleted or moved after the folder was scanned). Rescan the folder."
+            );
+            return false;
+        }
+
         if (!string.IsNullOrWhiteSpace(resolution.Warning))
             LogWarning($" {resolution.Warning}");
 

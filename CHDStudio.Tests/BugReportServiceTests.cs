@@ -330,6 +330,31 @@ public class BugReportServiceTests
     [InlineData(
         " Virtua Tennis 2 (USA).mds cannot be converted: the .mdf data file was not found next to the .mds descriptor."
     )]
+    // A drive disconnected while converting: the classified message names the reconnect remedy.
+    [InlineData(
+        " Conversion of 'Otogi 2 - Immortal Warriors (USA).iso' failed because a drive or device is no longer available. The source or output drive was disconnected or removed while converting (USB drive, network share, or virtual drive)."
+    )]
+    // An Alcohol .mdf that does not match its descriptor's track layout (truncated, still being
+    // copied, or a mismatched download) is user data, not an app defect.
+    [InlineData(
+        " Q-Bert.mds cannot be converted: Q-Bert.mdf is 205,110,245 bytes, which is not a whole number of 2448-byte sectors, so it is truncated, still being copied, or not the image its descriptor describes. Re-copy or re-download the .mds/.mdf pair and try again."
+    )]
+    [InlineData(
+        " Mixed.mds cannot be converted: the descriptor stores different sector sizes per track (2352/2448) but records no track lengths, so the data file cannot be split into tracks."
+    )]
+    // A GDI whose first line declares fewer tracks than it lists is a malformed user descriptor.
+    [InlineData("CHDSharp encoding failed: Track 3 is out of expected range of 1 to 2")]
+    [InlineData(
+        " Game.gdi cannot be converted: the GDI's first line declares 2 track(s), but it lists 3 track entries (1 to 3). Correct the first line to 3 and try again."
+    )]
+    // A recompression source deleted or moved after the folder was scanned: the stale list entry is
+    // reported with the rescan remedy, not as an encoder failure.
+    [InlineData(
+        " Skipping recompression of 'Mega Man X3 (Europe) (Track 02).chd': the file no longer exists (it may have been deleted or moved after the folder was scanned). Rescan the folder."
+    )]
+    [InlineData(
+        " Failed to recompress 'Mega Man X3 (Europe) (Track 02).chd': The CHD no longer exists: 'G:\\Emulation\\ROMs\\psx\\Mega Man X3 (Europe)\\Mega Man X3 (Europe) (Track 02).chd'. It may have been deleted or moved after the folder was scanned; rescan the folder and try again."
+    )]
     [InlineData("MP3 audio track could not be decoded")]
     [InlineData("Could not normalize track02.wav: The file is corrupt; ffmpeg fallback also failed: Invalid data found when processing input")]
     [InlineData("is not divisible by")]

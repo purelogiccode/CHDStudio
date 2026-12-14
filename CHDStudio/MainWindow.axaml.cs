@@ -5514,6 +5514,8 @@ internal partial class MainWindow : Window, IDisposable
                 );
             }
 
+            LogMdsPreparationGuidance(prepared.FailureReason);
+
             return false;
         }
 
@@ -5711,6 +5713,28 @@ internal partial class MainWindow : Window, IDisposable
     }
 
     /// <summary>
+    ///     Writes the user-facing hint for an Alcohol image the preparer could not turn into a
+    ///     chdman-readable layout. A size that no track layout explains is a damaged or mismatched
+    ///     .mdf, not an application failure, so the hint names the re-copy/re-download remedy.
+    /// </summary>
+    /// <param name="failureReason">Reason returned by <see cref="MdsInputPreparer" />, or null.</param>
+    private void LogMdsPreparationGuidance(string? failureReason)
+    {
+        if (string.IsNullOrEmpty(failureReason)) return;
+
+        if (
+            failureReason.Contains("not a whole number of", StringComparison.OrdinalIgnoreCase)
+            || failureReason.Contains("track lengths", StringComparison.OrdinalIgnoreCase)
+            || failureReason.Contains("cannot be split into tracks", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            LogMessage(
+                "       The .mdf does not match the .mds descriptor's track layout. Re-copy or re-download the .mds/.mdf pair; a partially copied or mismatched image cannot be converted."
+            );
+        }
+    }
+
+    /// <summary>
     ///     Converts an extracted Alcohol .mds set by preparing it and converting the resulting cue or
     ///     image.
     /// </summary>
@@ -5801,6 +5825,8 @@ internal partial class MainWindow : Window, IDisposable
                     "       Password-protected MDS v2/MDX images cannot be prompted for; re-save the image without a password first."
                 );
             }
+
+            LogMdsPreparationGuidance(prepared.FailureReason);
 
             return false;
         }
@@ -7502,6 +7528,29 @@ internal partial class MainWindow : Window, IDisposable
         var isCueDescriptor =
             inputFile.EndsWith(FileExtensions.Cue, StringComparison.OrdinalIgnoreCase)
             || inputFile.EndsWith(FileExtensions.Toc, StringComparison.OrdinalIgnoreCase);
+
+        if (inputFile.EndsWith(FileExtensions.Gdi, StringComparison.OrdinalIgnoreCase))
+        {
+            // Both encoders reject a GDI whose first line undercounts the tracks it lists with an
+            // opaque "Track N is out of expected range" error. Name the descriptor problem first.
+            string? gdiProblem;
+            try
+            {
+                gdiProblem = await GameFileParser.GetGdiTrackCountProblemAsync(inputFile, token);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                gdiProblem = null;
+            }
+
+            if (gdiProblem is not null)
+            {
+                LogError(
+                    $" {Path.GetFileName(inputFile)} cannot be converted: {gdiProblem}."
+                );
+                return false;
+            }
+        }
 
         var isImg = inputFile.EndsWith(FileExtensions.Img, StringComparison.OrdinalIgnoreCase);
         var isRaw = inputFile.EndsWith(FileExtensions.Raw, StringComparison.OrdinalIgnoreCase);

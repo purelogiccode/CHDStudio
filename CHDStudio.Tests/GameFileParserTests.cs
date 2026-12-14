@@ -119,6 +119,83 @@ public class GameFileParserTests : IDisposable
     }
 
     [Fact]
+    public async Task GdiTrackCountIsAcceptedWhenItMatchesTheEntries()
+    {
+        var gdiPath = Path.Join(_tempDir, "good.gdi");
+        const string content =
+            "3\n1 0 4 2352 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2352 track03.bin 0";
+        await File.WriteAllTextAsync(gdiPath, content);
+
+        var problem = await GameFileParser.GetGdiTrackCountProblemAsync(
+            gdiPath,
+            CancellationToken.None
+        );
+
+        Assert.Null(problem);
+    }
+
+    [Fact]
+    public async Task GdiHeaderThatUnderCountsItsTracksIsReported()
+    {
+        // The reported GDI: the first line says two tracks but the file lists track 3. Both
+        // encoders reject it with "Track 3 is out of expected range of 1 to 2"; the app now names
+        // the exact line to correct instead of filing a bug report.
+        var gdiPath = Path.Join(_tempDir, "undercount.gdi");
+        const string content =
+            "2\n1 0 4 2352 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2352 track03.bin 0";
+        await File.WriteAllTextAsync(gdiPath, content);
+
+        var problem = await GameFileParser.GetGdiTrackCountProblemAsync(
+            gdiPath,
+            CancellationToken.None
+        );
+
+        Assert.NotNull(problem);
+        Assert.Contains("declares 2 track(s)", problem, StringComparison.Ordinal);
+        Assert.Contains("lists 3 track entries (1 to 3)", problem, StringComparison.Ordinal);
+        Assert.Contains("Correct the first line to 3", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GdiHeaderThatOverCountsItsTracksIsReported()
+    {
+        var gdiPath = Path.Join(_tempDir, "overcount.gdi");
+        const string content = "4\n1 0 4 2352 track01.bin 0\n2 450 0 2352 track02.raw 0";
+        await File.WriteAllTextAsync(gdiPath, content);
+
+        var problem = await GameFileParser.GetGdiTrackCountProblemAsync(
+            gdiPath,
+            CancellationToken.None
+        );
+
+        Assert.NotNull(problem);
+        Assert.Contains("declares 4 track(s)", problem, StringComparison.Ordinal);
+        Assert.Contains("lists only the 2 track entries", problem, StringComparison.Ordinal);
+        Assert.Contains("incomplete", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GdiWithNonConsecutiveTrackNumbersIsReported()
+    {
+        // A CHD whose track metadata numbers its tracks 1 and 3 cannot be turned into a valid GDI by
+        // changing the first line alone; the extraction has to be redone.
+        var gdiPath = Path.Join(_tempDir, "gap.gdi");
+        const string content =
+            "3\n1 0 4 2352 track01.bin 0\n3 45000 4 2352 track03.bin 0";
+        await File.WriteAllTextAsync(gdiPath, content);
+
+        var problem = await GameFileParser.GetGdiTrackCountProblemAsync(
+            gdiPath,
+            CancellationToken.None
+        );
+
+        Assert.NotNull(problem);
+        Assert.Contains("not numbered 1 to N consecutively", problem, StringComparison.Ordinal);
+        Assert.Contains("1, 3", problem, StringComparison.Ordinal);
+        Assert.Contains("Re-create the GDI", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GetReferencedFilesFromGdiAsyncSpacedFilenameReturnsReferencedFiles()
     {
         var gdiPath = Path.Join(_tempDir, "game.gdi");

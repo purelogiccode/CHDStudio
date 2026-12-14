@@ -64,7 +64,7 @@ The library is the Alcohol 120% conversion engine used by [CHD Studio](https://g
 - **MDS v2 / Daemon Tools descriptors** — decrypts the AES-256 + zlib-obfuscated descriptor (RIPEMD-160 PBKDF2 key derivation, no external crypto dependency), parses the wider v2 session/track/footer blocks and resolves their UTF-16 data file names. Compressed track data (per-track compression tables with stored/RLE/deflate groups) and encrypted track data (AES-256 LRW with GF(2^128) tweaks, including TAGES-style password-less images) are decoded automatically, and single-file `.mdx` containers are read end to end.
 - **Data file resolution** - uses the file names embedded in the track footers (single-byte or UTF-16), honors a relative directory recorded in the footer (`images\Game.mdf`), and falls back to the matching `.mdf`, a uniquely decorated name (`Game (USA).mdf`), a split `.i00` first volume, or an unambiguous match one folder down. A missing file is reported with the expected name and folder.
 - **Multi-file and split sets** — joins descriptors that name several data files, plus `.i00`/`.i01` (Alcohol) and `.001`/`.002` (byte-splitter) sets, tolerating case differences and archive-looking extensions.
-- **Subchannel stripping** — rewrites 2448-byte (2352 data + 96 subchannel) and 2368-byte (2352 + 16) images down to the 2352-byte sectors `chdman` reads.
+- **Subchannel stripping** — rewrites 2448-byte (2352 data + 96 subchannel) and 2368-byte (2352 + 16) images down to the 2352-byte sectors `chdman` reads. When Alcohol stores subchannel data on some tracks only (a 2448-byte data track beside 2352-byte audio), the strip follows each track's own sector size.
 - **Pregap handling** — when the descriptor records pregaps that the data file does not contain, rebuilds them as zeros so the CUE can place `INDEX 00` without shifting later tracks.
 - **CUE sheet generation** — writes a single-file CUE with `TRACK`/`INDEX 00`/`INDEX 01` entries, formatted as `MM:SS:FF` and encoded UTF-8 **without a BOM** for `chdman`.
 - **Medium-aware output** — DVD media goes to the encoder as a cooked image; CD media with 2048-byte sectors gets a `MODE1/2048` or `MODE2/2048` cue depending on the track mode; 2324-byte Form 2 sectors get a `MODE2/2324` cue; Mode 2 sectors map by the low nibble of the mode byte, as libmirage's reverse engineering established.
@@ -196,7 +196,7 @@ if (parts is not null)
 
 ### Strip subchannel data
 
-Alcohol often rips 2448-byte sectors (2352 data + 96 bytes of subchannel). `chdman` does not read them, so `StripSubchannelAsync` keeps only the first 2352 bytes of every sector. It returns `null` on success or a user-facing reason on failure.
+Alcohol often rips 2448-byte sectors (2352 data + 96 bytes of subchannel). `chdman` does not read them, so `StripSubchannelAsync` keeps only the first 2352 bytes of every sector. It returns `null` on success or a user-facing reason on failure. `MdsInputPreparer` uses each track's recorded sector size, so a mixed image (subchannel on the data track, plain 2352 audio) is stripped correctly track by track.
 
 ```csharp
 using MDSSharp;
@@ -293,7 +293,7 @@ Turns a parsed image into something `chdman` can read.
 | Type | Description |
 |---|---|
 | `MdsMedium` | Medium type: `Cd`, `CdR`, `CdRw`, `Dvd`, `DvdMinusR`, or `Unknown`. |
-| `MdsDisc` | Parsed image: `SessionCount`, `Tracks`, `MdsPath`, `MdfPath`, `MediumType`, `DataFilePaths`, `HasEncryptedTrackData`, `HasCompressedTrackData`, `IsMdxContainer`, plus constants (`RawSectorSize` 2352, `RawPlusSubchannelSize` 2448, `RawPlusShortSubchannelSize` 2368, `Mode2XaSectorSize` 2336, `Mode2Form2SectorSize` 2324, `CookedSectorSize` 2048) and computed `SectorSize`, `IsDvdImage`, `IsCookedCd`, `IsDvdMedia`, `IsCdMedia`, `NeedsSubchannelStrip`, `IsPlainRawCd`, `AllTracksDescribable`, `HasPregapInfo`, `Summary`. |
+| `MdsDisc` | Parsed image: `SessionCount`, `Tracks`, `MdsPath`, `MdfPath`, `MediumType`, `DataFilePaths`, `HasEncryptedTrackData`, `HasCompressedTrackData`, `IsMdxContainer`, plus constants (`RawSectorSize` 2352, `RawPlusSubchannelSize` 2448, `RawPlusShortSubchannelSize` 2368, `Mode2XaSectorSize` 2336, `Mode2Form2SectorSize` 2324, `CookedSectorSize` 2048) and computed `SectorSize` (first track; per-track processing uses `MdsTrack.SectorSize`), `IsDvdImage`, `IsCookedCd`, `IsDvdMedia`, `IsCdMedia`, `NeedsSubchannelStrip` (any track), `IsPlainRawCd` (every track), `AllTracksDescribable`, `HasPregapInfo`, `Summary`. |
 | `MdsTrack` | One track: `Number`, `ModeByte`, `SectorSize`, `StartLba`, `PregapSectors`, `LengthSectors`, `StoredDataSectors` (MDS v2 footer count; `LengthSectors` = pregap missing, `LengthSectors` + `PregapSectors` = pregap stored), `SubchannelMode`, `AdrCtl`, plus computed `IsAudio`, `CueTrackType`, `Description`. |
 | `MdsInputPreparer.Result` | Preparation outcome: `CuePath`, `DvdImagePath`, `FailureReason`, `Success`. |
 

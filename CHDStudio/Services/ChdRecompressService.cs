@@ -40,6 +40,15 @@ internal static class ChdRecompressService
         var openError = ChdFile.Open(sourcePath, parentPath, out var source, token);
         if (openError != ChdError.Chderrnone || source is null)
         {
+            // A source deleted or moved after the folder scan is a stale list entry, not an encoder
+            // defect. Say so with the rescan remedy so it is not filed as a bug report.
+            if (openError == ChdError.Chderrfilenotfound)
+            {
+                throw new InvalidDataException(
+                    $"The CHD no longer exists: '{sourcePath}'. It may have been deleted or moved after the folder was scanned; rescan the folder and try again."
+                );
+            }
+
             throw new InvalidDataException(
                 $"Cannot open CHD '{sourcePath}' ({openError.GetMessage()})."
             );
@@ -78,6 +87,15 @@ internal static class ChdRecompressService
         try
         {
             ChdEncoder.Copy(sourcePath, outputPath, codecTags, options, token);
+        }
+        catch (FileNotFoundException ex)
+        {
+            // The source (or a child's parent) vanished mid-copy: a stale list entry, not an
+            // encoder defect.
+            throw new InvalidDataException(
+                $"The CHD no longer exists: '{sourcePath}'. It may have been deleted or moved after the folder was scanned; rescan the folder and try again.",
+                ex
+            );
         }
         catch (Exception ex)
             when (ex is not OperationCanceledException and not OutOfMemoryException

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace CHDStudio.Utilities;
@@ -28,6 +29,90 @@ internal static class GameFileParser
     )
     {
         return ParseFileReferenceLinesAsync(cuePath, onLog, "CUE", token);
+    }
+
+    /// <summary>
+    ///     Checks that a GDI descriptor's first line (its track count) agrees with the track entries
+    ///     that follow. A GDI whose count is lower than a listed track number is rejected by both
+    ///     encoders ("Track 3 is out of expected range of 1 to 2"), so the conversion path checks it
+    ///     up front and tells the user exactly which number to correct.
+    /// </summary>
+    /// <param name="gdiPath">Path of the .gdi descriptor.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>A user-facing reason when the count and entries disagree, or null when consistent.</returns>
+    internal static async Task<string?> GetGdiTrackCountProblemAsync(
+        string gdiPath,
+        CancellationToken token
+    )
+    {
+        var (lines, _, _) = await ReadLinesWithDetectedEncodingAsync(gdiPath, token)
+            .ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+
+        if (lines.Length == 0) return "the GDI file is empty";
+
+        var header = lines[0].Trim();
+        if (
+            !int.TryParse(
+                header,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var declared
+            )
+            || declared <= 0
+        )
+        {
+            return $"the GDI's first line ('{header}') is not a track count";
+        }
+
+        var numbers = new List<int>();
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].Trim();
+            if (trimmed.Length == 0) continue;
+
+            var firstToken = trimmed.Split(Separator, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (firstToken.Length == 0) continue;
+            if (
+                int.TryParse(
+                    firstToken[0],
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var number
+                )
+            )
+            {
+                numbers.Add(number);
+            }
+        }
+
+        if (numbers.Count == 0) return "the GDI lists no track entries";
+
+        var ordered = numbers.Order().ToArray();
+        var sequential = true;
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            if (ordered[i] != i + 1)
+            {
+                sequential = false;
+                break;
+            }
+        }
+
+        if (!sequential)
+        {
+            return $"the GDI's track entries are not numbered 1 to N consecutively (listed: {string.Join(", ", numbers)}). Re-create the GDI descriptor; the track numbers and the first line must agree";
+        }
+
+        var listed = ordered.Length;
+        if (declared == listed) return null;
+
+        if (declared < listed)
+        {
+            return $"the GDI's first line declares {declared} track(s), but it lists {listed} track entries (1 to {listed}). Correct the first line to {listed} and try again";
+        }
+
+        return $"the GDI's first line declares {declared} track(s), but it lists only the {listed} track entries 1 to {listed}. The descriptor is incomplete or the first line is wrong; re-create the GDI descriptor";
     }
 
     /// <summary>

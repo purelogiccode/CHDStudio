@@ -146,6 +146,30 @@ public class ChdRecompressServiceTests : IDisposable
     }
 
     [Fact]
+    public void Recompress_MissingSource_ReportsAStaleListEntry()
+    {
+        // The source was deleted or moved after the Recompress folder was scanned. The message has
+        // to name the rescan remedy so the condition is not filed as an encoder bug report.
+        var sourcePath = PathFor("Gone (Track 02).chd");
+
+        var exception = Assert.Throws<InvalidDataException>(() =>
+            ChdRecompressService.Recompress(
+                sourcePath,
+                PathFor("Gone-out.chd"),
+                ChdCompressionPreset.Default,
+                null,
+                true,
+                2,
+                CancellationToken.None
+            )
+        );
+
+        Assert.Contains("no longer exists", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("rescan the folder", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Gone (Track 02).chd", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Recompress_DvdWithCompatiblePreset_UsesZlibAndVerifies()
     {
         var isoPath = PathFor("disc.iso");

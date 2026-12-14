@@ -102,14 +102,21 @@ internal class BugReportService
         // password (the app cannot prompt); the message is actionable.
         "track data is encrypted",
         // chdman reporting that a drive or device disappeared mid-conversion (unplugged USB drive,
-        // dropped network share) is an environment problem, not an app bug.
+        // dropped network share) is an environment problem, not an app bug. The classified message
+        // logged by the conversion path uses this wording.
         "A device which does not exist was specified",
+        "drive or device is no longer available",
         // The conversion-time counterpart of the startup probe: the bundled chdman build cannot run
         // on this CPU/Windows version, which is an installation problem.
         "may be incompatible with this computer's CPU",
         // An image recovered from ECM/ISZ/archive/parts whose size fits no sector layout chdman can
-        // read is a user-data problem (truncated or damaged download), not an app bug.
-        "not a whole number of 2352-byte",
+        // read is a user-data problem (truncated or damaged download), not an app bug. The same
+        // wording covers an Alcohol .mdf that does not match its descriptor's track layout.
+        "not a whole number of",
+        // A GDI whose first line declares fewer tracks than the file lists (or more) is a malformed
+        // user descriptor; the app now rejects it before either encoder sees it.
+        "out of expected range of",
+        "GDI's first line declares",
         "could not validate referenced files",
         "The file or directory is corrupted and unreadable",
         "Retry via temp failed",
@@ -250,9 +257,12 @@ internal class BugReportService
         // removed file, unreadable/corrupt file). Extraction is still attempted, and any real
         // failure is reported by the extraction path instead.
         "The CHD header could not be read",
-        // A stale extraction table after "delete original" was enabled: the file no longer
-        // exists on disk. The app asks the user to rescan the folder.
-        "the file no longer exists",
+        // A recompression source, extraction source or other stale list entry whose file was
+        // deleted or moved after the folder scan. The app asks the user to rescan the folder.
+        "no longer exists",
+        // An Alcohol descriptor that mixes per-track sector sizes but records no track lengths:
+        // the data file cannot be split without them, and the descriptor is user data.
+        "cannot be split into tracks",
         // Choosing a child CHD without its parent, or selecting a parent that is missing or not
         // a CHD, is a user action; the message already explains what to select.
         "This is a child CHD",

@@ -422,6 +422,141 @@ public class MdsTests : IDisposable
     }
 
     [Fact]
+    public async Task TruncatedSubchannelImageIsRejectedWithTheDeclaredSectorSize()
+    {
+        // A single 2448-byte track whose file is short: the message must name the size and tell the
+        // user to re-copy or re-download the pair instead of filing an app defect.
+        var mds = WriteMds("Short.mds", (0xEC, 1, 2448, 0));
+        var mdf = WriteMdf("Short.mdf", 2448, 3);
+        await using (var fs = new FileStream(mdf, FileMode.Open, FileAccess.Write))
+        {
+            fs.SetLength(fs.Length - 100);
+        }
+
+        var workDir = Path.Join(_tempDir, "workshort");
+        Directory.CreateDirectory(workDir);
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            MdsParser.Parse(mds),
+            workDir,
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.False(result.Success);
+        Assert.Contains("not a whole number of 2448-byte sectors", result.FailureReason, StringComparison.Ordinal);
+        Assert.Contains("Re-copy or re-download", result.FailureReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MixedTrackSectorSizesAreStrippedTrackByTrack()
+    {
+        // Alcohol can store subchannel data on the data track only: a 2448-byte MODE2 track
+        // followed by a plain 2352-byte audio track in the same .mdf. The whole file is not a
+        // multiple of 2448, so the strip has to follow each track's own sector size.
+        var mds = WriteMds(
+            "Mixed.mds",
+            0x00,
+            new TrackSpec(0xEC, 1, 2448, 0, Length: 4),
+            new TrackSpec(0xA9, 2, 2352, 4, Length: 4)
+        );
+
+        var mdfPath = Path.Join(_tempDir, "Mixed.mdf");
+        var data = new byte[4 * 2448 + 4 * 2352];
+        for (var sector = 0; sector < 4; sector++)
+        {
+            var start = sector * 2448;
+            for (var i = 0; i < 2448; i++)
+                data[start + i] = i < MdsDisc.RawSectorSize ? (byte)0x11 : (byte)0xFF;
+        }
+
+        for (var i = 4 * 2448; i < data.Length; i++) data[i] = 0x22;
+
+        File.WriteAllBytes(mdfPath, data);
+        var workDir = Path.Join(_tempDir, "workmixed");
+        Directory.CreateDirectory(workDir);
+
+        var disc = MdsParser.Parse(mds);
+        Assert.True(disc.NeedsSubchannelStrip);
+        Assert.False(disc.IsPlainRawCd);
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            disc,
+            workDir,
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        var cue = await File.ReadAllTextAsync(result.CuePath!);
+        Assert.Contains("TRACK 01 MODE2/2352", cue, StringComparison.Ordinal);
+        Assert.Contains("TRACK 02 AUDIO", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 01 00:00:04", cue, StringComparison.Ordinal);
+
+        var stripped = await File.ReadAllBytesAsync(Path.Join(workDir, "Mixed.stripped.bin"));
+        Assert.Equal(8 * MdsDisc.RawSectorSize, stripped.Length);
+        Assert.Equal((byte)0x11, stripped[0]);
+        Assert.Equal((byte)0x11, stripped[4 * MdsDisc.RawSectorSize - 1]);
+        Assert.Equal((byte)0x22, stripped[4 * MdsDisc.RawSectorSize]);
+        Assert.Equal((byte)0x22, stripped[^1]);
+        Assert.DoesNotContain((byte)0xFF, stripped);
+    }
+
+    [Fact]
+    public async Task MixedSectorSizesWithoutTrackLengthsAreReported()
+    {
+        // The same mixed layout from a descriptor that records no per-track length: the data file
+        // cannot be split, so the app must say so instead of stripping the wrong bytes.
+        var mds = WriteMds("MixedNoLength.mds", (0xEC, 1, 2448, 0), (0xA9, 2, 2352, 4));
+        var mdfPath = Path.Join(_tempDir, "MixedNoLength.mdf");
+        File.WriteAllBytes(mdfPath, new byte[4 * 2448 + 4 * 2352]);
+        var workDir = Path.Join(_tempDir, "workmixednolen");
+        Directory.CreateDirectory(workDir);
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            MdsParser.Parse(mds),
+            workDir,
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.False(result.Success);
+        Assert.Contains("records no track lengths", result.FailureReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MixedSectorSizesWithMissingPregapPadTheTrackAtItsOwnSize()
+    {
+        // A 2448-byte data track followed by a 2352-byte audio track whose two-sector pregap is not
+        // in the file. The pregap must be materialized as 2352-byte sectors, not 2448-byte ones.
+        var mds = WriteMds(
+            "MixedPregap.mds",
+            0x00,
+            new TrackSpec(0xEC, 1, 2448, 0, Length: 4),
+            new TrackSpec(0xA9, 2, 2352, 6, Pregap: 2, Length: 2)
+        );
+        var mdfPath = Path.Join(_tempDir, "MixedPregap.mdf");
+        File.WriteAllBytes(mdfPath, new byte[4 * 2448 + 2 * 2352]);
+        var workDir = Path.Join(_tempDir, "workmixedpregap");
+        Directory.CreateDirectory(workDir);
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            MdsParser.Parse(mds),
+            workDir,
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        var cue = await File.ReadAllTextAsync(result.CuePath!);
+        Assert.Contains("INDEX 00 00:00:04", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 01 00:00:06", cue, StringComparison.Ordinal);
+
+        var padded = await File.ReadAllBytesAsync(Path.Join(workDir, "MixedPregap.pregap.bin"));
+        Assert.Equal(8 * MdsDisc.RawSectorSize, padded.Length);
+    }
+
+    [Fact]
     public async Task PreparingA2448ImageProducesAStrippedImageAndACue()
     {
         var mds = WriteMds("MEGAMAN_X5.mds", (0xEC, 1, 2448, 0));

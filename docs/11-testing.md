@@ -5,9 +5,9 @@ nav_order: 12
 
 # 11. Testing
 
-The solution contains a single test project, `CHDStudio.Tests` (xUnit, `net11.0-windows`), with **1,441 tests**: 1,412 unit tests plus 29 integration tests that need a local sample folder (see §11.5), plus the shared `FakeHttpMessageHandler` and `IszImageBuilder` helpers. The unit suite includes 33 headless Avalonia UI tests and 5 diagnostic sample upload tests.
+The solution contains a single test project, `CHDStudio.Tests` (xUnit, `net11.0-windows`), with **1,457 tests**: 1,428 unit tests plus 29 integration tests that need a local sample folder (see §11.5), plus the shared `FakeHttpMessageHandler` and `IszImageBuilder` helpers. The unit suite includes 33 headless Avalonia UI tests and 5 diagnostic sample upload tests.
 
-> **Expected result on a machine without the local sample folders:** the 1,412 unit tests pass and the 29 integration tests early-return (reported as passed) because their sample folders are absent. CI excludes them with `--filter "Category!=Integration"`.
+> **Expected result on a machine without the local sample folders:** the 1,428 unit tests pass and the 29 integration tests early-return (reported as passed) because their sample folders are absent. CI excludes them with `--filter "Category!=Integration"`.
 
 ## 11.1 Running the Tests
 
@@ -47,7 +47,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `CancellationHandlingTests.cs` | `IsCancellationException`, `IsDiskSpaceException`, `IsCorruptionException`, `IsCrcErrorException` and their mutual exclusivity |
 | `CcdParserTests.cs` / `CcdModelTests.cs` | CloneCD `.ccd` parsing (disc/session/track fields, MSF formatting), track-count bounds and overflow-safe parsing, track rebuilding from `[Entry N]` TOC-only descriptors (trurip) with sector-header mode detection, rejection of a cue request for a descriptor with no tracks or no `INDEX 01`, and `IsoWriter` output: whole-sector extraction and rejection of a partial trailing sector |
 | `ChdSharpEncoderServiceTests.cs` | In-process `createcd`/`createdvd`/`createhd`/`createraw`/`createld` round-trips verified with `Chd.CheckFile`, header unit sizes, per-hunk progress callbacks, custom codec-tag output, extraction-command detection for CD/DVD/laserdisc CHDs, unsupported-command rejection, rejection of inputs whose size is not a whole number of units, and non-AVI `createld` rejection |
-| `ChdRecompressServiceTests.cs` | Recompression with the Compatible preset (zlib output), uncompressed CD output with deep verification, child-source consolidation into a standalone CHD, deep verification of the output |
+| `ChdRecompressServiceTests.cs` | Recompression with the Compatible preset (zlib output), uncompressed CD output with deep verification, child-source consolidation into a standalone CHD, deep verification of the output, and stale missing-source reporting |
 | `ParentChdResolverTests.cs` | Sibling parent lookup by hash, explicit parent, disabled auto-detection, standalone CHDs, child-before-parent batch ordering, batch plans, and V1-V5 header hash offsets |
 | `ChdCompressionPresetsTests.cs` | Default/null mapping, Compatible zlib/cdzl tags, Smallest zstd/cdzs tags, uncompressed support for all media except laserdisc |
 | `ConversionReportTests.cs` | Batch source-size measurement (cue plus referenced bin, per-input sizes, unreadable descriptor), savings formatting for smaller/larger/equal/zero inputs, and `failed-conversions.txt` write/delete/no-op behaviour |
@@ -61,7 +61,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `FileExtensionsTests.cs` | All extension constants and sets via reflection, cross-consistency, no duplicates |
 | `FileItemTests.cs` | INotifyPropertyChanged, `DisplaySize` formatting (0 B … 1.5 TB), `Status` change notification |
 | `FileWatcherServiceTests.cs` | Start/Stop/Dispose, `GetContextForMissingFile` diagnostics with a real `FileSystemWatcher`, history eviction at 1000 entries, buffer-overflow clearing |
-| `GameFileParserTests.cs` | cue/gdi/toc referenced-file extraction (quoted/unquoted/spaces/multi-file), cdrdao `DATAFILE`/`AUDIOFILE` scanning, backslash-escaped quotes, encoding detection, and `CueDeclaresTracksAsync` (TRACK line present/absent, UTF-16 cues) |
+| `GameFileParserTests.cs` | cue/gdi/toc referenced-file extraction (quoted/unquoted/spaces/multi-file), cdrdao `DATAFILE`/`AUDIOFILE` scanning, backslash-escaped quotes, encoding detection, `CueDeclaresTracksAsync` (TRACK line present/absent, UTF-16 cues), and GDI track-count validation (matching header, undercount, overcount, non-consecutive track numbers) |
 | `GitHubReleaseTests.cs` | Model defaults, JSON (de)serialization |
 | `IsoSectorValidatorTests.cs` | Sector-size alignment warnings; descriptors/empty/missing not validated |
 | `MainWindowHelperTests.cs` | `StripUtf8BomIfPresentAsync`, `SelectChdmanErrorLine` (skips progress lines, picks last real error), staged delta validation against its parent, CHD write/PBP damage classification |
@@ -88,7 +88,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `SplitImageJoinerTests.cs` | `.001`/`.002` and `.i00`/`.i01` set discovery and ordering, gaps, single-file non-sets, byte totals, and join output equality |
 | `RarVolumeSetTests.cs` | `partNN.rar` name parsing (padding, case, rejects), first-volume resolution from a later part, sets kept apart within a folder, ordered `.partNN` / `.001` / old-style `.rNN` volume enumeration, total sizes, and first-volume name reconstruction |
 | `TrackBinCueBuilderTests.cs` | `(Track N)` set recognition and ordering, multi-FILE cue content, data track mode vs. AUDIO tracks, non-track-set rejection |
-| `MdsTests.cs` | `.mds` header/session/track parsing, medium type, low-nibble mode-to-cue mapping, sector-size classification (2352 / 2448 / 2368 / 2336 / 2048), implausible session counts, `.mdf` lookup (declared footer names incl. UTF-16 and `*.mdf` wildcards, exact, decorated, ambiguous, subdirectory, split `.i00`, Unicode composition, multi-file join), subchannel stripping, pregap rebuild (`INDEX 00` with and without `.pregap.bin`), MSF formatting, and the prepared shapes |
+| `MdsTests.cs` | `.mds` header/session/track parsing, medium type, low-nibble mode-to-cue mapping, sector-size classification (2352 / 2448 / 2368 / 2336 / 2048), implausible session counts, `.mdf` lookup (declared footer names incl. UTF-16 and `*.mdf` wildcards, exact, decorated, ambiguous, subdirectory, split `.i00`, Unicode composition, multi-file join), per-track subchannel stripping for mixed 2448/2352 layouts, truncated/wrong-size diagnostics, pregap rebuild (`INDEX 00` with and without `.pregap.bin`), MSF formatting, and the prepared shapes |
 | `MdsPregapLayoutTests.cs` | Per-track v2 pregap layout from `StoredDataSectors`: mixed stored/missing pregaps are rebuilt selectively with every `INDEX 00` at the right LBA, all-stored images get `INDEX 00` without a rebuild, and the first track's pregap before LBA 0 is not materialized |
 | `MdsV2Tests.cs` | MDS v2 / MDX: RIPEMD-160 known vectors, descriptor decryption and parsing, encrypted/compressed detection, an MDX container larger than the v1 descriptor cap, byte-for-byte decoding of the mdsx plain / compressed / password-encrypted fixtures, and the wrong-password failure |
 | `IszHeaderTests.cs` | **Every header field read at its documented offset** (the test that catches an offset mistake), the 64-byte UltraISO checksum fields, 64-bit image-size arithmetic for dual-layer sizes, signature and short-input rejection, legal no-chunk-table headers, and each refusal in `GetUnusableReason`: all four encryption modes, version ≠ 1, a later segment opened directly, zero-sector headers, zero/implausible chunk sizes and unreadable pointer widths |
@@ -124,7 +124,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 4. For chdman-dependent tests, early-return when `chdman.exe` is absent from `AppContext.BaseDirectory`.
 5. Prefer building binary fixtures in code (see `IszImageBuilder`) over committing them. Commit one only when the format cannot be generated trustworthily in-repo, as with `ecm-sample.ecm` (the reference encoder's own output) or the WinRAR-produced RAR volume set (there is no RAR writer in the repository).
 6. When a fixture asserts agreement with an outside implementation, add a **guard test** that the fixture still covers the cases it is meant to. A fixture can be regenerated more simply and silently stop testing anything.
-7. Run the full suite before pushing. On the maintainer's machine a full run is **1,441 passed / 0 failed** (1,412 unit including the headless UI tests + 29 integration); CI runs the unit tests only, via `--filter "Category!=Integration"` (1,412 tests). The integration classes' behaviour without samples is described in §11.5.
+7. Run the full suite before pushing. On the maintainer's machine a full run is **1,457 passed / 0 failed** (1,428 unit including the headless UI tests + 29 integration); CI runs the unit tests only, via `--filter "Category!=Integration"` (1,428 tests). The integration classes' behaviour without samples is described in §11.5.
 
 ### Analyzer constraints worth knowing
 

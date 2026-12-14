@@ -109,7 +109,7 @@ public static class MdsInputPreparer
             );
         }
 
-        if (disc.IsCookedCd)
+        if (disc.IsCookedCd && !disc.NeedsSubchannelStrip)
         {
             onLog?.Invoke(
                 $" {Path.GetFileName(disc.MdsPath)} describes {MdsDisc.CookedSectorSize}-byte CD sectors; writing a cue for the cooked tracks."
@@ -121,19 +121,13 @@ public static class MdsInputPreparer
             return Result.Cue(cookedCue);
         }
 
-        if (
-            disc.SectorSize
-            is not (
-            MdsDisc.RawSectorSize
-            or MdsDisc.RawPlusSubchannelSize
-            or MdsDisc.RawPlusShortSubchannelSize
-            or MdsDisc.Mode2XaSectorSize
-            or MdsDisc.Mode2Form2SectorSize
-            )
-        )
+        var unsupportedTrack = disc.Tracks.FirstOrDefault(static t =>
+            !IsSupportedSectorSize(t.SectorSize)
+        );
+        if (unsupportedTrack is not null)
         {
             return Result.Failed(
-                $"the descriptor reports {disc.SectorSize} bytes per sector, which is neither a raw CD ({MdsDisc.RawSectorSize}), a subchannel-bearing CD ({MdsDisc.RawPlusSubchannelSize}), a Mode 2 cooked CD ({MdsDisc.Mode2XaSectorSize}), a Mode 2 Form 2 CD ({MdsDisc.Mode2Form2SectorSize}) nor a DVD image ({MdsDisc.CookedSectorSize})"
+                $"track {unsupportedTrack.Number} reports {unsupportedTrack.SectorSize} bytes per sector, which is neither a raw CD ({MdsDisc.RawSectorSize}), a subchannel-bearing CD ({MdsDisc.RawPlusSubchannelSize}), a Mode 2 cooked CD ({MdsDisc.Mode2XaSectorSize}), a Mode 2 Form 2 CD ({MdsDisc.Mode2Form2SectorSize}), a cooked CD ({MdsDisc.CookedSectorSize}) nor a DVD image"
             );
         }
 
@@ -210,9 +204,48 @@ public static class MdsInputPreparer
                 workDir,
                 Path.GetFileNameWithoutExtension(dataFilePath) + ".stripped" + BinExtension
             );
-            onLog?.Invoke(
-                $" {Path.GetFileName(dataFilePath)} stores {disc.SectorSize}-byte sectors; stripping subchannel data down to {MdsDisc.RawSectorSize} bytes so chdman can read it."
+            var sectorSizes = string.Join(
+                "/",
+                disc.Tracks.Select(static t => t.SectorSize).Distinct().Order()
             );
+            onLog?.Invoke(
+                $" {Path.GetFileName(dataFilePath)} stores {sectorSizes}-byte sectors; stripping subchannel data down to {MdsDisc.RawSectorSize} bytes so chdman can read it."
+            );
+
+            var stripLayout = BuildStripLayout(disc, dataFilePath, perTrackPregaps);
+            if (stripLayout is not null)
+            {
+                var rewritten = await WritePregapPaddedImageAsync(
+                        dataFilePath,
+                        strippedPath,
+                        disc,
+                        true,
+                        stripLayout.Layout,
+                        token
+                    )
+                    .ConfigureAwait(false);
+                if (rewritten is not null) return Result.Failed(rewritten);
+
+                var strippedCue = await WriteCueAsync(
+                        disc,
+                        workDir,
+                        Path.GetFileName(strippedPath),
+                        token,
+                        pregapsInFile,
+                        index00Tracks
+                    )
+                    .ConfigureAwait(false);
+                return Result.Cue(strippedCue);
+            }
+
+            // Without per-track lengths the file can only be stripped when every track uses the
+            // same sector size, which the original whole-file strip validated.
+            if (disc.Tracks.Select(static t => t.SectorSize).Distinct().Count() > 1)
+            {
+                return Result.Failed(
+                    $"the descriptor stores different sector sizes per track ({sectorSizes}) but records no track lengths, so the data file cannot be split into tracks"
+                );
+            }
 
             var stripped = await StripSubchannelAsync(
                     dataFilePath,
@@ -361,16 +394,14 @@ public static class MdsInputPreparer
     ///     Works out whether the data file already carries the descriptor's pregaps. Only a
     ///     single-session CD whose track lengths add up to the file size, and whose start LBAs line
     ///     up with the sequential layout, is classified; anything else keeps the old behaviour of
-    ///     ignoring the pregap fields.
+    ///     ignoring the pregap fields. Each track contributes its own sector size, because an image
+    ///     can mix a subchannel-bearing data track with plain audio tracks.
     /// </summary>
     /// <param name="disc">The parsed Alcohol image.</param>
     /// <param name="dataFilePath">Resolved data file.</param>
     private static PregapPlan ClassifyPregapPlan(MdsDisc disc, string dataFilePath)
     {
         if (!disc.HasPregapInfo || disc.SessionCount > 1) return PregapPlan.None;
-
-        var sectorSize = disc.SectorSize;
-        if (sectorSize <= 0) return PregapPlan.None;
 
         long totalBytes;
         try
@@ -382,26 +413,28 @@ public static class MdsInputPreparer
             return PregapPlan.None;
         }
 
-        if (totalBytes <= 0 || totalBytes % sectorSize != 0) return PregapPlan.None;
+        if (totalBytes <= 0) return PregapPlan.None;
 
         // The descriptor's start LBAs must line up with the sequential layout, or a cue's INDEX
         // values would point somewhere other than where the data actually sits.
         long running = 0;
+        long dataBytes = 0;
+        long pregapBytes = 0;
         foreach (var track in disc.Tracks)
         {
+            if (track.SectorSize <= 0) return PregapPlan.None;
+
             running += track.PregapSectors;
             if (running != track.StartLba) return PregapPlan.None;
 
             running += track.LengthSectors;
+            dataBytes += track.LengthSectors * track.SectorSize;
+            pregapBytes += track.PregapSectors * track.SectorSize;
         }
 
-        var fileSectors = totalBytes / sectorSize;
-        var dataSectors = disc.Tracks.Sum(static t => t.LengthSectors);
-        var pregapSectors = disc.Tracks.Sum(static t => t.PregapSectors);
+        if (totalBytes == dataBytes + pregapBytes) return PregapPlan.PregapsInFile;
 
-        if (fileSectors == dataSectors + pregapSectors) return PregapPlan.PregapsInFile;
-
-        return fileSectors == dataSectors ? PregapPlan.Padding : PregapPlan.None;
+        return totalBytes == dataBytes ? PregapPlan.Padding : PregapPlan.None;
     }
 
     /// <summary>
@@ -428,11 +461,24 @@ public static class MdsInputPreparer
         CancellationToken token
     )
     {
-        var sourceSectorSize = disc.SectorSize;
-        var outputSectorSize = stripSubchannel ? MdsDisc.RawSectorSize : sourceSectorSize;
-        var expectedSourceBytes =
-            disc.Tracks.Sum(t => layout(t).InFile ? t.LengthSectors + t.PregapSectors : t.LengthSectors)
-            * sourceSectorSize;
+        long expectedSourceBytes = 0;
+        var maxSourceSector = 0;
+        var maxOutputSector = 0;
+        foreach (var track in disc.Tracks)
+        {
+            if (track.SectorSize <= 0)
+            {
+                return $"track {track.Number} reports no sector size, so the data file cannot be laid out";
+            }
+
+            var storedSectors = StoredSectors(track, layout(track).InFile);
+            expectedSourceBytes += storedSectors * track.SectorSize;
+            maxSourceSector = Math.Max(maxSourceSector, track.SectorSize);
+            maxOutputSector = Math.Max(
+                maxOutputSector,
+                OutputSectorSize(track.SectorSize, stripSubchannel)
+            );
+        }
 
         long sourceLength;
         try
@@ -450,9 +496,9 @@ public static class MdsInputPreparer
                 $"{Path.GetFileName(sourcePath)} is {sourceLength:N0} bytes but the descriptor's track lengths describe {expectedSourceBytes:N0}, so the file is truncated or the descriptor is wrong";
         }
 
-        var readBuffer = new byte[sourceSectorSize * StripChunkSectors];
-        var writeBuffer = new byte[outputSectorSize * StripChunkSectors];
-        var pregapBuffer = new byte[outputSectorSize * StripChunkSectors];
+        var readBuffer = new byte[maxSourceSector * StripChunkSectors];
+        var writeBuffer = new byte[maxOutputSector * StripChunkSectors];
+        var pregapBuffer = new byte[maxOutputSector * StripChunkSectors];
 
         await using var input = new FileStream(
             sourcePath,
@@ -476,6 +522,7 @@ public static class MdsInputPreparer
             token.ThrowIfCancellationRequested();
 
             var (padPregap, pregapInFile) = layout(track);
+            var outputSectorSize = OutputSectorSize(track.SectorSize, stripSubchannel);
             if (padPregap)
             {
                 var pregapBytes = track.PregapSectors * outputSectorSize;
@@ -489,15 +536,13 @@ public static class MdsInputPreparer
                 }
             }
 
-            var remaining = pregapInFile
-                ? track.LengthSectors + track.PregapSectors
-                : track.LengthSectors;
+            var remaining = StoredSectors(track, pregapInFile);
             while (remaining > 0)
             {
                 token.ThrowIfCancellationRequested();
 
                 var sectors = (int)Math.Min(remaining, StripChunkSectors);
-                var wantBytes = sectors * sourceSectorSize;
+                var wantBytes = sectors * track.SectorSize;
                 var read = await input
                     .ReadAtLeastAsync(readBuffer.AsMemory(0, wantBytes), wantBytes, false, token)
                     .ConfigureAwait(false);
@@ -507,12 +552,12 @@ public static class MdsInputPreparer
                         $"{Path.GetFileName(sourcePath)} is shorter than the descriptor's track lengths say, so it is truncated";
                 }
 
-                if (stripSubchannel)
+                if (outputSectorSize != track.SectorSize)
                 {
                     for (var sector = 0; sector < sectors; sector++)
                     {
                         readBuffer
-                            .AsSpan(sector * sourceSectorSize, outputSectorSize)
+                            .AsSpan(sector * track.SectorSize, outputSectorSize)
                             .CopyTo(writeBuffer.AsSpan(sector * outputSectorSize));
                     }
 
@@ -532,6 +577,90 @@ public static class MdsInputPreparer
         await output.FlushAsync(token).ConfigureAwait(false);
 
         return null;
+    }
+
+    /// <summary>
+    ///     Builds the per-track layout used to strip subchannel data while preserving every stored
+    ///     byte. Returns null when the descriptor records no usable track lengths, in which case the
+    ///     caller falls back to the original whole-file strip (only valid for a uniform sector size).
+    /// </summary>
+    /// <param name="disc">The parsed Alcohol image.</param>
+    /// <param name="dataFilePath">The data file being stripped.</param>
+    /// <param name="perTrackPregaps">Per-track v2 pregap layouts, or null.</param>
+    private static StripLayout? BuildStripLayout(
+        MdsDisc disc,
+        string dataFilePath,
+        Dictionary<int, TrackPregapLayout>? perTrackPregaps
+    )
+    {
+        if (perTrackPregaps is not null)
+        {
+            bool Layout(MdsTrack track) => perTrackPregaps[track.Number].PregapInFile;
+
+            return new StripLayout(track => (false, Layout(track)));
+        }
+
+        if (!disc.Tracks.All(static t => t.LengthSectors > 0)) return null;
+
+        long withoutPregaps = 0;
+        long withPregaps = 0;
+        var hasPregaps = false;
+        foreach (var track in disc.Tracks)
+        {
+            withoutPregaps += track.LengthSectors * track.SectorSize;
+            withPregaps += (track.LengthSectors + track.PregapSectors) * track.SectorSize;
+            hasPregaps |= track.PregapSectors > 0;
+        }
+
+        long fileLength;
+        try
+        {
+            fileLength = new FileInfo(dataFilePath).Length;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        if (fileLength == withPregaps && hasPregaps)
+            return new StripLayout(static _ => (false, true));
+
+        if (fileLength == withoutPregaps)
+            return new StripLayout(static _ => (false, false));
+
+        return null;
+    }
+
+    /// <summary>Number of sectors the data file stores for one track.</summary>
+    /// <param name="track">The track.</param>
+    /// <param name="pregapInFile">True when the track's pregap sectors are stored.</param>
+    private static long StoredSectors(MdsTrack track, bool pregapInFile)
+    {
+        return pregapInFile ? track.LengthSectors + track.PregapSectors : track.LengthSectors;
+    }
+
+    /// <summary>Bytes per sector written for a track after the optional subchannel strip.</summary>
+    /// <param name="sectorSize">Sector size stored in the source.</param>
+    /// <param name="stripSubchannel">True to drop the subchannel tail of oversized sectors.</param>
+    private static int OutputSectorSize(int sectorSize, bool stripSubchannel)
+    {
+        return stripSubchannel
+               && sectorSize is MdsDisc.RawPlusSubchannelSize or MdsDisc.RawPlusShortSubchannelSize
+            ? MdsDisc.RawSectorSize
+            : sectorSize;
+    }
+
+    /// <summary>True when a track's stored sector size is one the preparer understands.</summary>
+    /// <param name="sectorSize">Bytes per sector.</param>
+    private static bool IsSupportedSectorSize(int sectorSize)
+    {
+        return sectorSize
+               is MdsDisc.RawSectorSize
+               or MdsDisc.RawPlusSubchannelSize
+               or MdsDisc.RawPlusShortSubchannelSize
+               or MdsDisc.Mode2XaSectorSize
+               or MdsDisc.Mode2Form2SectorSize
+               or MdsDisc.CookedSectorSize;
     }
 
     /// <summary>
@@ -556,7 +685,7 @@ public static class MdsInputPreparer
         if (length == 0 || length % sectorSize != 0)
         {
             return
-                $"{Path.GetFileName(sourcePath)} is {length:N0} bytes, which is not a whole number of {sectorSize}-byte sectors, so it is truncated or the descriptor is wrong";
+                $"{Path.GetFileName(sourcePath)} is {length:N0} bytes, which is not a whole number of {sectorSize}-byte sectors, so it is truncated, still being copied, or not the image its descriptor describes. Re-copy or re-download the .mds/.mdf pair and try again";
         }
 
         var readBuffer = new byte[sectorSize * StripChunkSectors];
@@ -781,6 +910,10 @@ public static class MdsInputPreparer
         bool PregapInFile,
         bool Representable
     );
+
+    /// <summary>Per-track stored layout for a subchannel strip.</summary>
+    /// <param name="Layout">Whether each track's pregap is stored in the data file.</param>
+    private sealed record StripLayout(Func<MdsTrack, (bool Pad, bool InFile)> Layout);
 
     /// <summary>What chdman should be handed for an Alcohol image.</summary>
     /// <param name="CuePath">Cue to convert as a CD, or null.</param>

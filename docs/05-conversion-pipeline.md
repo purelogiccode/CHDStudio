@@ -50,7 +50,7 @@ The order matters:
 | `.zip`/`.7z`/`.rar` | `ProcessArchiveFileForConversionAsync` | Extracts to a temp dir; drops raw images already covered by a descriptor in the archive and a `.ccd` already described by a same-named `.cue` (`InputFileFilter.RemoveCompanionDataFilesAsync`); maps auto-cue outputs; validates cue/gdi/toc dependencies; converts each supported file. `.ccd` goes through CCDSharp, `.mds` through the Alcohol parser, `.isz` through `ConvertIszViaImageAsync`. |
 | `.pbp` | `ProcessPbpFileForConversionAsync` | `ExtractPbpToCueBinAsync` via PBPSharp; `PbpError.InvalidPsarHeader`/`TruncatedPsar` → informational skip (user-data conditions, not reported); `PbpError.InvalidHeader` → the bytes are sniffed and a mislabelled archive/CSO/ISZ/ECM/disc image is routed by content (a cooked ISO9660 image is identified from its volume descriptor even though its first sector has no signature); converts each disc cue. A short final ISO block is accepted when the declared sector count says it is complete. |
 | `.ccd` | `ProcessCcdFileForConversionAsync` | `CcdConverter.Parse` + `ConvertToCueBin` into a temp dir, then converts the cue. TOC-only (trurip) descriptors get their tracks rebuilt from `[Entry N]` rows. |
-| `.mds` | `ProcessMdsFileForConversionAsync` | `MdsParser` + `MdsInputPreparer` produce a cue (or a stripped image, or a DVD image), then convert. |
+| `.mds` | `ProcessMdsFileForConversionAsync` | `MdsParser` + `MdsInputPreparer` produce a cue (or a stripped image, or a DVD image) using each track's own stored sector size, then convert. |
 | everything else | direct path | `TryStageCueForRawImageAsync` may generate a cue for a raw CD image, then `ValidateDependentFilesAsync` → `TryDirectConversionAsync`. |
 
 Missing input file: logs "File not found, skipping:" and asks `FileWatcherService.GetContextForMissingFile` for a diagnostic (deleted / renamed / created-then-gone / outside watch / drive disconnected).
@@ -232,11 +232,13 @@ ECM shrinks a raw CD image by discarding each sector's EDC checksum and Reed-Sol
 
 ### Alcohol 120% — `MDSSharp`
 
-`MdsParser` reads the descriptor's session and track tables; `MdsInputPreparer` picks one of three shapes:
+`MdsParser` reads the descriptor's session and track tables; `MdsInputPreparer` handles every track at its own recorded sector size:
 
 - **2352-byte sectors** — only a cue is missing, and the `.mdf` is referenced where it lies.
-- **2448 or 2368** — 2352 data plus a subchannel tail chdman will not read, so the tail is stripped into a new image and a cue is written for that.
+- **2448 or 2368** — 2352 data plus a subchannel tail chdman will not read, so the tail is stripped into a new image and a cue is written for that. Tracks are stripped independently, so a 2448-byte data track beside plain 2352-byte audio is handled correctly.
 - **2048** — the `.mdf` is really an ISO and converts as a DVD image.
+
+Per-track pregaps, lengths and sector sizes are validated against the data file before anything is written. An `.mdf` whose size matches none of the descriptor's track layouts is reported as truncated, still being copied or mismatched (with re-copy/re-download guidance) and is excluded from automatic bug reports. Generated cue `INDEX` positions still follow the descriptor's start LBAs.
 
 Split `.i00` data files are joined first. The descriptor's data file is located in stages — a relative directory recorded in the footer (`images\Game.mdf`) inside the descriptor's folder, the exact base name beside the `.mds`, a unique decorated name (`Game (USA).mdf` beside `Game.mds`), the lone `.mdf` in the folder, then an unambiguous match one folder down (including a uniquely decorated name; split `.i00` sets are located the same way, so a sibling game's set is never picked up); when more than one plausible candidate exists the disc is skipped with a reason instead of guessing, and the message names the file and folder that were expected. A descriptor whose session count is implausible, or whose track modes cannot be expressed in a cue, is refused with the reason. A `.mdf` is never converted on its own: the `.mds` drives everything, which is why only `.mds` is a registered input.
 
