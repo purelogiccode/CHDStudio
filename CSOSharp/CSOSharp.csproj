@@ -37,11 +37,11 @@
 
     <ItemGroup>
         <PackageReference Include="K4os.Compression.LZ4" Version="1.3.10" />
-        <PackageReference Include="Meziantou.Analyzer" Version="3.0.347">
+        <PackageReference Include="Meziantou.Analyzer" Version="3.0.355">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
-        <PackageReference Include="Roslynator.Analyzers" Version="5.0.1">
+        <PackageReference Include="Roslynator.Analyzers" Version="5.1.0">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
