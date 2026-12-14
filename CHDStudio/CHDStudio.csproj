@@ -39,11 +39,11 @@
         <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
         <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
         <PackageReference Include="CHDSharp" Version="1.7.4" />
-        <PackageReference Include="Meziantou.Analyzer" Version="3.0.347">
+        <PackageReference Include="Meziantou.Analyzer" Version="3.0.355">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
-        <PackageReference Include="Roslynator.Analyzers" Version="5.0.1">
+        <PackageReference Include="Roslynator.Analyzers" Version="5.1.0">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
