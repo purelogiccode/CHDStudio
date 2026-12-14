@@ -321,8 +321,8 @@ The medium type and the stored sector layout determine what has to happen before
 | CD (2048, Mode 2 Form 1) | Cooked Form 1 data | Write a `MODE2/2048` cue referencing the data file. |
 | CD (2324) | Cooked Mode 2 Form 2 data | Write a `MODE2/2324` cue referencing the data file. |
 | CD (2352) | Raw sectors | Write a cue referencing the data file in place. |
-| CD (2448) | 2352 data + 96 subchannel | Strip to 2352 bytes, then write a cue for the stripped file. |
-| CD (2368) | 2352 data + 16 subchannel | Strip to 2352 bytes, then write a cue for the stripped file. |
+| CD (2448) | 2352 data + 96 subchannel | Strip each oversized track to 2352 bytes, then write a cue for the stripped file. |
+| CD (2368) | 2352 data + 16 subchannel | Strip each oversized track to 2352 bytes, then write a cue for the stripped file. |
 | CD (2336) | Cooked Mode 2 data | Write a `MODE2/2336` cue referencing the data file. |
 
 When the descriptor records pregaps and the track lengths add up to the file size, the data file does not contain the pregap sectors. Those descriptors are rebuilt into a `.pregap.bin` with zero-filled pregaps (stripping subchannel data in the same pass when present) so the cue's `INDEX 00` points at real sectors. If the pregaps are already in the data file, `INDEX 00` points at them directly and nothing is copied. For MDS v2 the decision is made per track from the footer's `StoredDataSectors`, so an image that keeps one track's pregap and omits another's is rebuilt selectively; a pregap before LBA 0 (the first track's) is never materialized.
@@ -347,6 +347,13 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release
 ```
 
 ## Version history
+
+### 1.3.2
+
+- Per-track sector sizes: subchannel stripping, pregap rebuilding and cue preparation follow each track's stored size, so images mixing 2448-byte (2352 + 96 subchannel) data sectors with plain 2352-byte audio convert correctly instead of assuming one size for the whole `.mdf`.
+- `MdsDisc.NeedsSubchannelStrip` is true when **any** track needs stripping; `IsPlainRawCd` requires every track to be 2352 bytes.
+- A `.mdf` whose size matches none of the descriptor's per-track layouts is reported as truncated, still being copied or mismatched against the descriptor, and mixed-size images without recorded track lengths are refused with a clear reason.
+- No public API signature changes; still targets `net8.0`, `net9.0`, `net10.0` and `net11.0`.
 
 ### 1.3.1
 
