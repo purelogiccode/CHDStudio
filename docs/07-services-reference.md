@@ -52,7 +52,7 @@ Decompresses archives and compressed images for the conversion pipeline.
 
 - **Pre-extraction disk check** (`CheckTempDiskSpace`): estimates the uncompressed size (sum of ZIP entry lengths; for RAR the summed volume sizes; otherwise the archive file size) and requires `estimated + max(est/10, 100 MB)` free, else extraction is refused with a clear message.
 - **Zip-slip protection**: every entry destination must be under the normalized output directory, otherwise `SecurityException` ("Attempted to extract file outside of the target directory.").
-- **7-Zip fallback** (`7za.exe` on Windows, `7zz` on Linux/macOS): zip/7z failures (except cancellation) fall back to `x "<archive>" -o"<output>" -y` when the tool is available. Exit code 2 or "Is not archive"/"Cannot open" output → `InvalidDataException` "archive is invalid or corrupt".
+- **7-Zip fallback** (`7za.exe` on Windows, `7zz` on Linux/macOS): zip/7z failures (except cancellation) fall back to `x "<archive>" -o"<output>" -y` when the tool is available. Exit code 2 or "Is not archive"/"Cannot open" output → `InvalidDataException` "archive is invalid or corrupt". A missing or unstartable bundled tool returns an actionable `"the bundled 7-Zip extractor ..."` message (extract the complete release bundle or extract the archive manually) without logging at Error level or filing a bug report.
 - **RAR extraction** (`ExtractRarArchive`): resolves the first volume of the set via `RarVolumeSet.FindFirstVolume` (a later `.partNN.rar` is redirected; a missing first volume raises a multi-part error) and opens `RarArchive.OpenArchive(new FileInfo(firstVolume))`, which lets SharpCompress follow the remaining volumes. A direct-read failure that is not archive damage copies every volume to a temp folder and retries there. Archive-damage exceptions (including SharpCompress's `NullReferenceException`/`ArgumentOutOfRangeException`/`IndexOutOfRangeException` decoder crashes) are rethrown for classification instead of retried.
 - **Retries**: ZIP open/entry writes retry 3 times on `IOException`/`UnauthorizedAccessException` with `attempt * 1000 ms` sleeps; `CopyFileWithRetry` copies the source archive to temp with the same 4-attempt schedule before the extraction fallback (missing-source errors are not retried), so a transient NAS/SMB hiccup that breaks direct streaming also gets a second chance on the temp copy; SharpCompress temp-copy fallback covers locked source files. A failed direct extraction is logged at `Debug` ("will fall back to temp-copy extraction") instead of `Error`.
 - **Error categorization** (converted to user-facing messages): unsupported ZIP compression method (Deflate64/LZMA/PPMd — re-compress advice), corrupt/incomplete archive (including SharpCompress RAR-decoder `NullReferenceException`/`ArgumentOutOfRangeException`/`IndexOutOfRangeException`), encrypted archive (`CryptographicException`), missing multi-part RAR volume, disk full (HResult `-2147024784`/`-2147024783`), locked file, network unavailable.
@@ -83,7 +83,7 @@ Serilog sink that forwards **Warning and above** log events to `BugReportService
 Client for the PureLogicCode BugReport API. Full details and the exclusion list in [Bug Reporting System](09-bug-reporting.md).
 
 - `SendBugReportAsync(message, ex?, token)` — POSTs `{ message (formatted report), applicationName, version, userInfo (Environment.UserName), environment, stackTrace }` with header `X-API-KEY`; returns whether the server accepted it. Excluded messages return `false` without any HTTP call; send failures are logged at Debug and swallowed.
-- `IsExcludedFromBugReport(message)` — case-insensitive substring match against 38 known-noise patterns.
+- `IsExcludedFromBugReport(message)` - case-insensitive substring match against the known-noise patterns. Matching runs on the message before any ` [encoder diagnostics: ` suffix, so terms inside encoder diagnostics cannot suppress a report while an excluded base message stays excluded.
 - `BuildFormattedReport` — builds the `=== Environment Details ===` / `=== Error Details ===` / `=== Exception Details ===` sections (inner-exception chain, max depth 5).
 
 ---
@@ -174,7 +174,10 @@ In-process CHD encoder backed by the [CHDSharp](https://www.nuget.org/packages/C
 
 | Member | Purpose |
 |--------|---------|
-| `Encode(command, inputPath, outputPath, rawUnits2352, taskCount, token, onHunkCompleted = null, conservativeCodecs = false, codecTags = null, parentPath = null)` (static) | Encodes `inputPath` to `outputPath` using chdman's commands and defaults. `codecTags` overrides the command's default codec list; `parentPath` writes a delta child. Writes to the caller's staging path; throws `ArgumentException` for an unsupported command, `OperationCanceledException` on cancellation, and encoding exceptions on failure. Output is byte-identical to `chdman` 0.289 when using the default codec list. `onHunkCompleted` is forwarded to `ChdEncodeOptions.HunkCompleted` for progress logging. |
+| `Encode(command, inputPath, outputPath, rawUnits2352, taskCount, token, onHunkCompleted = null, conservativeCodecs = false, codecTags = null, parentPath = null, hunkBytesOverride = null)` (static) | Encodes `inputPath` to `outputPath` using chdman's commands and defaults. `codecTags` overrides the command's default codec list; `parentPath` writes a delta child; `hunkBytesOverride` selects the PSP 2048-byte hunk after validation. Writes to the caller's staging path; throws `ArgumentException` for an unsupported command, `OperationCanceledException` on cancellation, and encoding exceptions on failure. Output is byte-identical to `chdman` 0.289 when using the default codec list. `onHunkCompleted` is forwarded to `ChdEncodeOptions.HunkCompleted` for progress logging. |
+| `DescribeCodecs(command, conservativeCodecs, codecTags)` (static) | Returns the comma-separated codec names an attempt uses, for `[encoder diagnostics: ...]`. |
+| `DescribeUncompressedCodecs(command)` (static) | Returns `none` for the raw-map retry, or the laserdisc codec when uncompressed mode does not exist. |
+| `ResolveGeometry(command, rawUnits2352, hunkBytesOverride)` (static) | Returns the effective `(HunkBytes, UnitBytes)` for diagnostics, or zeroes for the frame-dynamic laserdisc command. |
 
 `taskCount` (chdman's `-np`) is clamped to `1–64` before it reaches `ChdEncodeOptions.TaskCount`.
 
@@ -272,3 +275,17 @@ Maps a `ChdCompressionPreset` to codec tags and chdman `-c` arguments. Defaults 
 ## 7.17 AppOptionsStore
 
 `AppOptionsStore` (`Services/AppOptionsStore.cs`) persists the operation options from the Convert, Verify, Extract and Recompress tabs in `%LocalAppData%\CHDStudio\options.json`. `MainWindow` applies the loaded `AppOptions` after `InitializeComponent` and captures the current controls through `CaptureAppOptions` in `Window_Closing`. Read and write failures are logged at warning level and treated as defaults, so a read-only or missing AppData folder never blocks startup or shutdown.
+
+---
+
+## 7.18 EncoderDiagnostics
+
+`internal static class EncoderDiagnostics` (`Services/EncoderDiagnostics.cs`) builds the compact diagnostic context attached to encoder failures.
+
+- `Append(message, context)` - appends ` [encoder diagnostics: <context>]`, collapsing/limiting detail fields and capping the combined message at 3,300 characters so the bug-report API's 4,000-character message limit is not exceeded.
+- `DescribeInput(path)` - filename and byte size (or missing/unreadable) for the original and effective inputs.
+- `DescribeChdFile(path)` - reads the raw 124-byte CHD V5 header and 16-byte compressed hunk-map header without using CHDSharp's parser: size, version, compressors, logical bytes, map/meta offsets, hunk/unit sizes, `complen`, `firstoffs`, `mapcrc`, `lengthbits`, `selfbits`, `parentbits`, `reserved`, and payload availability. It reports too-short/bad-magic/non-v5/out-of-range/unreadable states and never throws.
+- `BuildChdmanContext(...)` - encoder/command/input/effective input, exit code, truncated stderr tail, codecs, workers, flags and a failed staged CHD's raw header.
+- `BuildChdSharpContext(...)` - CHDSharp version, command, input/effective input, hunk/unit geometry, default/compatible/uncompressed codec lists, workers, delta flag, optional `previousChdman` context, and each attempt's failure reason and raw staged CHD header.
+
+`MainWindow`'s CHDSharp conversion path logs recovered defects (verification retried with compatible codecs, unreadable hunk map retried uncompressed) at Warning level with diagnostics and offers an opt-in sample upload while the source still exists, once per input per batch. chdman failures receive the same diagnostic suffix and carry their context into any CHDSharp fallback report. See [Bug Reporting System](09-bug-reporting.md#chdsharp-encoder-diagnostics).

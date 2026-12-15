@@ -1,5 +1,6 @@
 using CHDStudio.Services;
 using CHDSharp;
+using CHDSharp.Encoder;
 using CHDSharp.Encoder.Models;
 using CHDSharp.Models;
 
@@ -89,7 +90,7 @@ public class ChdSharpEncoderServiceTests : IDisposable
             false,
             2,
             CancellationToken.None,
-            codecTags: [CHDSharp.Encoder.CodecTags.Zlib]
+            codecTags: [CodecTags.Zlib]
         );
 
         AssertVerifies(chdPath);
@@ -454,6 +455,40 @@ public class ChdSharpEncoderServiceTests : IDisposable
                 CancellationToken.None
             )
         );
+    }
+
+    [Fact]
+    public void DiagnosticHelpers_DescribeCodecsAndGeometry()
+    {
+        Assert.Equal(
+            "cdlz,cdzl,cdfl",
+            ChdSharpEncoderService.DescribeCodecs("createcd", false, null)
+        );
+        Assert.Equal(
+            "cdzl",
+            ChdSharpEncoderService.DescribeCodecs("createcd", true, null)
+        );
+        Assert.Equal(
+            "none",
+            ChdSharpEncoderService.DescribeCodecs("createcd", false, [CodecTags.None])
+        );
+        Assert.Equal(
+            "lzma,zlib,huff,flac",
+            ChdSharpEncoderService.DescribeCodecs("createdvd", false, null)
+        );
+        Assert.Equal("zlib", ChdSharpEncoderService.DescribeCodecs("createdvd", true, null));
+        Assert.Equal("avhu", ChdSharpEncoderService.DescribeCodecs("createld", true, null));
+        Assert.Equal("avhu", ChdSharpEncoderService.DescribeUncompressedCodecs("createld"));
+        Assert.Equal("none", ChdSharpEncoderService.DescribeUncompressedCodecs("createdvd"));
+
+        Assert.Equal((19584u, 2448u), ChdSharpEncoderService.ResolveGeometry("createcd", false, null));
+        Assert.Equal((4096u, 2048u), ChdSharpEncoderService.ResolveGeometry("createdvd", false, null));
+        Assert.Equal((4096u, 512u), ChdSharpEncoderService.ResolveGeometry("createhd", false, null));
+        Assert.Equal((4096u, 512u), ChdSharpEncoderService.ResolveGeometry("createraw", false, null));
+        Assert.Equal((2352u, 2352u), ChdSharpEncoderService.ResolveGeometry("createraw", true, null));
+        Assert.Equal((2048u, 2048u), ChdSharpEncoderService.ResolveGeometry("createdvd", false, 2048));
+        Assert.Equal((0u, 0u), ChdSharpEncoderService.ResolveGeometry("createld", false, null));
+        Assert.Equal((0u, 0u), ChdSharpEncoderService.ResolveGeometry("unknown", false, null));
     }
 
     [Fact]

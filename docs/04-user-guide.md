@@ -77,6 +77,8 @@ Files that fail are marked `Failed` in the list, the **Reason** column shows the
 
 To have one failure investigated, check exactly one row marked `Failed` and click **Submit Sample**. After a consent prompt, the file is uploaded directly to the maintainer's private Cloudflare R2 storage (with progress and a Cancel button), and the recorded failure reason is attached to the submission. A cue/gdi/toc/ccd/mds set (and any split volumes) is packed into one ZIP first so the descriptor and its data files stay together. Only submit files you have the right to share, and do not submit personal data.
 
+When CHDSharp reports an internal encoder defect during conversion - even if the app recovered with a compatible-codec or uncompressed retry and the conversion succeeded - CHD Studio asks once per affected input (while the source still exists, before `Delete originals` runs) whether to send the source sample to the developer for debugging the library defect. Only after explicit approval is the sample uploaded through the same diagnostic sample service as **Submit Sample**. Declining keeps the conversion and the source untouched.
+
 ---
 
 ## 4.2 Verify CHD Files

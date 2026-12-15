@@ -24,6 +24,10 @@ namespace CHDStudio.Services;
 internal class ArchiveService
 {
     private static readonly ILogger Logger = Log.ForContext<ArchiveService>();
+
+    /// <summary>Phrase shared by the actionable bundled-extractor failure messages.</summary>
+    private const string MissingSevenZipExtractorMarker = "the bundled 7-Zip extractor";
+
     private readonly bool _isSevenZipAvailable;
     private readonly string _sevenZipExePath;
     private readonly string _sevenZipName;
@@ -429,6 +433,18 @@ internal class ArchiveService
                         ? $"The source file '{archiveFileName}' is on an unavailable network location. Check that the drive or share is connected and accessible, then try again. Details: {ex.Message}"
                         : $"File access error while extracting '{archiveFileName}': {ex.Message}";
             return (false, [], tempDirectoryRoot, errorMsg);
+        }
+        catch (InvalidOperationException ex)
+            when (ex.Message.Contains(
+                MissingSevenZipExtractorMarker,
+                StringComparison.OrdinalIgnoreCase
+            ))
+        {
+            // The bundled extractor disappeared or never existed next to the app (for example,
+            // CHD Studio was launched directly from an archive manager's temp folder). This is an
+            // installation/environment condition with actionable guidance, not an app defect, so
+            // do not log it at Error level or file a bug report.
+            return (false, [], tempDirectoryRoot, ex.Message);
         }
         catch (Exception ex)
         {
@@ -888,7 +904,19 @@ internal class ArchiveService
         CancellationToken token
     )
     {
-        onLog($"Extracting with {_sevenZipName}: {Path.GetFileName(archivePath)}");
+        var archiveFileName = Path.GetFileName(archivePath);
+        onLog($"Extracting with {_sevenZipName}: {archiveFileName}");
+
+        if (!File.Exists(_sevenZipExePath))
+        {
+            throw new InvalidOperationException(
+                $"Could not start {MissingSevenZipExtractorMarker} '{_sevenZipExePath}': the file is missing. "
+                    + "The CHD Studio release archive was not extracted completely, or CHD Studio was started "
+                    + "directly from inside an archive manager. Extract the complete release archive to a "
+                    + $"permanent folder (keep {_sevenZipName} beside the CHDStudio executable) and try again, "
+                    + $"or extract '{archiveFileName}' manually and add the extracted image."
+            );
+        }
 
         using var process = new Process();
         var outputBuilder = new StringBuilder();
@@ -945,7 +973,10 @@ internal class ArchiveService
                         ? $" The file is not executable; run 'chmod +x \"{_sevenZipExePath}\"' or install 7-Zip."
                         : string.Empty;
                 throw new InvalidOperationException(
-                    $"Could not start '{_sevenZipExePath}'.{hint} ({ex.Message})",
+                    $"Could not start {MissingSevenZipExtractorMarker} '{_sevenZipExePath}'.{hint} "
+                        + "Make sure the complete CHD Studio release archive was extracted to a permanent "
+                        + $"folder (keep {_sevenZipName} beside the CHDStudio executable), or extract "
+                        + $"'{archiveFileName}' manually and add the extracted image. ({ex.Message})",
                     ex
                 );
             }

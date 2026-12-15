@@ -373,6 +373,11 @@ public class BugReportServiceTests
     [InlineData("archive file may be corrupted or unsupported")]
     [InlineData("Archive is encrypted")]
     [InlineData("compression method that is not supported")]
+    // Running the app from inside an archive manager (or an incomplete extraction) leaves the
+    // bundled 7-Zip extractor unavailable; the message names the tool and the extraction remedy.
+    [InlineData(
+        "Could not start the bundled 7-Zip extractor 'C:\\Users\\admin\\AppData\\Local\\Temp\\Rar$EXa14212.033\\7za.exe': the file is missing. The CHD Studio release archive was not extracted completely, or CHD Studio was started directly from inside an archive manager. Extract the complete release archive to a permanent folder (keep 7za.exe beside the CHDStudio executable) and try again, or extract 'Soulcalibur.zip' manually and add the extracted image."
+    )]
     [InlineData("CCDSharp: Conversion error")]
     [InlineData("File not found, skipping:")]
     [InlineData(
@@ -440,6 +445,13 @@ public class BugReportServiceTests
     [InlineData(
         "CHDSharp encoding failed: Unsupported AVI video format 'IV50'; YUY2, VYUY or UYVY is required"
     )]
+    // A damaged, truncated or non-AVI file rejected by chdman and the built-in AVI reader.
+    [InlineData(
+        @"Failed to convert 'BEAST.AVI': Error opening AVI file (C:\Users\julie\AppData\Local\Temp\CHDStudio_Temp_f512ae3359344e4c9149af10ce7ffc0b\AVI\BEAST.AVI): invalid data"
+    )]
+    [InlineData("CHDSharp encoding failed: Not an AVI file (missing RIFF/'AVI ' header)")]
+    [InlineData("CHDSharp encoding failed: AVI file contains no video frames")]
+    [InlineData("CHDSharp encoding failed: Unexpected end of AVI file at offset 16")]
     // A truncated/misaligned ISO: both encoders reject the same input, so it is user data.
     [InlineData(
         "CHDSharp encoding failed: Unrecognized ISO sector size (4479647748 bytes is not a multiple of 2048, 2336 or 2352)"
@@ -523,6 +535,19 @@ public class BugReportServiceTests
         "Failed to extract PBP file: Ridge Racer Type 4.PBP (650,000,000 bytes) - Failed to extract disc 1 of 2: DecompressionError (code 8)"
     )]
     [InlineData("Failed to read hunk 0: Chderrdecompressionerror")]
+    // A failed uncompressed recovery is still a genuine encoder failure and must be reported.
+    [InlineData(
+        " CHDSharp produced an unusable CHD for 'game.iso': Header/map read failed (Decompression failed); the compatible-codec retry also failed: Header/map read failed (Decompression failed)."
+    )]
+    // A recovered CHDSharp map failure is still a genuine CHDSharp defect and must reach the
+    // library maintainer with its diagnostic context.
+    [InlineData(
+        " CHDSHARP: both compressed attempts produced an unreadable hunk map for 'Mahou Shoujo Lyrical Nanoha A's Portable - The Battle of Aces (Japan) [T-En by Vivid Translations v20180523].iso'; retrying without compression (the result will be much larger). [encoder diagnostics: encoder=CHDSharp 1.7.5.0; command=createdvd]"
+    )]
+    // A recovered verification failure from the compatible-codec retry is reported as well.
+    [InlineData(
+        " CHDSHARP: the CHD created for 'game.iso' failed verification (Header/map read failed (Decompression failed)); the compatible-codec retry produced a valid CHD. [encoder diagnostics: encoder=CHDSharp 1.7.5.0; command=createdvd]"
+    )]
     [InlineData("Unhandled Exception from AppDomain.UnhandledException")]
     [InlineData("Unhandled Exception from Dispatcher.UnhandledException")]
     [InlineData("Unhandled Exception from TaskScheduler.UnobservedTaskException")]
@@ -570,6 +595,24 @@ public class BugReportServiceTests
                 "The archive file may be corrupted, please verify"
             )
         );
+    }
+
+    [Fact]
+    public void IsExcludedFromBugReport_IgnoresExcludedTermsInsideDiagnosticsSuffix()
+    {
+        var message =
+            " CHDSharp produced an unusable CHD for 'game.iso': Header/map read failed (Decompression failed); the compatible-codec retry also failed: Header/map read failed (Decompression failed). [encoder diagnostics: encoder=CHDSharp 1.7.5.0; previousChdman=Exit code 1; stderr=Error parsing input file (invalid data)]";
+
+        Assert.False(BugReportService.IsExcludedFromBugReport(message));
+    }
+
+    [Fact]
+    public void IsExcludedFromBugReport_StillExcludesExcludedBaseMessageWithDiagnosticsSuffix()
+    {
+        var message =
+            @"CHDSharp encoding failed: Unexpected end of file [C:\games\game.bin] [encoder diagnostics: encoder=CHDSharp 1.7.5.0; command=createcd]";
+
+        Assert.True(BugReportService.IsExcludedFromBugReport(message));
     }
 
     [Fact]

@@ -134,6 +134,10 @@ internal class BugReportService
         "unavailable network location",
         "Archive is encrypted",
         "compression method that is not supported",
+        // The bundled 7-Zip extractor was not found or could not be started (for example, CHD
+        // Studio was launched directly from inside an archive manager's temporary folder, or the
+        // release archive was not fully extracted). The message names the tool and the remedy.
+        "the bundled 7-Zip extractor",
         // Split volume sets of 7z/zip are extracted in-app; these skips are user-data problems
         // (missing volumes, no convertible image inside, no 7za on disk).
         "the extracted set contained no supported disc image",
@@ -280,6 +284,18 @@ internal class BugReportService
         // re-encoded. Filing a bug for a limitation of the input format is noise.
         "Unsupported AVI video format",
         "Unsupported AVI audio format",
+        // A malformed, truncated or unsupported laserdisc AVI is rejected by chdman ("Error
+        // opening AVI file ... invalid data") and by CHDSharp's AVI reader. Re-creating or
+        // re-encoding the source capture is the remedy, not an application change.
+        "Error opening AVI file",
+        "Not an AVI file",
+        "AVI file contains no ",
+        "AVI file has no ",
+        "AVI file has incompatible audio streams",
+        "Unexpected end of AVI file",
+        "AVI chunk at ",
+        "Video geometry ",
+        "Video width ",
         // Laserdisc output has no uncompressed codec; the app falls back to the compatible
         // AVHuff set as designed. This is a user choice, not an application defect.
         "Uncompressed output is not supported for laserdisc images"
@@ -330,9 +346,15 @@ internal class BugReportService
     /// <returns><see langword="true" /> when the message must not be reported.</returns>
     internal static bool IsExcludedFromBugReport(string message)
     {
+        var diagnosticsStart = message.IndexOf(
+            EncoderDiagnostics.DiagnosticsMarker,
+            StringComparison.Ordinal
+        );
+        var baseMessage = diagnosticsStart >= 0 ? message[..diagnosticsStart] : message;
+
         foreach (var pattern in ExcludedMessagePatterns)
         {
-            if (message.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+            if (baseMessage.Contains(pattern, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 

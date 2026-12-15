@@ -26,7 +26,7 @@ nav_order: 3
 ## 2.2 Installation (End Users)
 
 1. Download the latest bundle from the [Releases page](https://github.com/purelogiccode/CHDStudio/releases), picking your platform and architecture: the `.zip` for Windows (`win-x64`/`win-arm64`), the `.tar.gz` for Linux (`linux-x64`/`linux-arm64`), the `.dmg` for macOS (`osx-x64`/`osx-arm64`), or the `.AppImage`/`.flatpak` for portable Linux use.
-2. Extract the archive (Windows/Linux) or mount the disk image (macOS) and move the contents to a permanent folder (do **not** run from a temp/Downloads folder if you want update behavior to be predictable). For AppImage, mark it executable and run it; for Flatpak, install it with `flatpak install --user <bundle>.flatpak`.
+2. Extract the archive (Windows/Linux) or mount the disk image (macOS) and move the contents to a permanent folder (do **not** run from a temp/Downloads folder if you want update behavior to be predictable, and never launch `CHDStudio.exe` directly from inside the ZIP/RAR in an archive manager - its temporary folder lacks or loses the bundled tools and native libraries). For AppImage, mark it executable and run it; for Flatpak, install it with `flatpak install --user <bundle>.flatpak`.
 3. **Important** (Windows): keep all `.exe` files (including ARM64 variants) in the same directory as `CHDStudio.exe` - tool discovery probes the app's base directory first, then `PATH` (`MainWindow.axaml.cs`). On Linux and macOS, `7zz` ships next to the app and other tools are discovered on `PATH`; the built-in CHDSharp encoder needs nothing on disk.
 4. Launch `CHDStudio.exe` on Windows or `CHDStudio` on Linux/macOS.
 

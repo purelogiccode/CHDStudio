@@ -33,13 +33,13 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Avalonia" Version="12.2.1" />
-        <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
-        <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
-        <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+        <PackageReference Include="Avalonia" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
         <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
         <PackageReference Include="CHDSharp" Version="1.7.5" />
-        <PackageReference Include="Meziantou.Analyzer" Version="3.0.355">
+        <PackageReference Include="Meziantou.Analyzer" Version="3.0.357">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>

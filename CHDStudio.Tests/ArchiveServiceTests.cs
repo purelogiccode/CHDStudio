@@ -1385,6 +1385,46 @@ public class ArchiveServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Contains("Could not start", result.ErrorMessage, StringComparison.Ordinal);
         Assert.Contains(fakeTool, result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains(
+            "the bundled 7-Zip extractor",
+            result.ErrorMessage,
+            StringComparison.OrdinalIgnoreCase
+        );
+    }
+
+    [Fact]
+    public async Task ExtractArchiveAsyncMissing7ZaToolReturnsBundleGuidance()
+    {
+        // The report shape: the app runs from an archive manager's temp folder (Rar$EXa...), so
+        // 7za.exe was resolved at startup and later vanished with the temp folder. The ZIP
+        // fallback must name the tool and explain that the full release bundle has to be extracted.
+        var missingTool = Path.Join(_tempDir, "7za.exe");
+        var service = new ArchiveService(missingTool, true);
+        var corruptZip = Path.Join(_tempDir, "Soulcalibur.zip");
+        File.WriteAllText(corruptZip, "not a zip archive");
+        var tempDir = Path.Join(_tempDir, "extract-missing-tool");
+
+        var result = await service.ExtractArchiveAsync(
+            corruptZip,
+            tempDir,
+            static _ => { },
+            CancellationToken.None
+        );
+
+        Assert.False(result.Success);
+        Assert.Contains(
+            "the bundled 7-Zip extractor",
+            result.ErrorMessage,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.Contains(missingTool, result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("missing", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "Extract the complete release archive",
+            result.ErrorMessage,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("Soulcalibur.zip", result.ErrorMessage, StringComparison.Ordinal);
     }
 
     [Fact]

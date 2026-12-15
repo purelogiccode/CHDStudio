@@ -237,6 +237,83 @@ internal static class ChdSharpEncoderService
     }
 
     /// <summary>
+    ///     Returns the codec names the encoder uses for a call, for failure diagnostics.
+    /// </summary>
+    /// <param name="command">The chdman-compatible creation command.</param>
+    /// <param name="conservativeCodecs">Whether the zlib-only compatibility retry is selected.</param>
+    /// <param name="codecTags">Optional codec tags from the selected compression preset.</param>
+    /// <returns>A comma-separated codec list such as <c>lzma,zlib,huff,flac</c> or <c>none</c>.</returns>
+    internal static string DescribeCodecs(
+        string command,
+        bool conservativeCodecs,
+        IReadOnlyList<uint>? codecTags
+    )
+    {
+        IReadOnlyList<uint> tags = command switch
+        {
+            "createld" => AvhuCodecs,
+            "createcd" => conservativeCodecs ? CdCodecsCompatible : codecTags ?? CdCodecs,
+            _ => conservativeCodecs ? RawCodecsCompatible : codecTags ?? RawCodecs,
+        };
+
+        return string.Join(
+            ",",
+            tags.Select(static tag => tag == CodecTags.None ? "none" : CodecTags.ToString(tag))
+        );
+    }
+
+    /// <summary>
+    ///     Returns the codec names used by the uncompressed raw-map retry, for failure diagnostics.
+    /// </summary>
+    /// <param name="command">The chdman-compatible creation command.</param>
+    /// <returns><c>none</c>, or the laserdisc codec when no uncompressed mode exists.</returns>
+    internal static string DescribeUncompressedCodecs(string command)
+    {
+        return string.Equals(command, "createld", StringComparison.Ordinal)
+            ? DescribeCodecs(command, false, null)
+            : "none";
+    }
+
+    /// <summary>
+    ///     Resolves the effective hunk and unit sizes for a call, for failure diagnostics. Returns
+    ///     zeroes for the frame-dynamic laserdisc command.
+    /// </summary>
+    /// <param name="command">The chdman-compatible creation command.</param>
+    /// <param name="rawUnits2352">Whether a raw source uses 2352-byte units.</param>
+    /// <param name="hunkBytesOverride">Optional hunk size override.</param>
+    /// <returns>The resolved hunk and unit sizes in bytes.</returns>
+    internal static (uint HunkBytes, uint UnitBytes) ResolveGeometry(
+        string command,
+        bool rawUnits2352,
+        uint? hunkBytesOverride
+    )
+    {
+        return command switch
+        {
+            "createcd" => (hunkBytesOverride ?? CdHunkBytes, CdUnitBytes),
+            "createdvd" => (hunkBytesOverride ?? RawHunkBytes, DvdUnitBytes),
+            "createhd" => (hunkBytesOverride ?? RawHunkBytes, HardDiskUnitBytes),
+            "createraw" => ResolveRawGeometry(rawUnits2352, hunkBytesOverride),
+            _ => (0u, 0u),
+        };
+    }
+
+    /// <summary>Resolves hunk/unit geometry for <c>createraw</c>.</summary>
+    /// <param name="rawUnits2352">Whether the raw source uses 2352-byte units.</param>
+    /// <param name="hunkBytesOverride">Optional hunk size override.</param>
+    /// <returns>The resolved hunk and unit sizes in bytes.</returns>
+    private static (uint HunkBytes, uint UnitBytes) ResolveRawGeometry(
+        bool rawUnits2352,
+        uint? hunkBytesOverride
+    )
+    {
+        var unitBytes = rawUnits2352 ? RawCdUnitBytes : HardDiskUnitBytes;
+        var hunkBytes =
+            hunkBytesOverride ?? Math.Max(RawHunkBytes / unitBytes * unitBytes, unitBytes);
+        return (hunkBytes, unitBytes);
+    }
+
+    /// <summary>
     ///     Rejects a requested hunk size that cannot be represented for the selected command.
     ///     chdman requires the hunk size to be a whole multiple of the unit size; the built-in
     ///     encoder enforces the same rule instead of writing a file it cannot describe correctly.

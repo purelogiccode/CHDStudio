@@ -5,9 +5,9 @@ nav_order: 12
 
 # 11. Testing
 
-The solution contains a single test project, `CHDStudio.Tests` (xUnit, `net11.0-windows`), with **1,457 tests**: 1,428 unit tests plus 29 integration tests that need a local sample folder (see §11.5), plus the shared `FakeHttpMessageHandler` and `IszImageBuilder` helpers. The unit suite includes 33 headless Avalonia UI tests and 5 diagnostic sample upload tests.
+The solution contains a single test project, `CHDStudio.Tests` (xUnit, `net11.0-windows`), with **1,478 tests**: 1,449 unit tests plus 29 integration tests that need a local sample folder (see §11.5), plus the shared `FakeHttpMessageHandler` and `IszImageBuilder` helpers. The unit suite includes 33 headless Avalonia UI tests and 5 diagnostic sample upload tests.
 
-> **Expected result on a machine without the local sample folders:** the 1,428 unit tests pass and the 29 integration tests early-return (reported as passed) because their sample folders are absent. CI excludes them with `--filter "Category!=Integration"`.
+> **Expected result on a machine without the local sample folders:** the 1,449 unit tests pass and the 29 integration tests early-return (reported as passed) because their sample folders are absent. CI excludes them with `--filter "Category!=Integration"`.
 
 ## 11.1 Running the Tests
 
@@ -40,13 +40,14 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `AppOptionsStoreTests.cs` | Options round trip, default path, defaults on missing/invalid files |
 | `AppOptionsUiTests.cs` | Headless Avalonia UI: saved options applied to every tab, current controls captured for saving |
 | `AppHttpClientTests.cs` | Singleton behavior, Accept header, TLS 1.2+1.3, dispose semantics, thread safety |
-| `ArchiveServiceTests.cs` | ZIP extraction (real ZIPs built in-test), ZIP extraction progress reporting, corrupt/unsupported/missing archives, bin-only archives → auto-cue, `ExtractCsoAsync` failure/cancellation, 7za fallback matrix, real multi-part RAR extraction from the first **and** a later volume, missing-volume / missing-first-volume classification, renamed `.001` RAR sets, SharpCompress decoder-crash rethrow, multi-part RAR / network detection, disk-full errors |
+| `ArchiveServiceTests.cs` | ZIP extraction (real ZIPs built in-test), ZIP extraction progress reporting, corrupt/unsupported/missing archives, bin-only archives → auto-cue, `ExtractCsoAsync` failure/cancellation, 7za fallback matrix (including a missing bundled tool with extraction-bundle guidance), real multi-part RAR extraction from the first **and** a later volume, missing-volume / missing-first-volume classification, renamed `.001` RAR sets, SharpCompress decoder-crash rethrow, multi-part RAR / network detection, disk-full errors |
 | `BinCueGeneratorTests.cs` | Auto-cue marker, cue content, mode alternation, read/rewrite |
 | `BugReportApiSinkTests.cs` | Sink forwards Warning/Error/Fatal, ignores Debug/Info, passes exceptions, and suppresses repeated or interleaved duplicate messages |
-| `BugReportServiceTests.cs` | Report formatting (inner exceptions, depth), HTTP method/header/body, success/failure mapping, the full exclusion-pattern list (incl. case-insensitivity), no-HTTP-call for excluded messages |
+| `BugReportServiceTests.cs` | Report formatting (inner exceptions, depth), HTTP method/header/body, success/failure mapping, the full exclusion-pattern list (incl. case-insensitivity, malformed AVI, missing bundled 7-Zip extractor), diagnostics-suffix matching (excluded terms inside diagnostics do not suppress a report; an excluded base message stays excluded), no-HTTP-call for excluded messages |
 | `CancellationHandlingTests.cs` | `IsCancellationException`, `IsDiskSpaceException`, `IsCorruptionException`, `IsCrcErrorException` and their mutual exclusivity |
 | `CcdParserTests.cs` / `CcdModelTests.cs` | CloneCD `.ccd` parsing (disc/session/track fields, MSF formatting), track-count bounds and overflow-safe parsing, track rebuilding from `[Entry N]` TOC-only descriptors (trurip) with sector-header mode detection, rejection of a cue request for a descriptor with no tracks or no `INDEX 01`, and `IsoWriter` output: whole-sector extraction and rejection of a partial trailing sector |
-| `ChdSharpEncoderServiceTests.cs` | In-process `createcd`/`createdvd`/`createhd`/`createraw`/`createld` round-trips verified with `Chd.CheckFile`, header unit sizes, per-hunk progress callbacks, custom codec-tag output, extraction-command detection for CD/DVD/laserdisc CHDs, unsupported-command rejection, rejection of inputs whose size is not a whole number of units, and non-AVI `createld` rejection |
+| `ChdSharpEncoderServiceTests.cs` | In-process `createcd`/`createdvd`/`createhd`/`createraw`/`createld` round-trips verified with `Chd.CheckFile`, header unit sizes, per-hunk progress callbacks, custom codec-tag output, extraction-command detection for CD/DVD/laserdisc CHDs, unsupported-command rejection, rejection of inputs whose size is not a whole number of units, non-AVI `createld` rejection, and diagnostic codec/geometry helpers |
+| `EncoderDiagnosticsTests.cs` | Raw V5 CHD header/map-header parsing (valid, non-V5, out-of-range, too short, bad magic, missing, null), input descriptions, chdman/CHDSharp diagnostic contexts (codecs, attempts, previous chdman, whitespace collapse, truncation), and appended-suffix length cap |
 | `ChdRecompressServiceTests.cs` | Recompression with the Compatible preset (zlib output), uncompressed CD output with deep verification, child-source consolidation into a standalone CHD, deep verification of the output, and stale missing-source reporting |
 | `ParentChdResolverTests.cs` | Sibling parent lookup by hash, explicit parent, disabled auto-detection, standalone CHDs, child-before-parent batch ordering, batch plans, and V1-V5 header hash offsets |
 | `ChdCompressionPresetsTests.cs` | Default/null mapping, Compatible zlib/cdzl tags, Smallest zstd/cdzs tags, uncompressed support for all media except laserdisc |
@@ -124,7 +125,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 4. For chdman-dependent tests, early-return when `chdman.exe` is absent from `AppContext.BaseDirectory`.
 5. Prefer building binary fixtures in code (see `IszImageBuilder`) over committing them. Commit one only when the format cannot be generated trustworthily in-repo, as with `ecm-sample.ecm` (the reference encoder's own output) or the WinRAR-produced RAR volume set (there is no RAR writer in the repository).
 6. When a fixture asserts agreement with an outside implementation, add a **guard test** that the fixture still covers the cases it is meant to. A fixture can be regenerated more simply and silently stop testing anything.
-7. Run the full suite before pushing. On the maintainer's machine a full run is **1,457 passed / 0 failed** (1,428 unit including the headless UI tests + 29 integration); CI runs the unit tests only, via `--filter "Category!=Integration"` (1,428 tests). The integration classes' behaviour without samples is described in §11.5.
+7. Run the full suite before pushing. On the maintainer's machine a full run is **1,478 passed / 0 failed** (1,449 unit including the headless UI tests + 29 integration); CI runs the unit tests only, via `--filter "Category!=Integration"` (1,449 tests). The integration classes' behaviour without samples is described in §11.5.
 
 ### Analyzer constraints worth knowing
 

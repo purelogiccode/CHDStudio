@@ -170,6 +170,9 @@ internal partial class MainWindow : Window, IDisposable
     private long _conversionOutputBytes;
     private bool _conversionDeleteOriginals;
     private readonly List<ConversionReport.FailedConversion> _conversionFailedInputs = [];
+    private readonly HashSet<string> _offeredDiagnosticSamples = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+    );
 
     // Per-file diagnostics captured from the log while a conversion input is in flight. The
     // activity log remains the full record; these fields let the file list and the failure report
@@ -2014,10 +2017,10 @@ internal partial class MainWindow : Window, IDisposable
             }
 
             var chosen = checkedFailed[0];
-            IReadOnlyList<(string FullPath, string EntryName)> uploadSet;
+            List<(string FullPath, string EntryName)> uploadSet;
             try
             {
-                uploadSet = await SelectedInputMover.GetUploadSetEntriesAsync(
+                uploadSet = await GetDiagnosticUploadSetAsync(
                     chosen.FullPath,
                     CancellationToken.None
                 );
@@ -2034,19 +2037,7 @@ internal partial class MainWindow : Window, IDisposable
                 return;
             }
 
-            long totalBytes = 0;
-            foreach (var file in uploadSet)
-            {
-                try
-                {
-                    totalBytes += new FileInfo(file.FullPath).Length;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // A member that vanished is reported by the ZIP/upload step if it is needed.
-                }
-            }
-
+            var totalBytes = GetDiagnosticUploadSetBytes(uploadSet);
             if (totalBytes <= 0)
             {
                 ShowError("The sample has no readable data to submit.");
@@ -2086,52 +2077,14 @@ internal partial class MainWindow : Window, IDisposable
             }
 
             SetControlsState(false);
-            var uploadPath = chosen.FullPath;
-            string? temporaryZip = null;
             try
             {
-                if (isSet)
-                {
-                    ProgressBar.IsIndeterminate = true;
-                    ProgressBar.Value = 0;
-                    ProgressText.Text = "Preparing diagnostic sample ZIP...";
-                    UpdateStatusBarMessage("Preparing diagnostic sample ZIP...");
-
-                    var baseName = PathUtils.SanitizeFileName(
-                        Path.GetFileNameWithoutExtension(chosen.FileName)
-                    );
-                    if (baseName.Length > 40) baseName = baseName[..40];
-                    temporaryZip = Path.Join(
-                        Path.GetTempPath(),
-                        $"{baseName}.sample.{Guid.NewGuid().ToString("N")[..8]}.zip"
-                    );
-                    var zipPath = temporaryZip;
-                    await Task.Run(
-                        () =>
-                        {
-                            using var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-                            foreach (var file in uploadSet)
-                            {
-                                token.ThrowIfCancellationRequested();
-                                archive.CreateEntryFromFile(
-                                    file.FullPath,
-                                    file.EntryName,
-                                    CompressionLevel.Fastest
-                                );
-                            }
-                        },
-                        token
-                    );
-
-                    uploadPath = temporaryZip;
-                    totalBytes = new FileInfo(uploadPath).Length;
-                }
-
-                ProgressBar.IsIndeterminate = false;
-                ProgressBar.Maximum = Math.Max(totalBytes, 1);
+                ProgressBar.IsIndeterminate = isSet;
                 ProgressBar.Value = 0;
-                ProgressText.Text = "Uploading diagnostic sample...";
-                UpdateStatusBarMessage("Uploading diagnostic sample...");
+                ProgressText.Text = isSet
+                    ? "Preparing diagnostic sample ZIP..."
+                    : "Uploading diagnostic sample...";
+                UpdateStatusBarMessage(ProgressText.Text);
 
                 var progress = new Progress<SampleUploadProgress>(state =>
                 {
@@ -2147,8 +2100,8 @@ internal partial class MainWindow : Window, IDisposable
                     : null;
                 if (note is { Length: > 1500 }) note = note[..1500];
 
-                var result = await SampleUploadService.UploadAsync(
-                    uploadPath,
+                var result = await UploadDiagnosticSampleSetAsync(
+                    uploadSet,
                     reason,
                     note,
                     progress,
@@ -2167,17 +2120,7 @@ internal partial class MainWindow : Window, IDisposable
             }
             finally
             {
-                if (temporaryZip is not null)
-                {
-                    try
-                    {
-                        if (File.Exists(temporaryZip)) File.Delete(temporaryZip);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        LogWarning($" Could not delete the temporary sample ZIP: {ex.Message}");
-                    }
-                }
+                ProgressBar.IsIndeterminate = false;
             }
         }
         catch (OperationCanceledException)
@@ -2200,6 +2143,277 @@ internal partial class MainWindow : Window, IDisposable
             SetControlsState(true);
             UpdateStatusBarMessage("Ready for conversion");
             if (_pendingClose) Close();
+        }
+    }
+
+    /// <summary>Enumerates the files that belong to one diagnostic sample upload.</summary>
+    /// <param name="fullPath">Primary input path.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The files in the set with their relative ZIP entry names.</returns>
+    private static async Task<List<(string FullPath, string EntryName)>> GetDiagnosticUploadSetAsync(
+        string fullPath,
+        CancellationToken token
+    )
+    {
+        var entries = await SelectedInputMover
+            .GetUploadSetEntriesAsync(fullPath, token)
+            .ConfigureAwait(false);
+        return [.. entries];
+    }
+
+    /// <summary>Returns the total readable byte count of a diagnostic upload set.</summary>
+    /// <param name="uploadSet">Files in the upload set.</param>
+    /// <returns>The total size in bytes, counting each readable file once.</returns>
+    private static long GetDiagnosticUploadSetBytes(
+        IReadOnlyList<(string FullPath, string EntryName)> uploadSet
+    )
+    {
+        long totalBytes = 0;
+        foreach (var file in uploadSet)
+        {
+            try
+            {
+                totalBytes += new FileInfo(file.FullPath).Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A member that vanished is reported by the ZIP/upload step if it is needed.
+            }
+        }
+
+        return totalBytes;
+    }
+
+    /// <summary>
+    ///     Uploads one diagnostic sample set, packing descriptor companions into a ZIP when the set
+    ///     contains more than one file. The temporary ZIP is always removed after the attempt.
+    /// </summary>
+    /// <param name="uploadSet">Files in the set with their relative ZIP entry names.</param>
+    /// <param name="reason">Failure reason recorded with the sample.</param>
+    /// <param name="note">Optional note recorded with the sample.</param>
+    /// <param name="progress">Optional upload progress receiver.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The uploaded sample id and file name.</returns>
+    private async Task<(Guid Id, string FileName)> UploadDiagnosticSampleSetAsync(
+        IReadOnlyList<(string FullPath, string EntryName)> uploadSet,
+        string reason,
+        string? note,
+        IProgress<SampleUploadProgress>? progress,
+        CancellationToken token
+    )
+    {
+        var isSet = uploadSet.Count > 1;
+        var uploadPath = uploadSet[0].FullPath;
+        string? temporaryZip = null;
+        try
+        {
+            if (isSet)
+            {
+                var baseName = PathUtils.SanitizeFileName(
+                    Path.GetFileNameWithoutExtension(uploadSet[0].FullPath)
+                );
+                if (baseName.Length > 40) baseName = baseName[..40];
+                temporaryZip = Path.Join(
+                    Path.GetTempPath(),
+                    $"{baseName}.sample.{Guid.NewGuid().ToString("N")[..8]}.zip"
+                );
+                var zipPath = temporaryZip;
+                await Task.Run(
+                    () =>
+                    {
+                        using var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+                        foreach (var file in uploadSet)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            archive.CreateEntryFromFile(
+                                file.FullPath,
+                                file.EntryName,
+                                CompressionLevel.Fastest
+                            );
+                        }
+                    },
+                    token
+                );
+                uploadPath = temporaryZip;
+            }
+
+            return await SampleUploadService.UploadAsync(
+                uploadPath,
+                reason,
+                note,
+                progress,
+                token
+            );
+        }
+        finally
+        {
+            if (temporaryZip is not null)
+            {
+                try
+                {
+                    if (File.Exists(temporaryZip)) File.Delete(temporaryZip);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    LogWarning($" Could not delete the temporary sample ZIP: {ex.Message}");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Asks the user for consent to upload the source sample when CHDSharp reports an encoder
+    ///     defect (including recovered defects). The upload only runs after explicit approval.
+    /// </summary>
+    /// <param name="fullPath">Path of the source input that triggered the defect.</param>
+    /// <param name="reason">Short defect reason recorded with the sample.</param>
+    /// <param name="note">Optional detailed diagnostics recorded with the sample.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>A task that completes after the prompt/upload finishes or is declined.</returns>
+    private async Task OfferDiagnosticSampleUploadAsync(
+        string fullPath,
+        string reason,
+        string? note,
+        CancellationToken token
+    )
+    {
+        if (!_uiInitialized || string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
+            return;
+
+        string normalizedPath;
+        try
+        {
+            normalizedPath = Path.GetFullPath(fullPath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return;
+        }
+
+        if (!_offeredDiagnosticSamples.Add(normalizedPath)) return;
+
+        List<(string FullPath, string EntryName)> uploadSet;
+        try
+        {
+            uploadSet = await GetDiagnosticUploadSetAsync(fullPath, token);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogMessage(
+                $" Diagnostic sample upload skipped for '{Path.GetFileName(fullPath)}': the file set could not be read ({ex.Message})."
+            );
+            return;
+        }
+
+        if (uploadSet.Count == 0 || !File.Exists(fullPath)) return;
+        var totalBytes = GetDiagnosticUploadSetBytes(uploadSet);
+        if (totalBytes <= 0) return;
+        var isSet = uploadSet.Count > 1;
+        var sizeDescription = isSet
+            ? $"{ChdExplorerItem.FormatSize((ulong)totalBytes)} across {uploadSet.Count} files"
+            : ChdExplorerItem.FormatSize((ulong)totalBytes);
+        var setNote = isSet
+            ? "\n\nThe set's cue/gdi/toc/ccd/mds data files and split volumes will be packed into one ZIP for the upload."
+            : string.Empty;
+        var answer = await ShowMessageBoxAsync(
+            $"CHDSharp reported an internal encoder problem while converting '{Path.GetFileName(fullPath)}'.\n\n"
+                + $"May CHD Studio send this source{(isSet ? " set" : string.Empty)} ({sizeDescription}) to the developer for debugging so the defect can be reproduced and fixed?\n\n"
+                + "If you approve, the sample is sent through CHD Studio's diagnostic sample service to private storage and used only to debug encoder failures. "
+                + "Only approve if you have the right to share it. Do not submit personal data."
+                + setNote,
+            "Send Diagnostic Sample?",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question
+        );
+        if (answer != MessageBoxResult.Yes)
+        {
+            LogMessage($" Diagnostic sample not submitted for '{Path.GetFileName(fullPath)}'.");
+            return;
+        }
+
+        var previousText = ProgressText.Text ?? string.Empty;
+        var previousMaximum = ProgressBar.Maximum;
+        var previousValue = ProgressBar.Value;
+        var previousIndeterminate = ProgressBar.IsIndeterminate;
+        try
+        {
+            ProgressBar.IsIndeterminate = false;
+            ProgressBar.Maximum = Math.Max(totalBytes, 1);
+            ProgressBar.Value = 0;
+            ProgressText.Text = "Uploading diagnostic sample...";
+            UpdateStatusBarMessage("Uploading diagnostic sample...");
+
+            var progress = new Progress<SampleUploadProgress>(state =>
+            {
+                ProgressBar.IsIndeterminate = false;
+                ProgressBar.Maximum = Math.Max(state.TotalBytes, 1);
+                ProgressBar.Value = state.BytesUploaded;
+                ProgressText.Text =
+                    $"Uploading diagnostic sample: {state.PercentComplete:0}% ({ChdExplorerItem.FormatSize((ulong)state.BytesUploaded)} of {ChdExplorerItem.FormatSize((ulong)state.TotalBytes)})";
+            });
+
+            var sampleReason = string.IsNullOrWhiteSpace(reason)
+                ? "CHDSharp encoder defect"
+                : reason;
+            if (sampleReason.Length > 1500) sampleReason = sampleReason[..1500] + "...";
+            var sampleNote = note;
+            if (sampleNote is { Length: > 1500 }) sampleNote = sampleNote[..1500] + "...";
+
+            var result = await UploadDiagnosticSampleSetAsync(
+                uploadSet,
+                sampleReason,
+                sampleNote,
+                progress,
+                token
+            );
+            LogMessage($" Diagnostic sample submitted: {result.FileName} (id {result.Id}).");
+            await ShowMessageBoxAsync(
+                $"The sample '{result.FileName}' was uploaded successfully.\n\n"
+                    + $"Sample id: {result.Id}\n\n"
+                    + "Thank you - it will help us reproduce and fix the encoder defect.",
+                "Sample Submitted",
+                MessageBoxButton.Ok,
+                MessageBoxImage.Information
+            );
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            LogMessage(" Diagnostic sample upload canceled.");
+            throw;
+        }
+        catch (SampleUploadException ex)
+        {
+            LogMessage(
+                $" Diagnostic sample upload failed for '{Path.GetFileName(fullPath)}': {ex.Message}"
+            );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            LogMessage(
+                $" Diagnostic sample upload failed for '{Path.GetFileName(fullPath)}': {ex.Message}"
+            );
+        }
+        finally
+        {
+            if (_uiInitialized)
+            {
+                ProgressBar.IsIndeterminate = previousIndeterminate;
+                ProgressBar.Maximum = previousMaximum;
+                ProgressBar.Value = previousValue;
+                ProgressText.Text = previousText;
+                if (
+                    string.Equals(
+                        _activeOperation,
+                        "Conversion",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                    UpdateStatusBarMessage("Converting files...");
+            }
         }
     }
 
@@ -2933,6 +3147,7 @@ internal partial class MainWindow : Window, IDisposable
         // A report left by an earlier batch would otherwise stay next to the new CHDs and look
         // current even when this run has no failures.
         ConversionReport.DeleteFailureReport(outputFolder);
+        _offeredDiagnosticSamples.Clear();
 
         await Dispatcher.UIThread.InvokeAsync(() =>
             ProgressBar.Maximum = _totalFilesProcessed
@@ -7638,6 +7853,68 @@ internal partial class MainWindow : Window, IDisposable
         string? asciiOutputFile = null;
         var originalInputFile = inputFile;
         var originalOutputFile = outputFile;
+        uint? chdSharpHunkOverride = pspHunk ? 2048u : null;
+        var (chdSharpHunkBytes, chdSharpUnitBytes) = ChdSharpEncoderService.ResolveGeometry(
+            command,
+            isRaw,
+            chdSharpHunkOverride
+        );
+        string? chdmanFailureContext = null;
+
+        string BuildChdmanDiagnostics(int? exitCode, string? errorOutput)
+        {
+            return EncoderDiagnostics.BuildChdmanContext(
+                _chdmanResolvedName,
+                command,
+                originalInputFile,
+                string.Equals(inputFile, originalInputFile, StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : inputFile,
+                cores,
+                codecArgument,
+                forceCd,
+                forceDvd,
+                pspHunk,
+                _createDeltaChd,
+                exitCode,
+                errorOutput,
+                !string.IsNullOrEmpty(outputFile) && File.Exists(outputFile)
+                    ? EncoderDiagnostics.DescribeChdFile(outputFile)
+                    : null
+            );
+        }
+
+        string BuildChdSharpDiagnostics(
+            string? firstFailure = null,
+            string? retryFailure = null,
+            string? uncompressedFailure = null,
+            string? firstChd = null,
+            string? retryChd = null,
+            string? uncompressedChd = null
+        )
+        {
+            return EncoderDiagnostics.BuildChdSharpContext(
+                command,
+                originalInputFile,
+                string.Equals(inputFile, originalInputFile, StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : inputFile,
+                cores,
+                ChdSharpEncoderService.DescribeCodecs(command, false, codecTags),
+                ChdSharpEncoderService.DescribeCodecs(command, true, codecTags),
+                ChdSharpEncoderService.DescribeUncompressedCodecs(command),
+                chdSharpHunkBytes,
+                chdSharpUnitBytes,
+                _createDeltaChd,
+                chdmanFailureContext,
+                firstFailure,
+                retryFailure,
+                uncompressedFailure,
+                firstChd,
+                retryChd,
+                uncompressedChd
+            );
+        }
 
         // Skip a duplicate before any encoding work: an earlier input in this batch already
         // produced this CHD (typically an archive and the loose files it contains were both
@@ -7832,7 +8109,10 @@ internal partial class MainWindow : Window, IDisposable
             if (chdSharpFailure is null)
             {
                 LogError(
-                    $" Failed to convert '{Path.GetFileName(originalInputFile)}': the built-in CHDSharp encoder did not produce a usable output."
+                    EncoderDiagnostics.Append(
+                        $" Failed to convert '{Path.GetFileName(originalInputFile)}': the built-in CHDSharp encoder did not produce a usable output.",
+                        BuildChdSharpDiagnostics()
+                    )
                 );
             }
 
@@ -7881,7 +8161,12 @@ internal partial class MainWindow : Window, IDisposable
         catch (Exception ex) when (!IsCancellationException(ex))
         {
             await TryCleanupAsciiTempAsync();
-            LogError($" Failed to start chdman: {ex.Message}");
+            LogError(
+                EncoderDiagnostics.Append(
+                    $" Failed to start chdman: {ex.Message}",
+                    BuildChdmanDiagnostics(null, $"failed to start: {ex.Message}")
+                )
+            );
             return false;
         }
 
@@ -7947,7 +8232,13 @@ internal partial class MainWindow : Window, IDisposable
             if (timeoutMinutes != null)
             {
                 LogMessage(
-                    $"TIMEOUT: Conversion of '{Path.GetFileName(inputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed."
+                    EncoderDiagnostics.Append(
+                        $"TIMEOUT: Conversion of '{Path.GetFileName(inputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed.",
+                        BuildChdmanDiagnostics(
+                            null,
+                            errorBuffer.ToString().TrimEnd()
+                        )
+                    )
                 );
             }
 
@@ -7986,6 +8277,8 @@ internal partial class MainWindow : Window, IDisposable
             if (!success && !token.IsCancellationRequested && exitCode != 0)
             {
                 var errorText = errorBuffer.ToString().TrimEnd();
+                chdmanFailureContext = BuildChdmanDiagnostics(exitCode, errorText);
+                var chdmanContext = chdmanFailureContext;
 
                 // A negative exit code means Windows terminated chdman abnormally (illegal
                 // instruction on a CPU without the build's SIMD extensions, a missing DLL entry
@@ -7999,7 +8292,10 @@ internal partial class MainWindow : Window, IDisposable
                 {
                     _chdmanUnusableThisBatch = true;
                     LogWarning(
-                        $" chdman.exe crashed while converting '{Path.GetFileName(originalInputFile)}' (exit code {exitCode}{DescribeChdmanCrash(exitCode)}). It may be incompatible with this computer's CPU or Windows version, or its C++ runtime; the built-in CHDSharp encoder will be used for the rest of this batch."
+                        EncoderDiagnostics.Append(
+                            $" chdman.exe crashed while converting '{Path.GetFileName(originalInputFile)}' (exit code {exitCode}{DescribeChdmanCrash(exitCode)}). It may be incompatible with this computer's CPU or Windows version, or its C++ runtime; the built-in CHDSharp encoder will be used for the rest of this batch.",
+                            chdmanContext
+                        )
                     );
                 }
 
@@ -8015,13 +8311,19 @@ internal partial class MainWindow : Window, IDisposable
                     if (recursionDepth >= 1)
                     {
                         LogError(
-                            $" Retry limit reached for {Path.GetFileName(originalInputFile)}; giving up."
+                            EncoderDiagnostics.Append(
+                                $" Retry limit reached for {Path.GetFileName(originalInputFile)}; giving up.",
+                                chdmanContext
+                            )
                         );
                     }
                     else
                     {
                         LogMessage(
-                            $" Retrying with createdvd (unrecognized track type) for {Path.GetFileName(originalInputFile)}..."
+                            EncoderDiagnostics.Append(
+                                $" Retrying with createdvd (unrecognized track type) for {Path.GetFileName(originalInputFile)}...",
+                                chdmanContext
+                            )
                         );
                         return await ConvertToChdAsync(
                             chdmanPath,
@@ -8051,7 +8353,10 @@ internal partial class MainWindow : Window, IDisposable
                 )
                 {
                     LogMessage(
-                        $" chdman could not create the output file in '{Path.GetDirectoryName(originalOutputFile)}'; retrying with a temporary output folder..."
+                        EncoderDiagnostics.Append(
+                            $" chdman could not create the output file in '{Path.GetDirectoryName(originalOutputFile)}'; retrying with a temporary output folder...",
+                            chdmanContext
+                        )
                     );
                     return await ConvertToChdAsync(
                         chdmanPath,
@@ -8091,21 +8396,30 @@ internal partial class MainWindow : Window, IDisposable
                         if (check.IsSuccess)
                         {
                             LogMessage(
-                                $" chdman exited with code {exitCode} but produced a valid CHD ({new FileInfo(outputFile).Length} bytes). Treating as success."
+                                EncoderDiagnostics.Append(
+                                    $" chdman exited with code {exitCode} but produced a valid CHD ({new FileInfo(outputFile).Length} bytes). Treating as success.",
+                                    chdmanContext
+                                )
                             );
                             success = true;
                         }
                         else
                         {
                             LogError(
-                                $" chdman exited with code {exitCode} and its output is not a valid CHD ({check.Error.GetMessage()}); discarding it."
+                                EncoderDiagnostics.Append(
+                                    $" chdman exited with code {exitCode} and its output is not a valid CHD ({check.Error.GetMessage()}); discarding it.",
+                                    chdmanContext
+                                )
                             );
                         }
                     }
                     catch (Exception ex)
                     {
                         LogError(
-                            $" chdman exited with code {exitCode} and its output could not be validated: {ex.Message}; discarding it."
+                            EncoderDiagnostics.Append(
+                                $" chdman exited with code {exitCode} and its output could not be validated: {ex.Message}; discarding it.",
+                                chdmanContext
+                            )
                         );
                     }
                 }
@@ -8177,9 +8491,18 @@ internal partial class MainWindow : Window, IDisposable
 
             // --- Fallback encoder: built-in CHDSharp ---
             // Informational only: chdman failing on a user file is routine and the fallback
-            // usually succeeds. When both encoders fail, the classified LogError below reports.
+            // usually succeeds. The diagnostic context is carried into any CHDSharp report so
+            // the library maintainer can see why chdman was bypassed. When both encoders fail,
+            // the classified LogError below reports.
+            chdmanFailureContext ??= BuildChdmanDiagnostics(
+                exitCode,
+                errorBuffer.ToString().TrimEnd()
+            );
             LogMessage(
-                $"chdman failed for '{Path.GetFileName(originalInputFile)}'. Falling back to the built-in CHDSharp encoder..."
+                EncoderDiagnostics.Append(
+                    $"chdman failed for '{Path.GetFileName(originalInputFile)}'. Falling back to the built-in CHDSharp encoder...",
+                    chdmanFailureContext
+                )
             );
             if (await TryChdSharpInProcessAsync())
                 return true;
@@ -8189,6 +8512,12 @@ internal partial class MainWindow : Window, IDisposable
 
             // --- Both encoders failed: report the chdman diagnostics ---
             var errorTextFinal = errorBuffer.ToString().TrimEnd();
+            var chdmanFailureFinal = chdmanFailureContext;
+
+            void LogFinalChdmanFailure(string message)
+            {
+                LogError(EncoderDiagnostics.Append(message, chdmanFailureFinal));
+            }
 
             try
             {
@@ -8216,7 +8545,7 @@ internal partial class MainWindow : Window, IDisposable
                             var sectorWarning =
                                 IsoSectorValidator.GetSectorSizeWarning(effectiveInput)
                                 ?? $"file size ({fileSize:N0} bytes) is not divisible by any standard sector size (2048/2324/2336/2352/2368/2448). The file may be corrupt or truncated.";
-                            LogError(
+                            LogFinalChdmanFailure(
                                 $" Failed to convert '{Path.GetFileName(originalInputFile)}': {sectorWarning}"
                             );
                             return false;
@@ -8231,14 +8560,14 @@ internal partial class MainWindow : Window, IDisposable
 
             if (IsDiskSpaceError(errorTextFinal))
             {
-                LogError(
+                LogFinalChdmanFailure(
                     $" Conversion of '{Path.GetFileName(originalInputFile)}' failed due to insufficient disk space."
                 );
                 LogMessage("       Free up disk space on the output drive and try again.");
             }
             else if (IsIoError(errorTextFinal))
             {
-                LogError(
+                LogFinalChdmanFailure(
                     $" Conversion of '{Path.GetFileName(originalInputFile)}' failed due to an I/O error. The source file may be on a failing disk, a disconnected network drive, or the file may be corrupt."
                 );
                 LogMessage(
@@ -8247,7 +8576,7 @@ internal partial class MainWindow : Window, IDisposable
             }
             else if (IsPermissionError(errorTextFinal))
             {
-                LogError(
+                LogFinalChdmanFailure(
                     $" Conversion of '{Path.GetFileName(originalInputFile)}' failed due to a permission error. The output folder may be write-protected or require administrator rights."
                 );
                 LogMessage(
@@ -8257,7 +8586,7 @@ internal partial class MainWindow : Window, IDisposable
             else if (IsChdmanOutputCreationError(errorTextFinal))
             {
                 var outputFolder = Path.GetDirectoryName(originalOutputFile) ?? originalOutputFile;
-                LogError(
+                LogFinalChdmanFailure(
                     $" Failed to convert '{Path.GetFileName(originalInputFile)}': chdman could not create the output file in '{outputFolder}'. The folder may have been moved, renamed or removed, or its drive may be disconnected."
                 );
                 LogMessage(
@@ -8266,7 +8595,7 @@ internal partial class MainWindow : Window, IDisposable
             }
             else if (IsMissingDeviceError(errorTextFinal))
             {
-                LogError(
+                LogFinalChdmanFailure(
                     $" Conversion of '{Path.GetFileName(originalInputFile)}' failed because a drive or device is no longer available. The source or output drive was disconnected or removed while converting (USB drive, network share, or virtual drive)."
                 );
                 LogMessage(
@@ -8287,7 +8616,7 @@ internal partial class MainWindow : Window, IDisposable
                 else
                 {
                     var errorLine = SelectChdmanErrorLine(errorTextFinal);
-                    LogError(
+                    LogFinalChdmanFailure(
                         $" Failed to convert '{Path.GetFileName(originalInputFile)}': {errorLine}"
                     );
 
@@ -8300,7 +8629,10 @@ internal partial class MainWindow : Window, IDisposable
                     )
                     {
                         LogWarning(
-                            $"       Files found in input directory ({Path.GetDirectoryName(originalInputFile) ?? "?"}): {GetDirectoryDiagnostics(originalInputFile)}"
+                            EncoderDiagnostics.Append(
+                                $"       Files found in input directory ({Path.GetDirectoryName(originalInputFile) ?? "?"}): {GetDirectoryDiagnostics(originalInputFile)}",
+                                chdmanFailureFinal
+                            )
                         );
                     }
 
@@ -8317,6 +8649,18 @@ internal partial class MainWindow : Window, IDisposable
                             "       An input/output error while reading the source usually means a failing or disconnected drive, a file locked by antivirus or cloud sync, or a damaged disc image. Check the drive for errors and try converting from a local drive."
                         );
                     }
+
+                    if (
+                        errorLine.StartsWith(
+                            "Error opening AVI file",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        LogMessage(
+                            "       The AVI could not be opened: the file is damaged, truncated, or not a valid AVI. Re-create or re-encode the capture as YUY2/VYUY/UYVY video with 8/16-bit PCM audio and try again."
+                        );
+                    }
                 }
             }
             else if (exitCode < 0)
@@ -8325,7 +8669,7 @@ internal partial class MainWindow : Window, IDisposable
                 // before it could print anything. The most common cause is a CPU missing the
                 // SIMD instruction sets (SSE4.2/AVX) that recent MAME-based builds compile in;
                 // antivirus quarantine damage produces the same class of crash.
-                LogError(
+                LogFinalChdmanFailure(
                     $" Failed to convert '{Path.GetFileName(originalInputFile)}': chdman terminated abnormally (exit code {exitCode}{DescribeChdmanCrash(exitCode)})."
                 );
                 LogWarning(
@@ -8337,7 +8681,7 @@ internal partial class MainWindow : Window, IDisposable
             }
             else
             {
-                LogError(
+                LogFinalChdmanFailure(
                     $" Failed to convert '{Path.GetFileName(originalInputFile)}': chdman exited with code {exitCode} but produced no error output. The file may be corrupted or in an unsupported format."
                 );
             }
@@ -8414,7 +8758,13 @@ internal partial class MainWindow : Window, IDisposable
                 {
                     chdSharpFailure = "the output folder could not be determined";
                     LogError(
-                        $" Failed to convert '{Path.GetFileName(originalInputFile)}': the output folder for '{originalOutputFile}' could not be determined."
+                        EncoderDiagnostics.Append(
+                            $" Failed to convert '{Path.GetFileName(originalInputFile)}': the output folder for '{originalOutputFile}' could not be determined.",
+                            BuildChdSharpDiagnostics(
+                                firstFailure:
+                                    $"the output folder for '{originalOutputFile}' could not be determined"
+                            )
+                        )
                     );
                     return false;
                 }
@@ -8429,7 +8779,13 @@ internal partial class MainWindow : Window, IDisposable
                     chdSharpFailure =
                         $"the output folder is not available: {stagingDir} ({stagingDirError})";
                     LogError(
-                        $" Output folder is not available: {stagingDir} ({stagingDirError})."
+                        EncoderDiagnostics.Append(
+                            $" Output folder is not available: {stagingDir} ({stagingDirError}).",
+                            BuildChdSharpDiagnostics(
+                                firstFailure:
+                                    $"the output folder is not available: {stagingDir} ({stagingDirError})"
+                            )
+                        )
                     );
                     return false;
                 }
@@ -8500,8 +8856,15 @@ internal partial class MainWindow : Window, IDisposable
                 if (!token.IsCancellationRequested && timeoutMinutes is not null)
                 {
                     chdSharpFailure = "the encoder timed out";
+                    var context = BuildChdSharpDiagnostics(
+                        firstFailure: "the encoder timed out",
+                        firstChd: EncoderDiagnostics.DescribeChdFile(outputFile)
+                    );
                     LogMessage(
-                        $"TIMEOUT: Conversion of '{Path.GetFileName(originalInputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed."
+                        EncoderDiagnostics.Append(
+                            $"TIMEOUT: Conversion of '{Path.GetFileName(originalInputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed.",
+                            context
+                        )
                     );
                 }
 
@@ -8513,13 +8876,30 @@ internal partial class MainWindow : Window, IDisposable
                 // access) is an environment condition, not an encoder defect; report the OS error
                 // without raising a bug report.
                 chdSharpFailure = ex.Message;
-                LogError($" CHDSharp could not read or write the image: {ex.Message}");
+                var context = BuildChdSharpDiagnostics(
+                    firstFailure: ex.Message,
+                    firstChd: EncoderDiagnostics.DescribeChdFile(outputFile)
+                );
+                LogError(
+                    EncoderDiagnostics.Append(
+                        $" CHDSharp could not read or write the image: {ex.Message}",
+                        context
+                    )
+                );
                 return false;
             }
             catch (Exception ex)
             {
                 chdSharpFailure = ex.Message;
-                LogError($" CHDSharp encoding failed: {ex.Message}");
+                var context = BuildChdSharpDiagnostics(
+                    firstFailure: ex.Message,
+                    firstChd: EncoderDiagnostics.DescribeChdFile(outputFile)
+                );
+                var failureMessage = EncoderDiagnostics.Append(
+                    $" CHDSharp encoding failed: {ex.Message}",
+                    context
+                );
+                LogError(failureMessage);
 
                 if (
                     ex.Message.Contains(
@@ -8574,6 +8954,16 @@ internal partial class MainWindow : Window, IDisposable
                     );
                 }
 
+                if (!BugReportService.IsExcludedFromBugReport(failureMessage))
+                {
+                    await OfferDiagnosticSampleUploadAsync(
+                        originalInputFile,
+                        $"CHDSharp encoding failure: {ex.Message}",
+                        $"Automatic sample offer after CHDSharp failure. {context}",
+                        token
+                    );
+                }
+
                 return false;
             }
             finally
@@ -8590,9 +8980,24 @@ internal partial class MainWindow : Window, IDisposable
             if (!File.Exists(outputFile))
             {
                 chdSharpFailure = $"the encoder did not produce an output file at '{outputFile}'";
-                LogError(
-                    $" CHDSharp reported success for '{Path.GetFileName(originalInputFile)}' but the output file is missing: {outputFile}"
+                var context = BuildChdSharpDiagnostics(
+                    firstFailure: "output file missing after successful encode call"
                 );
+                var failureMessage = EncoderDiagnostics.Append(
+                    $" CHDSharp reported success for '{Path.GetFileName(originalInputFile)}' but the output file is missing: {outputFile}",
+                    context
+                );
+                LogError(failureMessage);
+                if (!BugReportService.IsExcludedFromBugReport(failureMessage))
+                {
+                    await OfferDiagnosticSampleUploadAsync(
+                        originalInputFile,
+                        "CHDSharp reported success but produced no output file",
+                        $"Automatic sample offer after CHDSharp failure. {context}",
+                        token
+                    );
+                }
+
                 return false;
             }
 
@@ -8604,8 +9009,14 @@ internal partial class MainWindow : Window, IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 chdSharpFailure = $"the encoder output could not be read: {ex.Message}";
+                var context = BuildChdSharpDiagnostics(
+                    firstFailure: $"output file could not be read: {ex.Message}"
+                );
                 LogError(
-                    $" CHDSharp reported success for '{Path.GetFileName(originalInputFile)}' but its output could not be read: {ex.Message}"
+                    EncoderDiagnostics.Append(
+                        $" CHDSharp reported success for '{Path.GetFileName(originalInputFile)}' but its output could not be read: {ex.Message}",
+                        context
+                    )
                 );
                 return false;
             }
@@ -8613,9 +9024,25 @@ internal partial class MainWindow : Window, IDisposable
             if (outputLength == 0)
             {
                 chdSharpFailure = $"the encoder produced an empty output file at '{outputFile}'";
-                LogError(
-                    $" CHDSharp reported success for '{Path.GetFileName(originalInputFile)}' but produced an empty output file: {outputFile}"
+                var context = BuildChdSharpDiagnostics(
+                    firstFailure: "output file is empty",
+                    firstChd: EncoderDiagnostics.DescribeChdFile(outputFile)
                 );
+                var failureMessage = EncoderDiagnostics.Append(
+                    $" CHDSharp reported success for '{Path.GetFileName(originalInputFile)}' but produced an empty output file: {outputFile}",
+                    context
+                );
+                LogError(failureMessage);
+                if (!BugReportService.IsExcludedFromBugReport(failureMessage))
+                {
+                    await OfferDiagnosticSampleUploadAsync(
+                        originalInputFile,
+                        "CHDSharp reported success but produced an empty output file",
+                        $"Automatic sample offer after CHDSharp failure. {context}",
+                        token
+                    );
+                }
+
                 return false;
             }
 
@@ -8634,8 +9061,26 @@ internal partial class MainWindow : Window, IDisposable
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 chdSharpFailure = ex.Message;
-                LogError($" CHDSharp output could not be validated: {ex.Message}");
+                var context = BuildChdSharpDiagnostics(
+                    firstFailure: ex.Message,
+                    firstChd: EncoderDiagnostics.DescribeChdFile(outputFile)
+                );
+                var failureMessage = EncoderDiagnostics.Append(
+                    $" CHDSharp output could not be validated: {ex.Message}",
+                    context
+                );
+                LogError(failureMessage);
                 TryBestEffortDelete(outputFile);
+                if (!BugReportService.IsExcludedFromBugReport(failureMessage))
+                {
+                    await OfferDiagnosticSampleUploadAsync(
+                        originalInputFile,
+                        $"CHDSharp output validation exception: {ex.Message}",
+                        $"Automatic sample offer after CHDSharp failure. {context}",
+                        token
+                    );
+                }
+
                 return false;
             }
 
@@ -8648,17 +9093,25 @@ internal partial class MainWindow : Window, IDisposable
                 var firstReason = string.IsNullOrWhiteSpace(verificationDetail)
                     ? stagedCheck.Error.GetMessage()
                     : $"{stagedCheck.Error.GetMessage()} ({verificationDetail})";
+                var firstChd = EncoderDiagnostics.DescribeChdFile(outputFile);
 
                 // A codec-specific encoder defect can make the first output unreadable while a
                 // zlib-only encode of the same source is valid. Retry once before treating the
                 // source as unencodable: reports described exactly this symptom ("CHDSharp
                 // produced an unusable CHD ... Decompression failed").
                 LogMessage(
-                    $" CHDSHARP: the CHD created for '{Path.GetFileName(originalInputFile)}' failed verification ({firstReason}). Retrying with the most compatible compression..."
+                    EncoderDiagnostics.Append(
+                        $" CHDSHARP: the CHD created for '{Path.GetFileName(originalInputFile)}' failed verification ({firstReason}). Retrying with the most compatible compression...",
+                        BuildChdSharpDiagnostics(
+                            firstFailure: firstReason,
+                            firstChd: firstChd
+                        )
+                    )
                 );
                 TryBestEffortDelete(outputFile);
 
                 string? retryReason = null;
+                string? retryChd = null;
                 try
                 {
                     await Task.Run(
@@ -8690,6 +9143,7 @@ internal partial class MainWindow : Window, IDisposable
                         retryReason = string.IsNullOrWhiteSpace(retryDetail)
                             ? retryCheck.Error.GetMessage()
                             : $"{retryCheck.Error.GetMessage()} ({retryDetail})";
+                        retryChd = EncoderDiagnostics.DescribeChdFile(outputFile);
                     }
                 }
                 catch (OperationCanceledException)
@@ -8698,8 +9152,17 @@ internal partial class MainWindow : Window, IDisposable
                     if (!token.IsCancellationRequested && timeoutMinutes is not null)
                     {
                         chdSharpFailure = "the encoder timed out";
+                        var context = BuildChdSharpDiagnostics(
+                            firstFailure: firstReason,
+                            retryFailure: retryReason,
+                            firstChd: firstChd,
+                            retryChd: retryChd
+                        );
                         LogMessage(
-                            $"TIMEOUT: Conversion of '{Path.GetFileName(originalInputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed."
+                            EncoderDiagnostics.Append(
+                                $"TIMEOUT: Conversion of '{Path.GetFileName(originalInputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed.",
+                                context
+                            )
                         );
                     }
 
@@ -8708,6 +9171,7 @@ internal partial class MainWindow : Window, IDisposable
                 catch (Exception retryEx) when (!IsCancellationException(retryEx))
                 {
                     retryReason = retryEx.Message;
+                    retryChd = EncoderDiagnostics.DescribeChdFile(outputFile);
                 }
 
                 // An unreadable hunk map is produced by the map writer/reader path, not by the
@@ -8715,6 +9179,8 @@ internal partial class MainWindow : Window, IDisposable
                 // uncompressed encode uses the completely separate raw-map writer and often
                 // succeeds; the file is much larger, but a valid CHD is better than none.
                 var recoveredUncompressed = false;
+                string? uncompressedReason = null;
+                string? uncompressedChd = null;
                 if (
                     retryReason is not null
                     && !_createDeltaChd
@@ -8725,8 +9191,17 @@ internal partial class MainWindow : Window, IDisposable
                     )
                 )
                 {
+                    var mapContext = BuildChdSharpDiagnostics(
+                        firstFailure: firstReason,
+                        retryFailure: retryReason,
+                        firstChd: firstChd,
+                        retryChd: retryChd
+                    );
                     LogWarning(
-                        $" CHDSHARP: both compressed attempts produced an unreadable hunk map for '{Path.GetFileName(originalInputFile)}'; retrying without compression (the result will be much larger)."
+                        EncoderDiagnostics.Append(
+                            $" CHDSHARP: both compressed attempts produced an unreadable hunk map for '{Path.GetFileName(originalInputFile)}'; retrying without compression (the result will be much larger).",
+                            mapContext
+                        )
                     );
                     TryBestEffortDelete(outputFile);
 
@@ -8759,14 +9234,15 @@ internal partial class MainWindow : Window, IDisposable
                         if (uncompressedCheck.IsSuccess)
                         {
                             recoveredUncompressed = true;
-                            retryReason = null;
+                            uncompressedChd = EncoderDiagnostics.DescribeChdFile(outputFile);
                         }
                         else
                         {
                             var uncompressedDetail = ChdSharpLoggerFactory.TakeLastWarning();
-                            retryReason = string.IsNullOrWhiteSpace(uncompressedDetail)
+                            uncompressedReason = string.IsNullOrWhiteSpace(uncompressedDetail)
                                 ? uncompressedCheck.Error.GetMessage()
                                 : $"{uncompressedCheck.Error.GetMessage()} ({uncompressedDetail})";
+                            uncompressedChd = EncoderDiagnostics.DescribeChdFile(outputFile);
                         }
                     }
                     catch (OperationCanceledException)
@@ -8775,8 +9251,17 @@ internal partial class MainWindow : Window, IDisposable
                         if (!token.IsCancellationRequested && timeoutMinutes is not null)
                         {
                             chdSharpFailure = "the encoder timed out";
+                            var context = BuildChdSharpDiagnostics(
+                                firstFailure: firstReason,
+                                retryFailure: retryReason,
+                                firstChd: firstChd,
+                                retryChd: retryChd
+                            );
                             LogMessage(
-                                $"TIMEOUT: Conversion of '{Path.GetFileName(originalInputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed."
+                                EncoderDiagnostics.Append(
+                                    $"TIMEOUT: Conversion of '{Path.GetFileName(originalInputFile)}' exceeded {timeoutMinutes.Value} minute(s). Marking as failed.",
+                                    context
+                                )
                             );
                         }
 
@@ -8785,19 +9270,108 @@ internal partial class MainWindow : Window, IDisposable
                     catch (Exception uncompressedEx)
                         when (!IsCancellationException(uncompressedEx))
                     {
-                        retryReason = uncompressedEx.Message;
+                        uncompressedReason = uncompressedEx.Message;
+                        uncompressedChd = EncoderDiagnostics.DescribeChdFile(outputFile);
                         TryBestEffortDelete(outputFile);
                     }
                 }
 
-                if (retryReason is not null)
+                if (retryReason is null)
+                {
+                    var context = BuildChdSharpDiagnostics(
+                        firstFailure: firstReason,
+                        firstChd: firstChd,
+                        retryChd: EncoderDiagnostics.DescribeChdFile(outputFile)
+                    );
+                    var recoveredMessage = EncoderDiagnostics.Append(
+                        $" CHDSHARP: the CHD created for '{Path.GetFileName(originalInputFile)}' failed verification ({firstReason}); the compatible-codec retry produced a valid CHD.",
+                        context
+                    );
+                    LogWarning(recoveredMessage);
+                    if (!BugReportService.IsExcludedFromBugReport(recoveredMessage))
+                    {
+                        await OfferDiagnosticSampleUploadAsync(
+                            originalInputFile,
+                            $"CHDSharp verification failure recovered by compatible-codec retry: {firstReason}",
+                            $"Automatic sample offer after recovered CHDSharp defect. {context}",
+                            token
+                        );
+                    }
+                }
+                else if (uncompressedReason is null && recoveredUncompressed)
+                {
+                    var context = BuildChdSharpDiagnostics(
+                        firstFailure: firstReason,
+                        retryFailure: retryReason,
+                        firstChd: firstChd,
+                        retryChd: retryChd,
+                        uncompressedChd: uncompressedChd
+                    );
+                    await OfferDiagnosticSampleUploadAsync(
+                        originalInputFile,
+                        $"CHDSharp hunk-map defect recovered by uncompressed retry: {firstReason}; {retryReason}",
+                        $"Automatic sample offer after recovered CHDSharp defect. {context}",
+                        token
+                    );
+                }
+
+                if (retryReason is not null && uncompressedReason is not null)
+                {
+                    chdSharpFailure =
+                        $"{firstReason}; the compatible-codec retry also failed: {retryReason}; the uncompressed retry also failed: {uncompressedReason}";
+                    var context = BuildChdSharpDiagnostics(
+                        firstFailure: firstReason,
+                        retryFailure: retryReason,
+                        uncompressedFailure: uncompressedReason,
+                        firstChd: firstChd,
+                        retryChd: retryChd,
+                        uncompressedChd: uncompressedChd
+                    );
+                    var failureMessage = EncoderDiagnostics.Append(
+                        $" CHDSharp produced an unusable CHD for '{Path.GetFileName(originalInputFile)}': {chdSharpFailure}.",
+                        context
+                    );
+                    LogError(failureMessage);
+                    TryBestEffortDelete(outputFile);
+                    if (!BugReportService.IsExcludedFromBugReport(failureMessage))
+                    {
+                        await OfferDiagnosticSampleUploadAsync(
+                            originalInputFile,
+                            $"CHDSharp produced an unusable CHD: {chdSharpFailure}",
+                            $"Automatic sample offer after CHDSharp failure. {context}",
+                            token
+                        );
+                    }
+
+                    return false;
+                }
+
+                if (retryReason is not null && !recoveredUncompressed)
                 {
                     chdSharpFailure =
                         $"{firstReason}; the compatible-codec retry also failed: {retryReason}";
-                    LogError(
-                        $" CHDSharp produced an unusable CHD for '{Path.GetFileName(originalInputFile)}': {chdSharpFailure}."
+                    var context = BuildChdSharpDiagnostics(
+                        firstFailure: firstReason,
+                        retryFailure: retryReason,
+                        firstChd: firstChd,
+                        retryChd: retryChd
                     );
+                    var failureMessage = EncoderDiagnostics.Append(
+                        $" CHDSharp produced an unusable CHD for '{Path.GetFileName(originalInputFile)}': {chdSharpFailure}.",
+                        context
+                    );
+                    LogError(failureMessage);
                     TryBestEffortDelete(outputFile);
+                    if (!BugReportService.IsExcludedFromBugReport(failureMessage))
+                    {
+                        await OfferDiagnosticSampleUploadAsync(
+                            originalInputFile,
+                            $"CHDSharp produced an unusable CHD: {chdSharpFailure}",
+                            $"Automatic sample offer after CHDSharp failure. {context}",
+                            token
+                        );
+                    }
+
                     return false;
                 }
 
@@ -8857,7 +9431,14 @@ internal partial class MainWindow : Window, IDisposable
             }
             catch (Exception ex)
             {
-                LogError($" Failed to move CHDSharp output to destination: {ex.Message}");
+                LogError(
+                    EncoderDiagnostics.Append(
+                        $" Failed to move CHDSharp output to destination: {ex.Message}",
+                        BuildChdSharpDiagnostics(
+                            firstFailure: $"move to destination failed: {ex.Message}"
+                        )
+                    )
+                );
                 ReleaseBatchOutputPath(originalOutputFile);
                 return false;
             }

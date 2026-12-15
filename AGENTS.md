@@ -26,6 +26,17 @@ project.
   (`Services/ChdSharpEncoderService.cs`) on every platform. On Windows the
   bundled `chdman` is preferred and the built-in encoder is the automatic
   fallback; on Linux/macOS the built-in encoder is always used.
+- **CHD Studio is the companion GUI for the CHDSharp library**, and the
+  maintainer uses it to find, reproduce and fix CHDSharp defects over time.
+  Report every CHDSharp encoder/decoder defect — including recovered failures
+  such as an unreadable hunk map or a failed verification retried with other
+  codecs — with full encoder diagnostics so it reaches the bug-report API.
+  Never downgrade a CHDSharp bug to `Information` level, never suppress it with
+  a `BugReportService` exclusion just because the app recovered, and always
+  offer the opt-in diagnostic sample upload while the source still exists.
+  Only raw hunk-level decode notices on corrupt user data may be mapped to
+  `Information`, and only when the application's own classified failure carries
+  the concrete detail.
 - Tool discovery is platform-aware: bundled tools next to the app come first
   (Windows: `chdman`/`7za`; Linux/macOS: `7zz`), then `chdman`, `7z`/`7za`/`7zz`
   on `PATH`. There is no bundled CHDSharp CLI any more.
