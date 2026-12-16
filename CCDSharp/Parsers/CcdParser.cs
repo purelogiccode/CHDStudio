@@ -11,7 +11,7 @@ namespace CCDSharp.Parsers;
 ///     Missing files throw <see cref="FileNotFoundException" />; malformed lines are otherwise
 ///     ignored, so a partially corrupt descriptor still yields the tracks it did declare.
 /// </remarks>
-public static partial class CcdParser
+public static class CcdParser
 {
     /// <summary>
     ///     The maximum track number accepted when the disc does not declare its TOC entry count.
@@ -23,119 +23,80 @@ public static partial class CcdParser
     /// </summary>
     private const int DataTrackControl = 0x04;
 
-    /// <summary>
-    ///     Matches the [CloneCD] section header.
-    /// </summary>
-    [GeneratedRegex(@"^\s*\[CloneCD\]")]
-    private static partial Regex CloneCdIdentifier();
+    /// <summary>Matches the [CloneCD] section header.</summary>
+    private static readonly Regex CloneCdIdentifier = CreateRegex(@"^\s*\[CloneCD\]");
 
-    /// <summary>
-    ///     Matches the [Disc] section header.
-    /// </summary>
-    [GeneratedRegex(@"^\s*\[Disc\]")]
-    private static partial Regex DiscIdentifier();
+    /// <summary>Matches the [Disc] section header.</summary>
+    private static readonly Regex DiscIdentifier = CreateRegex(@"^\s*\[Disc\]");
 
-    /// <summary>
-    ///     Matches a [Session N] section header.
-    /// </summary>
-    [GeneratedRegex(@"^\s*\[Session\s*(\d+)\]")]
-    private static partial Regex SessionIdentifier();
+    /// <summary>Matches a [Session N] section header.</summary>
+    private static readonly Regex SessionIdentifier = CreateRegex(@"^\s*\[Session\s*(\d+)\]");
 
-    /// <summary>
-    ///     Matches an [Entry N] section header.
-    /// </summary>
-    [GeneratedRegex(@"^\s*\[Entry\s*(\d+)\]")]
-    private static partial Regex EntryIdentifier();
+    /// <summary>Matches an [Entry N] section header.</summary>
+    private static readonly Regex EntryIdentifier = CreateRegex(@"^\s*\[Entry\s*(\d+)\]");
 
-    /// <summary>
-    ///     Matches a [TRACK N] section header.
-    /// </summary>
-    [GeneratedRegex(@"^\s*\[TRACK\s*(\d+)\]")]
-    private static partial Regex TrackIdentifier();
+    /// <summary>Matches a [TRACK N] section header.</summary>
+    private static readonly Regex TrackIdentifier = CreateRegex(@"^\s*\[TRACK\s*(\d+)\]");
 
-    /// <summary>
-    ///     Matches the MODE field of a track.
-    /// </summary>
-    [GeneratedRegex(@"^\s*MODE\s*=\s*(\d+)")]
-    private static partial Regex TrackModeRegex();
+    /// <summary>Matches the MODE field of a track.</summary>
+    private static readonly Regex TrackModeRegex = CreateRegex(@"^\s*MODE\s*=\s*(\d+)");
 
-    /// <summary>
-    ///     Matches an INDEX field of a track.
-    /// </summary>
-    [GeneratedRegex(@"^\s*INDEX\s*(\d+)\s*=\s*(\d+)")]
-    private static partial Regex TrackIndexRegex();
+    /// <summary>Matches an INDEX field of a track.</summary>
+    private static readonly Regex TrackIndexRegex = CreateRegex(
+        @"^\s*INDEX\s*(\d+)\s*=\s*(\d+)"
+    );
 
-    /// <summary>
-    ///     Matches the FLAGS field of a track.
-    /// </summary>
-    [GeneratedRegex(@"^\s*FLAGS\s*=\s*(.+)")]
-    private static partial Regex TrackFlagsRegex();
+    /// <summary>Matches the FLAGS field of a track.</summary>
+    private static readonly Regex TrackFlagsRegex = CreateRegex(@"^\s*FLAGS\s*=\s*(.+)");
 
-    /// <summary>
-    ///     Matches the ISRC field of a track.
-    /// </summary>
-    [GeneratedRegex(@"^\s*ISRC\s*=\s*(\S+)")]
-    private static partial Regex TrackIsrcRegex();
+    /// <summary>Matches the ISRC field of a track.</summary>
+    private static readonly Regex TrackIsrcRegex = CreateRegex(@"^\s*ISRC\s*=\s*(\S+)");
 
-    /// <summary>
-    ///     Matches the Point field of a TOC entry.
-    /// </summary>
-    [GeneratedRegex(@"^\s*Point\s*=\s*(\S+)")]
-    private static partial Regex EntryPointRegex();
+    /// <summary>Matches the Point field of a TOC entry.</summary>
+    private static readonly Regex EntryPointRegex = CreateRegex(@"^\s*Point\s*=\s*(\S+)");
 
-    /// <summary>
-    ///     Matches the Control field of a TOC entry.
-    /// </summary>
-    [GeneratedRegex(@"^\s*Control\s*=\s*(\S+)")]
-    private static partial Regex EntryControlRegex();
+    /// <summary>Matches the Control field of a TOC entry.</summary>
+    private static readonly Regex EntryControlRegex = CreateRegex(@"^\s*Control\s*=\s*(\S+)");
 
-    /// <summary>
-    ///     Matches the Session field of a TOC entry.
-    /// </summary>
-    [GeneratedRegex(@"^\s*Session\s*=\s*(\d+)")]
-    private static partial Regex EntrySessionRegex();
+    /// <summary>Matches the Session field of a TOC entry.</summary>
+    private static readonly Regex EntrySessionRegex = CreateRegex(@"^\s*Session\s*=\s*(\d+)");
 
-    /// <summary>
-    ///     Matches the PLBA field of a TOC entry.
-    /// </summary>
-    [GeneratedRegex(@"^\s*PLBA\s*=\s*([-+]?\d+)")]
-    private static partial Regex EntryPlbaRegex();
+    /// <summary>Matches the PLBA field of a TOC entry.</summary>
+    private static readonly Regex EntryPlbaRegex = CreateRegex(@"^\s*PLBA\s*=\s*([-+]?\d+)");
 
-    /// <summary>
-    ///     Matches the Version field of the [CloneCD] section.
-    /// </summary>
-    [GeneratedRegex(@"^\s*Version\s*=\s*(\d+)")]
-    private static partial Regex VersionRegex();
+    /// <summary>Matches the Version field of the [CloneCD] section.</summary>
+    private static readonly Regex VersionRegex = CreateRegex(@"^\s*Version\s*=\s*(\d+)");
 
-    /// <summary>
-    ///     Matches the TocEntries field of the [Disc] section.
-    /// </summary>
-    [GeneratedRegex(@"^\s*TocEntries\s*=\s*(\d+)")]
-    private static partial Regex TocEntriesRegex();
+    /// <summary>Matches the TocEntries field of the [Disc] section.</summary>
+    private static readonly Regex TocEntriesRegex = CreateRegex(@"^\s*TocEntries\s*=\s*(\d+)");
 
-    /// <summary>
-    ///     Matches the Sessions field of the [Disc] section.
-    /// </summary>
-    [GeneratedRegex(@"^\s*Sessions\s*=\s*(\d+)")]
-    private static partial Regex SessionsRegex();
+    /// <summary>Matches the Sessions field of the [Disc] section.</summary>
+    private static readonly Regex SessionsRegex = CreateRegex(@"^\s*Sessions\s*=\s*(\d+)");
 
-    /// <summary>
-    ///     Matches the DataTracksScrambled field of the [Disc] section.
-    /// </summary>
-    [GeneratedRegex(@"^\s*DataTracksScrambled\s*=\s*(\d+)")]
-    private static partial Regex DataTracksScrambledRegex();
+    /// <summary>Matches the DataTracksScrambled field of the [Disc] section.</summary>
+    private static readonly Regex DataTracksScrambledRegex = CreateRegex(
+        @"^\s*DataTracksScrambled\s*=\s*(\d+)"
+    );
 
-    /// <summary>
-    ///     Matches the CDTextLength field of the [Disc] section.
-    /// </summary>
-    [GeneratedRegex(@"^\s*CDTextLength\s*=\s*(\d+)")]
-    private static partial Regex CdTextLengthRegex();
+    /// <summary>Matches the CDTextLength field of the [Disc] section.</summary>
+    private static readonly Regex CdTextLengthRegex = CreateRegex(
+        @"^\s*CDTextLength\s*=\s*(\d+)"
+    );
 
-    /// <summary>
-    ///     Matches the CATALOG field of the [Disc] section.
-    /// </summary>
-    [GeneratedRegex(@"^\s*CATALOG\s*=\s*(\S+)")]
-    private static partial Regex CatalogRegex();
+    /// <summary>Matches the CATALOG field of the [Disc] section.</summary>
+    private static readonly Regex CatalogRegex = CreateRegex(@"^\s*CATALOG\s*=\s*(\S+)");
+
+    /// <summary>Compiles one descriptor-line regular expression with a timeout.</summary>
+    /// <param name="pattern">Regular expression pattern.</param>
+    /// <returns>A compiled, culture-invariant regular expression.</returns>
+    private static Regex CreateRegex(string pattern)
+    {
+        return new Regex(
+            pattern,
+            RegexOptions.Compiled | RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(1)
+        );
+    }
 
     /// <summary>
     ///     Parses a .ccd file and returns a DiscImage model.
@@ -199,7 +160,7 @@ public static partial class CcdParser
                 continue;
 
             // Section headers
-            if (CloneCdIdentifier().IsMatch(line))
+            if (CloneCdIdentifier.IsMatch(line))
             {
                 inCcd = true;
                 inDisc = false;
@@ -208,7 +169,7 @@ public static partial class CcdParser
                 continue;
             }
 
-            if (DiscIdentifier().IsMatch(line))
+            if (DiscIdentifier.IsMatch(line))
             {
                 inCcd = false;
                 inDisc = true;
@@ -217,7 +178,7 @@ public static partial class CcdParser
                 continue;
             }
 
-            var sessionMatch = SessionIdentifier().Match(line);
+            var sessionMatch = SessionIdentifier.Match(line);
             if (sessionMatch.Success)
             {
                 inCcd = false;
@@ -234,7 +195,7 @@ public static partial class CcdParser
                 continue;
             }
 
-            var entryMatch = EntryIdentifier().Match(line);
+            var entryMatch = EntryIdentifier.Match(line);
             if (entryMatch.Success)
             {
                 inCcd = false;
@@ -245,7 +206,7 @@ public static partial class CcdParser
                 continue;
             }
 
-            var trackMatch = TrackIdentifier().Match(line);
+            var trackMatch = TrackIdentifier.Match(line);
             if (trackMatch.Success)
             {
                 inCcd = false;
@@ -362,16 +323,15 @@ public static partial class CcdParser
         if (disc.Tracks.Count == 0 || entries.Count == 0) return;
 
         var entriesByTrack = new Dictionary<int, TocEntry>();
-        foreach (var entry in entries)
-        {
-            if (
+        foreach (
+            var entry in entries.Where(entry =>
                 entry.Point is >= 1 and <= MaxTrackNumber
                 && entry.Plba is not null
                 && !entriesByTrack.ContainsKey(entry.Point)
             )
-            {
-                entriesByTrack[entry.Point] = entry;
-            }
+        )
+        {
+            entriesByTrack[entry.Point] = entry;
         }
 
         if (entriesByTrack.Count == 0) return;
@@ -439,7 +399,7 @@ public static partial class CcdParser
     /// <param name="disc">The disc image being populated.</param>
     private static void ParseCcdSection(string line, DiscImage disc)
     {
-        var versionMatch = VersionRegex().Match(line);
+        var versionMatch = VersionRegex.Match(line);
         if (
             versionMatch.Success
             && int.TryParse(
@@ -460,7 +420,7 @@ public static partial class CcdParser
     /// <param name="disc">The disc image being populated.</param>
     private static void ParseDiscSection(string line, DiscImage disc)
     {
-        var match = TocEntriesRegex().Match(line);
+        var match = TocEntriesRegex.Match(line);
         if (match.Success)
         {
             if (TryParseInt(match, out var tocEntries)) disc.TocEntries = tocEntries;
@@ -468,7 +428,7 @@ public static partial class CcdParser
             return;
         }
 
-        match = SessionsRegex().Match(line);
+        match = SessionsRegex.Match(line);
         if (match.Success)
         {
             if (TryParseInt(match, out var sessions)) disc.Sessions = sessions;
@@ -476,7 +436,7 @@ public static partial class CcdParser
             return;
         }
 
-        match = DataTracksScrambledRegex().Match(line);
+        match = DataTracksScrambledRegex.Match(line);
         if (match.Success)
         {
             if (TryParseInt(match, out var scrambled)) disc.DataTracksScrambled = scrambled != 0;
@@ -484,7 +444,7 @@ public static partial class CcdParser
             return;
         }
 
-        match = CdTextLengthRegex().Match(line);
+        match = CdTextLengthRegex.Match(line);
         if (match.Success)
         {
             if (TryParseInt(match, out var cdTextLength)) disc.CdTextLength = cdTextLength;
@@ -492,7 +452,7 @@ public static partial class CcdParser
             return;
         }
 
-        match = CatalogRegex().Match(line);
+        match = CatalogRegex.Match(line);
         if (match.Success) disc.Catalog = match.Groups[1].Value;
     }
 
@@ -503,7 +463,7 @@ public static partial class CcdParser
     /// <param name="track">The track being populated.</param>
     private static void ParseTrackSection(string line, Track track)
     {
-        var modeMatch = TrackModeRegex().Match(line);
+        var modeMatch = TrackModeRegex.Match(line);
         if (modeMatch.Success)
         {
             if (!TryParseInt(modeMatch, out var mode)) return;
@@ -518,7 +478,7 @@ public static partial class CcdParser
             return;
         }
 
-        var indexMatch = TrackIndexRegex().Match(line);
+        var indexMatch = TrackIndexRegex.Match(line);
         if (indexMatch.Success)
         {
             if (!TryParseInt(indexMatch, out var indexNum)) return;
@@ -535,14 +495,14 @@ public static partial class CcdParser
             return;
         }
 
-        var flagsMatch = TrackFlagsRegex().Match(line);
+        var flagsMatch = TrackFlagsRegex.Match(line);
         if (flagsMatch.Success)
         {
             track.Flags = flagsMatch.Groups[1].Value.Trim();
             return;
         }
 
-        var isrcMatch = TrackIsrcRegex().Match(line);
+        var isrcMatch = TrackIsrcRegex.Match(line);
         if (isrcMatch.Success) track.Isrc = isrcMatch.Groups[1].Value.Trim();
     }
 
@@ -553,7 +513,7 @@ public static partial class CcdParser
     /// <param name="entry">The TOC entry being populated.</param>
     private static void ParseEntrySection(string line, TocEntry entry)
     {
-        var sessionMatch = EntrySessionRegex().Match(line);
+        var sessionMatch = EntrySessionRegex.Match(line);
         if (sessionMatch.Success)
         {
             if (TryParseInt(sessionMatch, out var session)) entry.Session = session;
@@ -561,7 +521,7 @@ public static partial class CcdParser
             return;
         }
 
-        var pointMatch = EntryPointRegex().Match(line);
+        var pointMatch = EntryPointRegex.Match(line);
         if (pointMatch.Success)
         {
             if (TryParseCcdNumber(pointMatch.Groups[1].Value, out var point)) entry.Point = point;
@@ -569,7 +529,7 @@ public static partial class CcdParser
             return;
         }
 
-        var controlMatch = EntryControlRegex().Match(line);
+        var controlMatch = EntryControlRegex.Match(line);
         if (controlMatch.Success)
         {
             if (TryParseCcdNumber(controlMatch.Groups[1].Value, out var control))
@@ -578,7 +538,7 @@ public static partial class CcdParser
             return;
         }
 
-        var plbaMatch = EntryPlbaRegex().Match(line);
+        var plbaMatch = EntryPlbaRegex.Match(line);
         if (plbaMatch.Success && TryParseInt(plbaMatch, out var plba)) entry.Plba = plba;
     }
 

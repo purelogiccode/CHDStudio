@@ -186,7 +186,7 @@ public class MdsPregapLayoutTests : IDisposable
         Assert.Contains("INDEX 01 00:00:20", cue, StringComparison.Ordinal);
         Assert.DoesNotContain("INDEX 00 00:00:00", cue, StringComparison.Ordinal);
 
-        var padded = Path.Combine(workDir, "V1Padded.pregap.bin");
+        var padded = Path.Join(workDir, "V1Padded.pregap.bin");
         Assert.True(File.Exists(padded));
         var bytes = await File.ReadAllBytesAsync(padded);
         Assert.Equal(30 * SectorSize, bytes.Length);
@@ -219,7 +219,7 @@ public class MdsPregapLayoutTests : IDisposable
         Assert.Contains("INDEX 01 00:00:00", cue, StringComparison.Ordinal);
         Assert.Contains("INDEX 00 00:00:10", cue, StringComparison.Ordinal);
         Assert.Contains("INDEX 01 00:00:20", cue, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(workDir, "V1Stored.pregap.bin")));
+        Assert.False(File.Exists(Path.Join(workDir, "V1Stored.pregap.bin")));
     }
 
     [Fact]

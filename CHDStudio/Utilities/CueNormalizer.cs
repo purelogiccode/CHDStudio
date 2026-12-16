@@ -281,7 +281,9 @@ internal static class CueNormalizer
         // directory separators on Unix so "tracks\01.bin" resolves to tracks/01.bin.
         var effectiveReference =
             OperatingSystem.IsWindows() ? referencedName : referencedName.Replace('\\', '/');
-        var fullPath = Path.Combine(directory, effectiveReference);
+        var fullPath = Path.IsPathRooted(effectiveReference)
+            ? effectiveReference
+            : Path.Join(directory, effectiveReference);
         var referencedFileName = Path.GetFileName(fullPath);
         var referencedDirectory = Path.GetDirectoryName(fullPath) ?? directory;
 

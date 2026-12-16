@@ -849,7 +849,7 @@ public class CcdParserTests : IDisposable
     public void ConvertToCueBinAcceptsRelativeCuePathWithoutADirectory()
     {
         var ccdPath = WriteCcd("relative.ccd", FullCcd);
-        var imgPath = Path.Combine(_tempDir, "relative.img");
+        var imgPath = Path.Join(_tempDir, "relative.img");
         WriteImageWithModeByte(imgPath, 1);
         var originalDirectory = Environment.CurrentDirectory;
         var cueName = $"relative_{Guid.NewGuid():N}.cue";
@@ -873,8 +873,8 @@ public class CcdParserTests : IDisposable
     public void ParseFileResolvesCompanionsCaseInsensitively()
     {
         var path = WriteCcd("UPPER.CCD", FullCcd);
-        var imgPath = Path.Combine(_tempDir, "UPPER.IMG");
-        var subPath = Path.Combine(_tempDir, "UPPER.SUB");
+        var imgPath = Path.Join(_tempDir, "UPPER.IMG");
+        var subPath = Path.Join(_tempDir, "UPPER.SUB");
         File.WriteAllBytes(imgPath, [1, 2, 3]);
         File.WriteAllBytes(subPath, [4, 5, 6]);
 
@@ -892,7 +892,7 @@ public class CcdParserTests : IDisposable
     [Fact]
     public void SubcodeParserRejectsNegativeAndOverflowingIndexes()
     {
-        var subPath = Path.Combine(_tempDir, "subcode.sub");
+        var subPath = Path.Join(_tempDir, "subcode.sub");
         var bytes = new byte[SubcodeParser.SubchannelSize * 2];
         bytes[0] = 0x11;
         bytes[SubcodeParser.SubchannelSize] = 0x22;
@@ -913,7 +913,7 @@ public class CcdParserTests : IDisposable
     [Fact]
     public void IsoWriterStopsDataTrackBeforeNextTrackPregap()
     {
-        var imgPath = Path.Combine(_tempDir, "pregap-data.img");
+        var imgPath = Path.Join(_tempDir, "pregap-data.img");
         var img = new byte[SectorConstants.RawSectorSize * 6];
         for (var sector = 0; sector < 6; sector++)
         {
@@ -933,7 +933,7 @@ public class CcdParserTests : IDisposable
         disc.Tracks.Add(dataTrack);
         disc.Tracks.Add(nextTrack);
 
-        var isoPath = Path.Combine(_tempDir, "pregap-data.iso");
+        var isoPath = Path.Join(_tempDir, "pregap-data.iso");
         IsoWriter.Write(disc, isoPath);
 
         var iso = File.ReadAllBytes(isoPath);
@@ -944,7 +944,7 @@ public class CcdParserTests : IDisposable
     [Fact]
     public void IsoWriterRejectsMode2Form2Sectors()
     {
-        var imgPath = Path.Combine(_tempDir, "form2-data.img");
+        var imgPath = Path.Join(_tempDir, "form2-data.img");
         var img = new byte[SectorConstants.RawSectorSize];
         SectorConstants.SyncMark.CopyTo(img, 0);
         img[SectorConstants.ModeOffset] = 2;
@@ -952,7 +952,7 @@ public class CcdParserTests : IDisposable
         File.WriteAllBytes(imgPath, img);
 
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            IsoWriter.Write(imgPath, Path.Combine(_tempDir, "form2-data.iso"))
+            IsoWriter.Write(imgPath, Path.Join(_tempDir, "form2-data.iso"))
         );
         Assert.Contains("Mode 1 or Mode 2 Form 1", ex.Message, StringComparison.Ordinal);
     }

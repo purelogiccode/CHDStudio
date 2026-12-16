@@ -268,11 +268,8 @@ internal static class InputFileFilter
                     firsts.FirstOrDefault(static p => RarVolumeSet.HasContinuation(p.File)).File
                     ?? (firsts.Count > 0 ? firsts[0].File : parts[0].File);
 
-                foreach (var part in parts)
+                foreach (var part in parts.Where(part => !PathComparer.Equals(part.File, keeper)))
                 {
-                    if (PathComparer.Equals(part.File, keeper))
-                        continue;
-
                     suppressed.Add(part.File);
                     onLog?.Invoke(
                         $" Skipping {Path.GetFileName(part.File)} - part {part.partNumber} of a multi-part RAR set; {RarVolumeSet.GetFirstVolumeName(part.File)} extracts the whole set."

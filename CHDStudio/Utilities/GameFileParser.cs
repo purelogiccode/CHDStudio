@@ -426,26 +426,12 @@ internal static class GameFileParser
             var score = 0;
             if (onDiskFiles is { Length: > 0 })
             {
-                foreach (var line in decoded)
+                foreach (
+                    var referencedName in decoded
+                        .Select(TryGetReferencedFileName)
+                        .OfType<string>()
+                )
                 {
-                    var trimmedLine = line.Trim();
-                    string? referencedName = null;
-                    if (
-                        TryGetFileNameFromFileLine(trimmedLine, out var fileName)
-                        && fileName is not null
-                    )
-                    {
-                        referencedName = fileName;
-                    }
-                    else if (
-                        TryGetTocFileNameAndTail(trimmedLine, out var tocFileName, out _)
-                        && tocFileName is not null
-                    )
-                    {
-                        referencedName = tocFileName;
-                    }
-
-                    if (referencedName is null) continue;
                     var normalizedName = OperatingSystem.IsWindows()
                         ? referencedName
                         : referencedName.Replace('\\', '/');
@@ -477,6 +463,27 @@ internal static class GameFileParser
 
         // 4) Last resort
         return (DecodeLines(bytes, Encoding.Default), Encoding.Default, false);
+    }
+
+    /// <summary>
+    ///     Extracts the referenced file name from a FILE or TOC datafile line, or returns null when
+    ///     the line does not reference a file.
+    /// </summary>
+    /// <param name="line">A decoded cue or TOC line.</param>
+    /// <returns>The referenced file name, or null.</returns>
+    private static string? TryGetReferencedFileName(string line)
+    {
+        var trimmedLine = line.Trim();
+        if (TryGetFileNameFromFileLine(trimmedLine, out var fileName) && fileName is not null)
+            return fileName;
+
+        if (
+            TryGetTocFileNameAndTail(trimmedLine, out var tocFileName, out _)
+            && tocFileName is not null
+        )
+            return tocFileName;
+
+        return null;
     }
 
     /// <summary>

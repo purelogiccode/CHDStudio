@@ -6982,7 +6982,7 @@ internal partial class MainWindow : Window, IDisposable
             }
             else
             {
-                destFile = Path.Combine(targetFolder, Path.GetFileName(sourceFile));
+                destFile = Path.Join(targetFolder, Path.GetFileName(sourceFile));
             }
 
             // The file may still be held open (antivirus, file indexer) right after verification,

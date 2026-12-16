@@ -1205,11 +1205,11 @@ public class MdsTests : IDisposable
     [Fact]
     public void DeclaredRelativePathCannotEscapeTheDescriptorFolder()
     {
-        var inner = Path.Combine(_tempDir, "inner");
+        var inner = Path.Join(_tempDir, "inner");
         Directory.CreateDirectory(inner);
         var outside = WriteMdf("secret.mdf", 2352, 1);
         var mds = WriteMds(
-            Path.Combine("inner", "Escaping.mds"),
+            Path.Join("inner", "Escaping.mds"),
             0x00,
             new TrackSpec(0xEC, 1, 2352, 0, Files: [@"..\secret.mdf"])
         );

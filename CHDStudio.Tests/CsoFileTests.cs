@@ -309,7 +309,7 @@ public class CsoFileTests : IDisposable
         Assert.Equal(2048, bytesRead);
         Assert.Equal(raw, buffer);
 
-        var outputPath = Path.Combine(_tempDir, "zso.iso");
+        var outputPath = Path.Join(_tempDir, "zso.iso");
         Assert.Equal(CsoError.None, cso.ExtractToIso(outputPath));
         Assert.Equal(raw, File.ReadAllBytes(outputPath));
         cso.Dispose();
@@ -355,7 +355,7 @@ public class CsoFileTests : IDisposable
         Assert.Equal(CsoError.DecompressionError, error);
         Assert.Equal(0, bytesRead);
 
-        var outputPath = Path.Combine(_tempDir, $"shortblock_{Guid.NewGuid():N}.iso");
+        var outputPath = Path.Join(_tempDir, $"shortblock_{Guid.NewGuid():N}.iso");
         Assert.Equal(CsoError.DecompressionError, cso.ExtractToIso(outputPath));
         Assert.False(File.Exists(outputPath));
         cso.Dispose();
@@ -397,7 +397,7 @@ public class CsoFileTests : IDisposable
     [Fact]
     public void ReadBlockRejectsOversizedIndexSpan()
     {
-        var path = Path.Combine(_tempDir, $"oversized_span_{Guid.NewGuid():N}.cso");
+        var path = Path.Join(_tempDir, $"oversized_span_{Guid.NewGuid():N}.cso");
         var data = new byte[24 + 2 * 4];
         BitConverter.GetBytes(CsoHeader.MagicValue).CopyTo(data, 0);
         BitConverter.GetBytes(24u).CopyTo(data, 4);
@@ -421,7 +421,7 @@ public class CsoFileTests : IDisposable
     [Fact]
     public void ReadBlockRejectsCompressedSpanPastEndOfStream()
     {
-        var path = Path.Combine(_tempDir, $"span_eof_{Guid.NewGuid():N}.cso");
+        var path = Path.Join(_tempDir, $"span_eof_{Guid.NewGuid():N}.cso");
         var data = new byte[24 + 2 * 4];
         BitConverter.GetBytes(CsoHeader.MagicValue).CopyTo(data, 0);
         BitConverter.GetBytes(24u).CopyTo(data, 4);
@@ -446,7 +446,7 @@ public class CsoFileTests : IDisposable
         byte indexShift
     )
     {
-        var path = Path.Combine(_tempDir, $"header_{Guid.NewGuid():N}.cso");
+        var path = Path.Join(_tempDir, $"header_{Guid.NewGuid():N}.cso");
         var data = new byte[24 + 4];
         BitConverter.GetBytes(CsoHeader.MagicValue).CopyTo(data, 0);
         BitConverter.GetBytes(24u).CopyTo(data, 4);

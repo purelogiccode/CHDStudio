@@ -512,51 +512,52 @@ public sealed class CsoFile : IDisposable
         var buffer = ArrayPool<byte>.Shared.Rent((int)Header.BlockSize);
         var succeeded = false;
         var outputOpened = false;
-        FileStream? outputStream = null;
         try
         {
-            outputStream = File.Create(outputPath);
-            outputOpened = true;
-            var totalSize = Header.UncompressedSize;
-            ulong written = 0;
-            for (uint i = 0; i < Header.TotalBlocks; i++)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                using var outputStream = File.Create(outputPath);
+                outputOpened = true;
+                var totalSize = Header.UncompressedSize;
+                ulong written = 0;
+                for (uint i = 0; i < Header.TotalBlocks; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
 
-                var error = ReadBlock(i, buffer, out var bytesRead);
-                if (error != CsoError.None)
-                    return error;
+                    var error = ReadBlock(i, buffer, out var bytesRead);
+                    if (error != CsoError.None)
+                        return error;
 
-                var toWrite = (ulong)bytesRead;
-                if (written + toWrite > totalSize)
-                    toWrite = totalSize - written;
+                    var toWrite = (ulong)bytesRead;
+                    if (written + toWrite > totalSize)
+                        toWrite = totalSize - written;
 
-                outputStream.Write(buffer, 0, (int)toWrite);
-                written += toWrite;
-                progress?.Invoke(i + 1, Header.TotalBlocks);
+                    outputStream.Write(buffer, 0, (int)toWrite);
+                    written += toWrite;
+                    progress?.Invoke(i + 1, Header.TotalBlocks);
+                }
+
+                if (written != totalSize)
+                    return CsoError.DecompressionError;
+
+                succeeded = true;
+                return CsoError.None;
             }
-
-            if (written != totalSize)
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return CsoError.IoError;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
                 return CsoError.DecompressionError;
-
-            succeeded = true;
-            return CsoError.None;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return CsoError.IoError;
-        }
-        catch (Exception)
-        {
-            return CsoError.DecompressionError;
+            }
         }
         finally
         {
-            outputStream?.Dispose();
             ArrayPool<byte>.Shared.Return(buffer);
             if (!succeeded && outputOpened) TryDeleteFile(outputPath);
         }

@@ -13,9 +13,6 @@
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
 
-        <!-- Suppress MA0009 for [GeneratedRegex] - compiled at build time, not vulnerable to ReDoS -->
-        <NoWarn>$(NoWarn);MA0009</NoWarn>
-
         <!-- NuGet Package Metadata -->
         <IsPackable>true</IsPackable>
         <PackageId>CCDSharp</PackageId>

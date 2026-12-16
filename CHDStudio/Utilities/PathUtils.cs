@@ -103,7 +103,7 @@ internal static class PathUtils
         try
         {
             var systemTemp = Path.GetTempPath();
-            var candidate = Path.Combine(systemTemp, $"{tempDirPrefix}{guid}");
+            var candidate = Path.Join(systemTemp, $"{tempDirPrefix}{guid}");
             if (IsChdmanSafePath(candidate))
             {
                 Directory.CreateDirectory(candidate);
@@ -366,7 +366,7 @@ internal static class PathUtils
         // or near MAX_PATH) or its volume cannot hold the operation, because a fallback folder on a
         // drive root otherwise litters every drive the app happens to see.
         var systemTemp = Path.GetTempPath();
-        var systemTempCandidate = Path.Combine(systemTemp, $"{tempDirPrefix}{guid}");
+        var systemTempCandidate = Path.Join(systemTemp, $"{tempDirPrefix}{guid}");
         if (
             IsChdmanSafePath(systemTempCandidate)
             && GetAvailableFreeSpace(systemTempRoot) >= requiredFree

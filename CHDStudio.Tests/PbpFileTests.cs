@@ -1114,7 +1114,7 @@ public class PbpFileTests : IDisposable
     [Fact]
     public void SyntheticPbpSfoDecodesUtf8Strings()
     {
-        var path = Path.Combine(_tempDir, $"synth_utf8_sfo_{Guid.NewGuid():N}.pbp");
+        var path = Path.Join(_tempDir, $"synth_utf8_sfo_{Guid.NewGuid():N}.pbp");
         const string title = "Caf\u00e9 \u65e5\u672c\u8a9e";
         new PbpTestFileBuilder().WithTitle(title).BuildTo(path);
 
@@ -1130,7 +1130,7 @@ public class PbpFileTests : IDisposable
     [Fact]
     public void SfoStringLengthBeyondTheSfoRegionIsIgnored()
     {
-        var path = Path.Combine(_tempDir, $"synth_big_sfo_entry_{Guid.NewGuid():N}.pbp");
+        var path = Path.Join(_tempDir, $"synth_big_sfo_entry_{Guid.NewGuid():N}.pbp");
         var data = new PbpTestFileBuilder().Build();
         // Corrupt TITLE's declared length to exceed the SFO region while still fitting inside the
         // whole PBP file. Reading it must stop at the SFO boundary instead of crossing into PSAR.

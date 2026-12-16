@@ -363,7 +363,7 @@ public class IszDecoderTests : IDisposable
         // Every chunk is ADI_ZERO, so the data section is empty and DataOffset equals the file
         // length. This is a valid ISZ, not a file truncated before its data.
         var image = new byte[ChunkSize * 2];
-        var iszPath = Path.Combine(_tempDir, "allzero.isz");
+        var iszPath = Path.Join(_tempDir, "allzero.isz");
         IszImageBuilder.WriteSingle(
             iszPath,
             image,
@@ -373,7 +373,7 @@ public class IszDecoderTests : IDisposable
             static _ => IszImageBuilder.AdiZero
         );
 
-        var outputPath = Path.Combine(_tempDir, "allzero.iso");
+        var outputPath = Path.Join(_tempDir, "allzero.iso");
         var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
 
         Assert.True(result.Success, result.FailureReason);
@@ -384,7 +384,7 @@ public class IszDecoderTests : IDisposable
     public async Task AllZeroSplitImageWithNoStoredDataDecodes()
     {
         var image = new byte[ChunkSize * 2];
-        var iszPath = Path.Combine(_tempDir, "allzerosplit.isz");
+        var iszPath = Path.Join(_tempDir, "allzerosplit.isz");
         IszImageBuilder.WriteSplit(
             iszPath,
             image,
@@ -395,7 +395,7 @@ public class IszDecoderTests : IDisposable
             splitAfterBytes: 0
         );
 
-        var outputPath = Path.Combine(_tempDir, "allzerosplit.iso");
+        var outputPath = Path.Join(_tempDir, "allzerosplit.iso");
         var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
 
         Assert.True(result.Success, result.FailureReason);
@@ -761,7 +761,7 @@ public class IszDecoderTests : IDisposable
     public async Task ATruncatedSegmentTableIsRejectedInsteadOfTreatedAsUnsegmented()
     {
         var image = BuildImage(8);
-        var iszPath = Path.Combine(_tempDir, "badsegments.isz");
+        var iszPath = Path.Join(_tempDir, "badsegments.isz");
         IszImageBuilder.WriteSingle(
             iszPath,
             image,
@@ -779,7 +779,7 @@ public class IszDecoderTests : IDisposable
         );
         await File.WriteAllBytesAsync(iszPath, bytes);
 
-        var outputPath = Path.Combine(_tempDir, "badsegments.iso");
+        var outputPath = Path.Join(_tempDir, "badsegments.iso");
         var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
 
         Assert.False(result.Success);

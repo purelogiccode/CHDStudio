@@ -102,22 +102,18 @@ public static class IsoWriter
         var startSector = dataTrack.Index01Lba > 0 ? dataTrack.Index01Lba : 0;
         var endSector = fileSectors;
         long? nextStart = null;
-        foreach (var track in disc.Tracks)
+        foreach (var track in disc.Tracks.Where(track => !ReferenceEquals(track, dataTrack)))
         {
-            if (ReferenceEquals(track, dataTrack)) continue;
-
-            int candidate;
-            if (
-                track.Indexes.TryGetValue(0, out var index0)
-                && index0 > startSector
-            )
+            int? candidate;
+            if (track.Indexes.TryGetValue(0, out var index0) && index0 > startSector)
                 candidate = index0;
             else if (track.Index01Lba > startSector)
                 candidate = track.Index01Lba;
             else
-                continue;
+                candidate = null;
 
-            if (nextStart is null || candidate < nextStart) nextStart = candidate;
+            if (candidate is { } value && (nextStart is null || value < nextStart))
+                nextStart = value;
         }
 
         if (nextStart is not null) endSector = Math.Min(endSector, nextStart.Value);
