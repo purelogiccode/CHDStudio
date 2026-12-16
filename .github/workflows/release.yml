@@ -5,7 +5,8 @@
 #   git tag release_3.16.0 && git push origin release_3.16.0
 #
 # Artifacts:
-#   * release_<version>_win-<arch>.zip   (Windows)
+#   * release_<version>_win-<arch>.zip   (Windows portable)
+#   * release_<version>_win-<arch>-setup.exe (Windows installer)
 #   * release_<version>_linux-<arch>.tar.gz (Linux, with a CHDStudio/ folder)
 #   * release_<version>_linux-<arch>.AppImage
 #   * release_<version>_linux-<arch>.flatpak
@@ -152,6 +153,15 @@ jobs:
           -p:PublishSingleFile=true
           -o publish/${{ matrix.rid }}
 
+      - name: Ensure Inno Setup (Windows)
+        if: startsWith(matrix.rid, 'win-')
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path -LiteralPath "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+              choco install innosetup --version=6.7.1 -y --no-progress
+          }
+
       - name: Build release bundle
         shell: pwsh
         run: >
@@ -172,6 +182,30 @@ jobs:
           }
           foreach ($name in $required) {
               if (-not (Test-Path -LiteralPath "verify/$name")) { throw "Release bundle is missing $name" }
+          }
+
+      - name: Verify Windows setup executable
+        if: startsWith(matrix.rid, 'win-')
+        shell: pwsh
+        run: |
+          $setup = "dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}-setup.exe"
+          if (-not (Test-Path -LiteralPath $setup)) { throw "Windows setup executable is missing: $setup" }
+          if ((Get-Item -LiteralPath $setup).Length -lt 1MB) { throw "Windows setup executable is unexpectedly small: $setup" }
+          if ('${{ matrix.rid }}' -eq 'win-x64') {
+              $installDir = Join-Path $env:RUNNER_TEMP 'chdstudio-install'
+              if (Test-Path -LiteralPath $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
+              $log = Join-Path $env:RUNNER_TEMP 'chdstudio-install.log'
+              $args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /CURRENTUSER /DIR=`"$installDir`" /LOG=`"$log`""
+              $install = Start-Process -FilePath $setup -ArgumentList $args -Wait -PassThru
+              if ($install.ExitCode -ne 0) { throw "Windows setup executable failed with exit code $($install.ExitCode)" }
+              foreach ($name in @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman.exe', '7za.exe', 'av_libglesv2.dll', 'libHarfBuzzSharp.dll', 'libSkiaSharp.dll')) {
+                  if (-not (Test-Path -LiteralPath (Join-Path $installDir $name))) { throw "Installed app is missing $name" }
+              }
+              $uninstaller = Join-Path $installDir 'unins000.exe'
+              if (-not (Test-Path -LiteralPath $uninstaller)) { throw "Installed app is missing unins000.exe" }
+              $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0) { throw "Windows uninstaller failed with exit code $($uninstall.ExitCode)" }
+              if (Test-Path -LiteralPath $installDir) { throw "Windows uninstaller left files behind in $installDir" }
           }
 
       - name: Verify Linux bundle
@@ -210,11 +244,17 @@ jobs:
         with:
           subject-path: dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}${{ matrix.ext }}
 
+      - name: Attest Windows setup executable provenance
+        if: startsWith(matrix.rid, 'win-')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}-setup.exe
+
       - name: Upload release bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.rid }}
-          path: dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}${{ matrix.ext }}
+          path: dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}*
           if-no-files-found: error
 
   package-linux-extras:
@@ -359,9 +399,9 @@ jobs:
           set -euo pipefail
           ls -l release
           shopt -s nullglob
-          assets=(release/*.zip release/*.tar.gz release/*.dmg release/*.AppImage release/*.flatpak)
-          if [[ ${#assets[@]} -ne 10 ]]; then
-            echo "::error::Expected ten release bundles, found ${#assets[@]}."
+          assets=(release/*.zip release/*.tar.gz release/*.dmg release/*.AppImage release/*.flatpak release/*-setup.exe)
+          if [[ ${#assets[@]} -ne 12 ]]; then
+            echo "::error::Expected twelve release bundles, found ${#assets[@]}."
             exit 1
           fi
           prerelease=()
@@ -384,7 +424,7 @@ jobs:
               "${assets[@]}"
           fi
 
-      - name: Verify all ten release assets
+      - name: Verify all twelve release assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -394,6 +434,8 @@ jobs:
           expected=(
             "release_${VERSION}_win-x64.zip"
             "release_${VERSION}_win-arm64.zip"
+            "release_${VERSION}_win-x64-setup.exe"
+            "release_${VERSION}_win-arm64-setup.exe"
             "release_${VERSION}_linux-x64.tar.gz"
             "release_${VERSION}_linux-arm64.tar.gz"
             "release_${VERSION}_linux-x64.AppImage"
@@ -410,4 +452,4 @@ jobs:
               exit 1
             fi
           done
-          echo "All ten release bundles are attached to $TAG."
+          echo "All twelve release bundles are attached to $TAG."

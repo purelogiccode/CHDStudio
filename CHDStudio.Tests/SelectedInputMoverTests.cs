@@ -76,6 +76,7 @@ public sealed class SelectedInputMoverTests : IDisposable
         var set = await SelectedInputMover.GetUploadSetAsync(cuePath, CancellationToken.None);
 
         Assert.Equal(2, set.Count);
+        Assert.True(StringComparer.OrdinalIgnoreCase.Equals(cuePath, set[0]));
         Assert.Contains(cuePath, set, StringComparer.OrdinalIgnoreCase);
         Assert.Contains(binPath, set, StringComparer.OrdinalIgnoreCase);
     }

@@ -72,7 +72,7 @@ dotnet publish CHDStudio/CHDStudio.csproj -c Release -f net11.0-windows -r win-x
 dotnet publish CHDStudio/CHDStudio.csproj -c Release -f net11.0-windows -r win-arm64 --self-contained false -p:PublishSingleFile=true -o publish/win-arm64
 
 # Release bundle (run on the bundle's OS; CI does this per RID)
-./scripts/ci/package-release.ps1 -Rid win-x64 -Version 3.16.0 -PublishDir publish/win-x64 -OutputDir dist
+./scripts/ci/package-release.ps1 -Rid win-x64 -Version 3.21.0 -PublishDir publish/win-x64 -OutputDir dist
 
 # Run on Windows (multi-targeted, so pick the Windows TFM)
 dotnet run --project CHDStudio/CHDStudio.csproj -f net11.0-windows
@@ -101,9 +101,11 @@ Do not commit while InspectCode reports warnings or errors.
   with `--self-contained false -p:PublishSingleFile=true`. The output is a
   single `CHDStudio.exe` (Windows) or `CHDStudio` (Linux/macOS) plus the
   platform's native Avalonia libraries and bundled tools, which are content
-  files and stay outside the bundle. **Exception:** the Linux `.AppImage` and
-  `.flatpak` are self-contained (they include the .NET runtime) so they can run
-  without a separately installed host runtime; build them with
+  files and stay outside the bundle. The Windows setup executables package the
+  same framework-dependent payload and also require the .NET 11 Desktop
+  Runtime; they must not embed the runtime either. **Exception:** the Linux
+  `.AppImage` and `.flatpak` are self-contained (they include the .NET runtime)
+  so they can run without a separately installed host runtime; build them with
   `--self-contained true -p:PublishSingleFile=true`. Do not use the
   self-contained setting for any other bundle.
 - **Release bundles contain exactly one architecture's tools.** For `win-x64`:
@@ -118,22 +120,28 @@ Do not commit while InspectCode reports warnings or errors.
   drops `7za`/`chdman`/`7zz` from the output and the release bundle fails
   verification.
 - **Bundle naming and formats are fixed:** Windows
-  `release_<version>_<rid>.zip`, Linux `release_<version>_<rid>.tar.gz` (with a
-  top-level `CHDStudio/` folder), Linux portable
-  `release_<version>_linux-<arch>.AppImage` and
+  `release_<version>_<rid>.zip`, Windows setup executable
+  `release_<version>_<rid>-setup.exe`, Linux
+  `release_<version>_<rid>.tar.gz` (with a top-level `CHDStudio/` folder),
+  Linux portable `release_<version>_linux-<arch>.AppImage` and
   `release_<version>_linux-<arch>.flatpak`, macOS
   `release_<version>_<rid>.dmg` (with a `CHDStudio/` folder in the mounted
   volume). One bundle per runtime identifier - `win-x64`, `win-arm64`,
   `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64` - plus the two Linux
-  extras per architecture, and all ten are attached to the GitHub release.
-- **Next feature release requirement (3.21.0): Windows setup executables.**
-  The next feature release must add installer executables for `win-x64` and
-  `win-arm64` alongside the existing `.zip` bundles. That raises the expected
-  release assets from ten to twelve. Before tagging that release, add the
-  installer build and verification to the `Release` workflow and packaging
-  scripts, update every "ten assets" check, and document the exact asset names
-  and runtime requirements here and in `docs/14-release-and-deployment.md`.
-  Keep the `.zip` bundles for portable use.
+  extras per architecture and the two Windows setup executables, and all twelve
+  are attached to the GitHub release.
+- **Windows setup executables (3.21.0).** `win-x64` and `win-arm64` ship
+  `release_<version>_win-x64-setup.exe` and
+  `release_<version>_win-arm64-setup.exe` beside the `.zip` bundles, built by
+  `packaging/windows/CHDStudio.iss` with Inno Setup 6 (6.7.1 in CI) from the
+  same staged framework-dependent payload as the zip. They install to
+  `{autopf}\CHD Studio` (Windows 10/11, admin by default; `/CURRENTUSER` for a
+  per-user install), carry `CHDStudio.exe`, the matching architecture's
+  `chdman`/`7za` tools, the native Avalonia libraries and `LICENSE.txt`,
+  `ReadMe.md`, `WhatsNew.md`, and require the .NET 11 Desktop Runtime. Keep the
+  `.zip` bundles for portable use. `scripts/ci/package-release.ps1` builds both
+  the zip and setup exe; the `Release` workflow verifies the setup exe and
+  silently installs/uninstalls the x64 setup on the Windows runner.
 - **Linux/macOS bundles carry real Unix execute bits.** They must be packaged
   on their native operating systems: Linux `.tar.gz`, `.AppImage` and
   `.flatpak` on Linux (the ARM64 variants on a native `ubuntu-24.04-arm`
@@ -155,7 +163,7 @@ Do not commit while InspectCode reports warnings or errors.
   `WhatsNew.md` section). Re-running the workflow refreshes
   the notes and uploads assets with `--clobber`.
 
-### Standard release routine (used for 3.16.0)
+### Standard release routine (used for 3.21.0)
 
 1. **Review the changes since the previous tag** and fix regressions before
    changing versions. Run the full suite, not only the CI filter.
@@ -176,43 +184,44 @@ Do not commit while InspectCode reports warnings or errors.
 4. **Commit and push `master`**, then tag and push the tag:
    ```powershell
    git add -A
-   git commit -m "release: prepare 3.16.0"
-   git tag release_3.16.0
+   git commit -m "release: prepare 3.21.0"
+   git tag release_3.21.0
    git push origin master
-   git push origin release_3.16.0
+   git push origin release_3.21.0
    ```
-   The tag must exactly match the csproj version and the `## 3.16.0` heading in
+   The tag must exactly match the csproj version and the `## 3.21.0` heading in
    `WhatsNew.md`. The `Protect master` ruleset lets repository admins bypass the
    PR requirement for this maintenance push; the release tag itself is not
    blocked.
-5. **Let the `Release` workflow build the ten bundles on native runners.** It
-   publishes all six framework-dependent single-file outputs and builds the
-   four self-contained Linux extras; it packages Windows `.zip` on
-   `windows-latest`, Linux `.tar.gz`/`.AppImage`/`.flatpak` on
-   `ubuntu-24.04`/`ubuntu-24.04-arm`, and macOS `.dmg` on `macos-latest`; it
-   verifies the required files and Unix execute bits, creates a signed
-   build-provenance attestation for each bundle, creates or updates the GitHub
-   release, and verifies that all ten bundle assets are attached. Do not create
-   a second handwritten release for the same tag.
+5. **Let the `Release` workflow build the twelve bundles on native runners.** It
+   publishes all six framework-dependent single-file outputs, builds the two
+   Windows setup executables and the four self-contained Linux extras; it
+   packages Windows `.zip`/setup on `windows-latest`, Linux
+   `.tar.gz`/`.AppImage`/`.flatpak` on `ubuntu-24.04`/`ubuntu-24.04-arm`, and
+   macOS `.dmg` on `macos-latest`; it verifies the required files and Unix
+   execute bits, creates a signed build-provenance attestation for each bundle,
+   creates or updates the GitHub release, and verifies that all twelve bundle
+   assets are attached. Do not create a second handwritten release for the same
+   tag.
 
-   For a local Windows zip preview:
+   For a local Windows zip + setup preview:
    ```powershell
    dotnet publish CHDStudio/CHDStudio.csproj -c Release `
        -f net11.0-windows -r win-x64 --self-contained false `
-       -p:PublishSingleFile=true -o publish/3.16.0/win-x64
-   ./scripts/ci/package-release.ps1 -Rid win-x64 -Version 3.16.0 `
-       -PublishDir publish/3.16.0/win-x64 -OutputDir dist/3.16.0
+       -p:PublishSingleFile=true -o publish/3.21.0/win-x64
+   ./scripts/ci/package-release.ps1 -Rid win-x64 -Version 3.21.0 `
+       -PublishDir publish/3.21.0/win-x64 -OutputDir dist/3.21.0
    ```
    Linux `.tar.gz` and macOS `.dmg` must be packaged on those operating systems;
    `package-release.ps1` refuses to build them elsewhere. If a publish fails
    with `MSB4018 ... deps.json ... being used by another process`, run
    `dotnet build-server shutdown`, wait a few seconds, and retry that RID.
 6. **Archive locally without deleting anything**: after the release exists,
-   download the six CI assets into `CHDStudio/bin/Release/`. That folder is an
+   download the CI assets into `CHDStudio/bin/Release/`. That folder is an
    append-only local release archive; never remove older bundles, posters, or
    any other file in it. Record the before/after file count.
    ```powershell
-   gh release download release_3.16.0 --dir CHDStudio/bin/Release --clobber
+   gh release download release_3.21.0 --dir CHDStudio/bin/Release --clobber
    ```
 7. **Let the `Docs` workflow deploy documentation**: it builds Jekyll from
    `docs/`, verifies `docs/WhatsNew.md` is identical to the root file, deploys
@@ -221,21 +230,21 @@ Do not commit while InspectCode reports warnings or errors.
    secret. Confirm Pages is using `build_type: workflow`.
 8. **Verify after CI**:
    ```powershell
-   gh release view release_3.16.0
+   gh release view release_3.21.0
    $attestDir = Join-Path $env:TEMP 'chdstudio-attest'
    New-Item -ItemType Directory -Force -Path $attestDir | Out-Null
-   gh release download release_3.16.0 `
-       --pattern release_3.16.0_win-x64.zip --dir $attestDir --clobber
-   gh attestation verify (Join-Path $attestDir 'release_3.16.0_win-x64.zip') `
+   gh release download release_3.21.0 `
+       --pattern release_3.21.0_win-x64.zip --dir $attestDir --clobber
+   gh attestation verify (Join-Path $attestDir 'release_3.21.0_win-x64.zip') `
        --repo purelogiccode/CHDStudio
    gh run list --limit 10
    ```
-   The release must be the latest, non-prerelease release with all ten assets
+   The release must be the latest, non-prerelease release with all twelve assets
    and the expected `WhatsNew.md` body; `CI`, `CodeQL`, `Docs`, `Dependency
    Review` (on PRs) and `Scorecard` must be green; Pages and the wiki must show
-   3.16.0 and the side menu; the app's update check
+   3.21.0 and the side menu; the app's update check
    (`https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest`)
-   must see the new tag; and `CHDStudio/bin/Release/` must contain the ten new
+   must see the new tag; and `CHDStudio/bin/Release/` must contain the twelve new
    bundles beside every older file.
 
 ### Deployment invariants
@@ -246,10 +255,10 @@ Do not commit while InspectCode reports warnings or errors.
   exception.
 - Publish all six RIDs: `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`,
   `osx-x64`, `osx-arm64`, plus `linux-x64`/`linux-arm64` AppImage and Flatpak.
-- Bundle formats are Windows `.zip`, Linux `.tar.gz`, Linux
+- Bundle formats are Windows `.zip` and `-setup.exe`, Linux `.tar.gz`, Linux
   `.AppImage`/`.flatpak`, and macOS `.dmg`, packaged on their native runners.
-- The next feature release (3.21.0) adds Windows setup executables for
-  `win-x64` and `win-arm64` beside the `.zip` bundles, for twelve assets total.
+- Windows setup executables for `win-x64` and `win-arm64` ship beside the `.zip`
+  bundles, for twelve assets total.
 - Every bundle carries `LICENSE.txt`, `ReadMe.md` and `WhatsNew.md`.
 - Version is in `CHDStudio/CHDStudio.csproj`, `CHDStudio.Tests/CHDStudio.Tests.csproj`,
   `WhatsNew.md` and `docs/WhatsNew.md`; `scripts/ci/version.mjs` enforces it.
@@ -326,7 +335,7 @@ a real file on each runtime).
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `.github/workflows/ci.yml` | push/PR to `master`, manual | Restore, build, test; uploads trx + coverage results |
-| `.github/workflows/release.yml` | tag `release_*`, manual with tag | Validate version, test, package native bundles (Windows `.zip`, Linux `.tar.gz`/`.AppImage`/`.flatpak`, macOS `.dmg`) for all six RIDs (x64+arm64), attest provenance, publish and verify the GitHub release |
+| `.github/workflows/release.yml` | tag `release_*`, manual with tag | Validate version, test, package native bundles (Windows `.zip` + `-setup.exe`, Linux `.tar.gz`/`.AppImage`/`.flatpak`, macOS `.dmg`) for all six RIDs (x64+arm64), attest provenance, publish and verify the GitHub release |
 | `.github/workflows/docs.yml` | push/PR to `master`, manual | PR: build the Jekyll Pages site; master: also deploy Pages and sync `docs/` to the GitHub wiki |
 | `.github/workflows/codeql.yml` | push/PR to `master`, weekly, manual | CodeQL code scanning for C# and the Actions workflows (`security-and-quality`) |
 | `.github/workflows/dependency-review.yml` | PR to `master` | Fail PRs that add high/critical vulnerable dependencies |

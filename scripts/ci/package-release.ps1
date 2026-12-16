@@ -9,6 +9,7 @@
     creates the platform's bundle:
 
       * release_<version>_win-<arch>.zip
+      * release_<version>_win-<arch>-setup.exe (Windows, built with Inno Setup)
       * release_<version>_linux-<arch>.tar.gz (with a CHDStudio/ top-level folder)
       * release_<version>_osx-<arch>.dmg (with a CHDStudio/ folder in the image)
 
@@ -166,6 +167,44 @@ try {
             [IO.Compression.CompressionLevel]::Optimal,
             $false
         )
+
+        $iscc = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+        $isccPath = if ($iscc) { $iscc.Source } else { $null }
+        if (-not $isccPath) {
+            $isccCandidates = @(
+                (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+                (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+            )
+            foreach ($candidate in $isccCandidates) {
+                if (Test-Path -LiteralPath $candidate) {
+                    $isccPath = $candidate
+                    break
+                }
+            }
+        }
+        if (-not $isccPath) {
+            throw 'Inno Setup 6 (ISCC.exe) is required to build the Windows setup executable.'
+        }
+
+        $issPath = Join-Path $repoRoot 'packaging\windows\CHDStudio.iss'
+        $setupPath = Join-Path $outputDir "release_${Version}_${Rid}-setup.exe"
+        $isccArgs = @(
+            "/DAppVersion=$Version"
+            "/DRid=$Rid"
+            "/DStageDir=$stage"
+            "/DOutputDir=$outputDir"
+            "/DOutputBaseFilename=release_${Version}_${Rid}-setup"
+            "/DRepoRoot=$repoRoot"
+            $issPath
+        )
+        & $isccPath @isccArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup failed to compile $setupPath (exit code $LASTEXITCODE)."
+        }
+        if (-not (Test-Path -LiteralPath $setupPath)) {
+            throw "Windows setup executable was not created: $setupPath"
+        }
+        Write-Host "Created $setupPath"
     }
     else {
         # Linux/macOS bundles carry a single top-level "CHDStudio" folder, so extracting

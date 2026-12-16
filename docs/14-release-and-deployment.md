@@ -20,40 +20,43 @@ All four values must match, and `WhatsNew.md` must contain a section whose
 heading starts with that exact version:
 
 ```markdown
-## 3.20.2 (2026-12-14)
+## 3.21.0 (2026-12-16)
 ```
 
 `scripts/ci/version.mjs` validates all of this locally and in CI. A release tag
 is `release_<version>` and must match the project version exactly, for example
-`release_3.20.2`.
+`release_3.21.0`.
 
 ## 14.2 Build the runtime bundles
 
-The `.zip`/`.tar.gz`/`.dmg` bundles are **framework-dependent**: they must not
-embed the .NET runtime. Publish them with
+The `.zip`/`.tar.gz`/`.dmg` bundles and the Windows `-setup.exe` installers are
+**framework-dependent**: they must not embed the .NET runtime. Publish them with
 `--self-contained false -p:PublishSingleFile=true` so each output contains one
 single-file `CHDStudio.exe`/`CHDStudio` application plus the native Avalonia
-libraries and the matching bundled tools. The Linux `.AppImage` and `.flatpak`
-are the portable exception: build them with `--self-contained true` so they
-include the runtime and launch on a host without .NET installed.
+libraries and the matching bundled tools. The Windows setup executables package
+that same payload and require the .NET 11 Desktop Runtime; they do not carry
+the runtime. The Linux `.AppImage` and `.flatpak` are the portable exception:
+build them with `--self-contained true` so they include the runtime and launch
+on a host without .NET installed.
 
 | RID | TFM | Bundles | Tools |
 |---|---|---|---|
-| `win-x64` | `net11.0-windows` | `.zip` | `chdman.exe`, `7za.exe` |
-| `win-arm64` | `net11.0-windows` | `.zip` | `chdman_arm64.exe`, `7za_arm64.exe` |
+| `win-x64` | `net11.0-windows` | `.zip`, `-setup.exe` | `chdman.exe`, `7za.exe` |
+| `win-arm64` | `net11.0-windows` | `.zip`, `-setup.exe` | `chdman_arm64.exe`, `7za_arm64.exe` |
 | `linux-x64` | `net11.0` | `.tar.gz`, `.AppImage`, `.flatpak` | `7zz`, `7-Zip-License.txt` |
 | `linux-arm64` | `net11.0` | `.tar.gz`, `.AppImage`, `.flatpak` | `7zz`, `7-Zip-License.txt` |
 | `osx-x64` | `net11.0` | `.dmg` | `7zz`, `7-Zip-License.txt` |
 | `osx-arm64` | `net11.0` | `.dmg` | `7zz`, `7-Zip-License.txt` |
 
-Each bundle must be packaged on its native operating system: Windows zips on
-Windows, Linux `.tar.gz`/`.AppImage`/`.flatpak` on Linux (the ARM64 variants on
-a native `ubuntu-24.04-arm` runner), and macOS `.dmg` with `hdiutil` on macOS.
-The `Release` workflow does this automatically with one matrix job per RID and
-a native Linux-extras job. For a local build, publish and package a RID with:
+Each bundle must be packaged on its native operating system: Windows zips and
+setup executables on Windows, Linux `.tar.gz`/`.AppImage`/`.flatpak` on Linux
+(the ARM64 variants on a native `ubuntu-24.04-arm` runner), and macOS `.dmg`
+with `hdiutil` on macOS. The `Release` workflow does this automatically with one
+matrix job per RID and a native Linux-extras job. For a local build, publish
+and package a RID with:
 
 ```powershell
-$version = "3.20.2"
+$version = "3.21.0"
 $rid = "win-x64"          # or linux-x64 / osx-arm64
 $tfm = "net11.0-windows"  # net11.0 for Linux/macOS
 
@@ -75,13 +78,17 @@ dotnet publish CHDStudio/CHDStudio.csproj `
 `package-release.ps1` creates exactly one architecture's bundle, removes the
 other architecture's tools and the unused `.xml`/`.pdb` files, and adds
 `LICENSE.txt`, `ReadMe.md` and `WhatsNew.md`. Linux and macOS bundles carry a
-single top-level `CHDStudio/` folder; the Windows zip is flat. The two
-executables are set to `0755` and the data files to `0644` in the
-mode-preserving formats. The resulting names are:
+single top-level `CHDStudio/` folder; the Windows zip and setup executable are
+flat. The two executables are set to `0755` and the data files to `0644` in the
+mode-preserving formats. For Windows RIDs the script also compiles
+`packaging/windows/CHDStudio.iss` with Inno Setup 6 (`ISCC.exe`; CI installs
+6.7.1 when missing) from the same staged files. The resulting names are:
 
 ```text
 release_<version>_win-x64.zip
 release_<version>_win-arm64.zip
+release_<version>_win-x64-setup.exe
+release_<version>_win-arm64-setup.exe
 release_<version>_linux-x64.tar.gz
 release_<version>_linux-arm64.tar.gz
 release_<version>_linux-x64.AppImage
@@ -92,12 +99,16 @@ release_<version>_osx-x64.dmg
 release_<version>_osx-arm64.dmg
 ```
 
-> **Planned for the 3.21.0 feature release:** Windows setup executables for
-> `win-x64` and `win-arm64` will be added alongside the existing `.zip`
-> bundles. That release will carry **twelve** assets. Before its tag is cut, add
-> the installer build/verification to the `Release` workflow and packaging
-> scripts, choose and verify the exact asset names, and update this page plus
-> every ten-asset check.
+The Windows setup executables (`release_<version>_win-<arch>-setup.exe`) are
+Inno Setup installers for Windows 10/11 of the matching architecture. They
+install the same framework-dependent payload (single-file `CHDStudio.exe`, the
+matching `chdman`/`7za` tools, native Avalonia libraries, `LICENSE.txt`,
+`ReadMe.md`, `WhatsNew.md`) to `{autopf}\CHD Studio`, create Start Menu and
+optional desktop shortcuts, and require the .NET 11 Desktop Runtime. They are
+admin-by-default (per-user installs are available with `/CURRENTUSER`). The
+`.zip` bundles remain the portable option. The `Release` workflow verifies both
+setup executables, silently installs and uninstalls the x64 setup on the
+`windows-latest` runner, and attaches a build-provenance attestation to each.
 
 The Linux extras are built from a self-contained publish and the same desktop,
 icon and AppStream files in `packaging/linux/`:
@@ -127,7 +138,7 @@ node scripts/ci/version.mjs
 jb inspectcode --output=InspectCode.log CSharp_CHDStudio.sln
 ```
 
-The full suite must pass (**1,478 tests**: 1,449 unit + 29 integration), and
+The full suite must pass (**1,493 tests**: 1,464 unit + 29 integration), and
 InspectCode must report **zero warnings and zero errors**. The remaining
 InspectCode notes are suggestions, not release blockers. For a Linux bundle,
 extract the `.tar.gz` and confirm `CHDStudio` and `7zz` are executable; for a
@@ -160,8 +171,8 @@ secret; without it the step reports that it skipped the sync.
 After the docs and version files are committed and pushed to `master`:
 
 ```powershell
-git tag release_3.20.2
-git push origin release_3.20.2
+git tag release_3.21.0
+git push origin release_3.21.0
 ```
 
 The `Release` workflow then:
@@ -169,11 +180,11 @@ The `Release` workflow then:
 1. validates the tag against the project version and `WhatsNew.md`;
 2. runs the test suite on Windows;
 3. publishes all six RIDs with the framework-dependent single-file settings;
-4. builds the four self-contained Linux extras on native x64 and ARM64 runners;
-5. packages and verifies the ten bundles (Windows `.zip`, Linux `.tar.gz`/`.AppImage`/`.flatpak`, macOS `.dmg`) on their native runners;
+4. builds the two Windows setup executables and the four self-contained Linux extras on native runners;
+5. packages and verifies the twelve bundles (Windows `.zip`/`-setup.exe`, Linux `.tar.gz`/`.AppImage`/`.flatpak`, macOS `.dmg`) on their native runners;
 6. creates a signed build-provenance attestation for each bundle;
 7. creates the GitHub release with the matching `WhatsNew.md` section as its body;
-8. verifies that all ten bundle assets are attached.
+8. verifies that all twelve bundle assets are attached.
 
 Re-running the workflow refreshes the release notes and uploads the assets with
 `--clobber`. Verify a downloaded asset with:
@@ -198,13 +209,13 @@ are part of the release contract.
 
 ## 14.7 Post-release checks
 
-* The GitHub release exists, is not marked prerelease, and has all ten bundles.
+* The GitHub release exists, is not marked prerelease, and has all twelve bundles (including both Windows setup executables).
 * The release body is the new `WhatsNew.md` section.
 * Each asset has a build-provenance attestation (`gh attestation verify`).
 * The `CI`, `CodeQL`, `Docs` and `Scorecard` workflows are green on `master`.
 * Pages shows the new version, dark side menu and the Security & Quality page.
 * The wiki `Home`, `WhatsNew`, `_Sidebar` and Security & Quality pages reflect
   `docs/`.
-* `CHDStudio/bin/Release/` contains the new ten bundles and no older file was
+* `CHDStudio/bin/Release/` contains the new twelve bundles and no older file was
   removed.
 * The application's update check sees the new tag and offers it to older users.

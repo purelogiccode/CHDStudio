@@ -67,6 +67,23 @@ public class WavHeaderSanitizerTests : IDisposable
     }
 
     [Fact]
+    public void TryGetDataChunkSkipsOddSizedChunkPaddingByte()
+    {
+        var payload = "INFOX"u8.ToArray(); // five bytes: odd payload, followed by one pad byte
+        var listChunk = new byte[8 + payload.Length + 1];
+        "LIST"u8.ToArray().CopyTo(listChunk, 0);
+        BinaryPrimitives.WriteInt32LittleEndian(listChunk.AsSpan(4, 4), payload.Length);
+        payload.CopyTo(listChunk, 8);
+        var path = WriteWav("with-odd-list.wav", 2, 0, listChunk);
+
+        Assert.True(
+            WavHeaderSanitizer.TryGetDataChunk(path, out var dataOffset, out var declaredLength, out _)
+        );
+        Assert.Equal(12 + 24 + listChunk.Length + 8, dataOffset);
+        Assert.Equal(2u * FrameBytes, declaredLength);
+    }
+
+    [Fact]
     public void TryGetDataChunkReturnsFalseForNonWaveData()
     {
         var path = Path.Combine(_tempDir, "not-a-wav.bin");

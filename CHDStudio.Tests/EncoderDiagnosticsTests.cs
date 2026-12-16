@@ -327,5 +327,13 @@ public class EncoderDiagnosticsTests : IDisposable
         );
         Assert.EndsWith("...]", appended, StringComparison.Ordinal);
         Assert.True(appended.Length <= 3300);
+
+        var nearlyFull = EncoderDiagnostics.Append(new string('m', 3270), "abcdefghij");
+        Assert.True(nearlyFull.Length <= 3300);
+        Assert.EndsWith("abc...]", nearlyFull, StringComparison.Ordinal);
+
+        var overlong = EncoderDiagnostics.Append(new string('m', 4000), "context");
+        Assert.True(overlong.Length <= 3300);
+        Assert.EndsWith("...", overlong, StringComparison.Ordinal);
     }
 }

@@ -2341,11 +2341,13 @@ internal partial class MainWindow : Window, IDisposable
         var previousIndeterminate = ProgressBar.IsIndeterminate;
         try
         {
-            ProgressBar.IsIndeterminate = false;
+            ProgressBar.IsIndeterminate = isSet;
             ProgressBar.Maximum = Math.Max(totalBytes, 1);
             ProgressBar.Value = 0;
-            ProgressText.Text = "Uploading diagnostic sample...";
-            UpdateStatusBarMessage("Uploading diagnostic sample...");
+            ProgressText.Text = isSet
+                ? "Preparing diagnostic sample ZIP..."
+                : "Uploading diagnostic sample...";
+            UpdateStatusBarMessage(ProgressText.Text);
 
             var progress = new Progress<SampleUploadProgress>(state =>
             {
@@ -4912,7 +4914,18 @@ internal partial class MainWindow : Window, IDisposable
         if (!result.Success)
         {
             if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
-                LogError($" {result.ErrorMessage}");
+            {
+                if (
+                    result.ErrorMessage.Contains(
+                        "the bundled 7-Zip extractor",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                    LogWarning($" {result.ErrorMessage}");
+                else
+                    LogError($" {result.ErrorMessage}");
+            }
+
             return false;
         }
 
@@ -9434,11 +9447,12 @@ internal partial class MainWindow : Window, IDisposable
             }
             catch (Exception ex) when (!IsCancellationException(ex))
             {
+                chdSharpFailure = $"move to destination failed: {ex.Message}";
                 LogError(
                     EncoderDiagnostics.Append(
                         $" Failed to move CHDSharp output to destination: {ex.Message}",
                         BuildChdSharpDiagnostics(
-                            firstFailure: $"move to destination failed: {ex.Message}"
+                            firstFailure: chdSharpFailure
                         )
                     )
                 );

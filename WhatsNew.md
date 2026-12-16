@@ -5,6 +5,43 @@ nav_order: 16
 
 # What's New
 
+## 3.21.0 (2026-12-16)
+
+### CHDSharp defect reporting and diagnostic samples
+
+*   **Every CHDSharp encoder defect reaches the bug-report API with compact diagnostics.** CHDSharp failures and recovered defects now carry an `[encoder diagnostics: ...]` suffix with the CHDSharp version, command, original/effective input, hunk and unit geometry, default/compatible/uncompressed codec lists, worker count, delta flag, any preceding chdman failure context, each attempt's failure reason and the raw V5 CHD header/map-header fields of the staged output. Detail fields are whitespace-collapsed and bounded, and the combined message is capped at 3,300 characters (including overlong base messages) so the full report stays under the bug-report API's 4,000-character limit.
+*   **Recovered defects are logged at Warning and reported.** A failed verification recovered by the compatible-codec retry, and an unreadable hunk map recovered by the uncompressed retry, are no longer downgraded to Information or suppressed. Exclusion matching now runs on the base message before the diagnostics marker, so excluded terms inside diagnostic text cannot hide a genuine CHDSharp report.
+*   **Opt-in automatic diagnostic sample upload.** After any reportable CHDSharp defect - including one the app recovered from - CHD Studio asks once per affected input, while the source still exists and before `Delete originals` can remove it, whether to upload the sample through the private diagnostic sample service. Descriptor sets and split volumes are packed into one ZIP first; declining keeps the conversion and source untouched.
+*   **Clearer environment diagnostics.** A missing or unstartable bundled 7-Zip extractor now names the tool and explains how to extract the complete release archive, logged as a warning and excluded from bug reports. Malformed AVI captures and every malformed-GDI validation message are likewise classified as user-data conditions.
+
+### Windows setup executables
+
+*   **New Windows installers.** `release_<version>_win-x64-setup.exe` and `release_<version>_win-arm64-setup.exe` are built with Inno Setup 6 from the same framework-dependent payload as the `.zip` bundles. They install to `Program Files\CHD Studio` (admin by default; `/CURRENTUSER` for per-user), create Start Menu and optional desktop shortcuts, include an uninstaller, and require the .NET 11 Desktop Runtime. The `.zip` bundles remain the portable option.
+*   **Release pipeline updated.** The `Release` workflow builds the setup executables alongside the zips, verifies them, silently installs and uninstalls the x64 setup on the Windows runner, attests both installers for build provenance, and verifies that all twelve release assets are attached. Portable Linux AppImage/Flatpak and macOS DMG bundles are unchanged.
+
+### Bug fixes
+
+*   **Encoder diagnostics length cap.** `EncoderDiagnostics.Append` now enforces its 3,300-character message cap even when the base error message alone leaves no room for a diagnostic suffix.
+*   **No duplicate generic error after a CHDSharp move failure.** A failure moving the staged CHDSharp output to its destination now records the concrete `chdSharpFailure` reason instead of also logging a misleading "encoder did not produce a usable output" report.
+*   **Malformed GDI descriptors no longer file bug reports.** Empty GDI files, non-numeric first lines, missing track entries and non-consecutive track numbers are covered by the bug-report exclusions along with the existing track-count mismatch messages.
+*   **Move Failed and best-effort warnings no longer flood the bug API.** Locked/already-moved/outside-folder Move Failed errors, temporary sample ZIP cleanup failures, failed checksum report writes and the final Move Failed summary are excluded as environment/user conditions; the archive path also logs a missing bundled 7-Zip extractor as a warning rather than an error.
+*   **Mixed cooked/raw Alcohol discs are not misclassified.** `MdsDisc.IsCookedCd` now requires every track to be cooked 2048-byte sectors, matching `IsPlainRawCd` and `IsDvdImage`; a cooked data track beside raw audio no longer selects the whole-disc cooked cue path.
+*   **Diagnostic sample sets keep their descriptor name.** Upload sets now return the primary input first, so the temporary ZIP for a cue/gdi/toc set is named after its descriptor rather than the first companion track.
+*   **WAVE header parser respects odd-sized chunk padding.** `WavHeaderSanitizer` now skips the RIFF pad byte after an odd-sized chunk before `fmt `/`data`, so metadata-bearing WAVEs with odd LIST chunks are still inspected and repaired.
+*   **Path-case handling matches the host file system.** `InputFileFilter` now uses case-sensitive path comparisons on Linux/macOS and case-insensitive comparisons on Windows for companion suppression, CloneCD/CUE matching, RAR volume grouping and output-collision resolution.
+*   **Version details refreshed.** The About dialog and documentation tables now list the current Avalonia 12.2.2, CHDSharp 1.7.5, Serilog 4.4.2, MDSSharp 1.3.2, CCDSharp 1.0.4, CSOSharp 1.0.3, PBPSharp 1.1.9, ISZSharp 1.0.4, Meziantou.Analyzer 3.0.357 and Roslynator.Analyzers 5.1.0 releases.
+
+### Maintenance
+
+*   **Code scanning is clean.** All nine open CodeQL alerts were resolved: test paths use `Path.Join`, the redundant `_uiInitialized` restore guard was removed, and generic catch clauses use explicit exception filters/types. The MDSSharp 1.3.2 package bump and all earlier dependency refresh commits since 3.20.2 are included.
+*   **Documentation.** ReadMe, the user/developer guides, bug-reporting, testing, application-data, release/deployment, security/quality pages and `AGENTS.md` describe the new diagnostics, sample upload flow, Windows setup executables and updated test/asset counts.
+
+### Tests and verification
+
+*   **Test suite:** 1,493 tests pass (1,464 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.20.2 (2026-12-14)
 
 ### Bug fixes

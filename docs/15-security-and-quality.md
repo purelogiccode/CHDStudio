@@ -27,12 +27,12 @@ for the full scope, response timeline and safe-harbor terms.
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `CI` | push/PR to `master`, manual | Restores, builds, runs the 1,449 unit tests with coverage, builds the neutral TFM on Linux and macOS, and verifies the version script |
+| `CI` | push/PR to `master`, manual | Restores, builds, runs the 1,464 unit tests with coverage, builds the neutral TFM on Linux and macOS, and verifies the version script |
 | `CodeQL` | push/PR to `master`, weekly, manual | CodeQL `security-and-quality` analysis for C# and the GitHub Actions workflows |
 | `Dependency Review` | pull request to `master` | Fails a PR that adds a high or critical vulnerable dependency |
 | `Scorecard` | push to `master`, weekly, branch-protection changes, manual | OpenSSF Scorecard supply-chain checks; publishes results and uploads SARIF |
 | `Docs` | push/PR to `master`, manual | Builds the Pages site, verifies `WhatsNew.md` is in sync, deploys Pages and syncs the wiki |
-| `Release` | `release_*` tag, manual with tag | Validates the version, runs the full test suite, publishes all six RIDs plus AppImage/Flatpak extras, packages the native `.zip`/`.tar.gz`/`.dmg`/`.AppImage`/`.flatpak` bundles, attests each one, publishes the GitHub release and verifies all ten assets |
+| `Release` | `release_*` tag, manual with tag | Validates the version, runs the full test suite, publishes all six RIDs plus Windows setup executables and AppImage/Flatpak extras, packages the native `.zip`/`-setup.exe`/`.tar.gz`/`.dmg`/`.AppImage`/`.flatpak` bundles, verifies the x64 setup install/uninstall, attests each one, publishes the GitHub release and verifies all twelve assets |
 
 GitHub Code Quality runs a separate dynamic `CodeQL - Code Quality` analysis for
 C# and the Node helper scripts.
@@ -71,9 +71,10 @@ The local `CHDStudio/bin/Release/` archive is built separately and is not
 byte-identical to CI's assets, so verify the downloaded GitHub release asset,
 not the local archive copy.
 
-The release workflow also checks that `release_<version>_win-x64.zip`,
-`win-arm64`, `linux-x64.tar.gz`, `linux-arm64.tar.gz`, `osx-x64.dmg` and
-`osx-arm64.dmg` are all attached before the job finishes.
+The release workflow also checks that all twelve assets - the `win-x64`/
+`win-arm64` `.zip` and `-setup.exe` files, both Linux `.tar.gz` bundles, both
+Linux `.AppImage`/`.flatpak` extras and both macOS `.dmg` images - are attached
+before the job finishes.
 
 ## 15.5 Running the checks locally
 
@@ -86,7 +87,7 @@ node scripts/ci/version.mjs
 jb inspectcode --output=InspectCode.log CSharp_CHDStudio.sln
 ```
 
-The full suite currently passes **1,478 tests** (1,449 unit tests plus 29
+The full suite currently passes **1,493 tests** (1,464 unit tests plus 29
 integration tests; the integration tests need the maintainer's local sample
 folders). CI runs the unit tests only with `--filter "Category!=Integration"`.
 InspectCode reports
@@ -96,9 +97,11 @@ release blockers.
 ## 15.6 Release archive
 
 Local release bundles are archived in `CHDStudio/bin/Release/`. That folder is
-append-only: copy the new ten bundles in and never delete older files. The
-framework-dependent `.zip`/`.tar.gz`/`.dmg` bundles contain `LICENSE.txt`,
-`ReadMe.md`, `WhatsNew.md`, the single-file application, the platform native
-libraries and only that RID's tools; the portable Linux `.AppImage` and
-`.flatpak` are self-contained. See
-[Release & Deployment](14-release-and-deployment.md) for the full routine.
+append-only: copy the new twelve bundles in and never delete older files. The
+framework-dependent `.zip`/`-setup.exe`/`.tar.gz`/`.dmg` bundles contain
+`LICENSE.txt`, `ReadMe.md`, `WhatsNew.md`, the single-file application, the
+platform native libraries and only that RID's tools; the portable Linux
+`.AppImage` and `.flatpak` are self-contained. The Windows setup executables
+install that same framework-dependent payload and require the .NET 11 Desktop
+Runtime. See [Release & Deployment](14-release-and-deployment.md) for the full
+routine.

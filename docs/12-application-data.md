@@ -72,6 +72,7 @@ Legacy leftovers (`logs` and `Resources` folders; `maxcso.exe`, `psxpackager.exe
 | Endpoint | Purpose |
 |----------|---------|
 | `https://www.purelogiccode.com/bugreport/api/send-bug-report` | Bug reports (POST, `X-API-KEY` header) |
+| `https://www.purelogiccode.com/api/samples` | Diagnostic sample uploads: create ticket, request presigned part URLs, complete/abort (POST, `X-API-KEY` header); file parts go directly to private Cloudflare R2 storage |
 | `https://www.purelogiccode.com/ApplicationStats/stats` | Anonymous usage stats (POST, Bearer token) |
 | `https://www.purelogiccode.com/api/donations/verify` | Donation recognition (POST, `X-API-KEY` header and the saved email) |
 | `https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest` | Update checks (GET, User-Agent) |

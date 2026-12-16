@@ -342,10 +342,19 @@ public class BugReportServiceTests
     [InlineData(
         " Mixed.mds cannot be converted: the descriptor stores different sector sizes per track (2352/2448) but records no track lengths, so the data file cannot be split into tracks."
     )]
-    // A GDI whose first line declares fewer tracks than it lists is a malformed user descriptor.
+    // A GDI whose first line declares fewer tracks than it lists, or whose entries do not form a
+    // consecutive 1..N track list, is a malformed user descriptor.
     [InlineData("CHDSharp encoding failed: Track 3 is out of expected range of 1 to 2")]
     [InlineData(
         " Game.gdi cannot be converted: the GDI's first line declares 2 track(s), but it lists 3 track entries (1 to 3). Correct the first line to 3 and try again."
+    )]
+    [InlineData(" Empty.gdi cannot be converted: the GDI file is empty.")]
+    [InlineData(
+        " Broken.gdi cannot be converted: the GDI's first line ('not-a-number') is not a track count."
+    )]
+    [InlineData(" Empty.gdi cannot be converted: the GDI lists no track entries.")]
+    [InlineData(
+        " Gappy.gdi cannot be converted: the GDI's track entries are not numbered 1 to N consecutively (listed: 1, 3). Re-create the GDI descriptor; the track numbers and the first line must agree."
     )]
     // A recompression source deleted or moved after the folder was scanned: the stale list entry is
     // reported with the rescan remedy, not as an encoder failure.
@@ -412,6 +421,16 @@ public class BugReportServiceTests
         "The bundled chdman.exe may be incompatible with this computer's CPU or Windows version, or was damaged/quarantined by antivirus software."
     )]
     [InlineData("Could not delete temp dir: CHDStudio_Temp_0020ffeda67e48c48634889815498f48")]
+    // Move Failed is a user action; already-moved, locked or uncontained sets are not app bugs.
+    [InlineData(" 'D:\\games\\Game.cue' is already in the Failed folder.")]
+    [InlineData(" Could not move 'D:\\games\\Game.iso': the file no longer exists.")]
+    [InlineData(" Could not move 'D:\\games\\Game\\Game.cue' to 'D:\\games\\Failed\\Game\\Game.cue' (it may be locked by another program).")]
+    [InlineData(" Could not move 'D:\\games\\Game.cue': the set references 'D:\\shared\\Game.bin', which is outside its own folder; move it manually.")]
+    [InlineData(" Could not move 'D:\\games\\Game.cue' to 'D:\\games\\Failed\\Game.cue' after retries.")]
+    [InlineData(" 2 failed file(s) could not be moved: Game.iso, Other.iso.")]
+    [InlineData("Could not move the failed files: Access to the path is denied.")]
+    [InlineData(" Could not delete the temporary sample ZIP: The process cannot access the file.")]
+    [InlineData(" Could not write the checksum report for 'game.chd': Access to the path is denied.")]
     // A source file still held open by another program (mounted ISO, antivirus) or read-only
     // after a successful conversion: the CHD is valid and the warning names the remedy.
     [InlineData(

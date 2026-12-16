@@ -25,12 +25,12 @@ nav_order: 3
 
 ## 2.2 Installation (End Users)
 
-1. Download the latest bundle from the [Releases page](https://github.com/purelogiccode/CHDStudio/releases), picking your platform and architecture: the `.zip` for Windows (`win-x64`/`win-arm64`), the `.tar.gz` for Linux (`linux-x64`/`linux-arm64`), the `.dmg` for macOS (`osx-x64`/`osx-arm64`), or the `.AppImage`/`.flatpak` for portable Linux use.
-2. Extract the archive (Windows/Linux) or mount the disk image (macOS) and move the contents to a permanent folder (do **not** run from a temp/Downloads folder if you want update behavior to be predictable, and never launch `CHDStudio.exe` directly from inside the ZIP/RAR in an archive manager - its temporary folder lacks or loses the bundled tools and native libraries). For AppImage, mark it executable and run it; for Flatpak, install it with `flatpak install --user <bundle>.flatpak`.
+1. Download the latest bundle from the [Releases page](https://github.com/purelogiccode/CHDStudio/releases), picking your platform and architecture: the `-setup.exe` installer or `.zip` for Windows (`win-x64`/`win-arm64`), the `.tar.gz` for Linux (`linux-x64`/`linux-arm64`), the `.dmg` for macOS (`osx-x64`/`osx-arm64`), or the `.AppImage`/`.flatpak` for portable Linux use.
+2. **Windows installer:** run `release_<version>_win-x64-setup.exe` (or `win-arm64-setup.exe`); it installs CHD Studio to `Program Files\CHD Studio` (per-user install with `/CURRENTUSER`), creates Start Menu and optional desktop shortcuts, and uninstalls from Windows Settings. Otherwise extract the archive (Windows/Linux) or mount the disk image (macOS) and move the contents to a permanent folder (do **not** run from a temp/Downloads folder if you want update behavior to be predictable, and never launch `CHDStudio.exe` directly from inside the ZIP/RAR in an archive manager - its temporary folder lacks or loses the bundled tools and native libraries). For AppImage, mark it executable and run it; for Flatpak, install it with `flatpak install --user <bundle>.flatpak`.
 3. **Important** (Windows): keep all `.exe` files (including ARM64 variants) in the same directory as `CHDStudio.exe` - tool discovery probes the app's base directory first, then `PATH` (`MainWindow.axaml.cs`). On Linux and macOS, `7zz` ships next to the app and other tools are discovered on `PATH`; the built-in CHDSharp encoder needs nothing on disk.
 4. Launch `CHDStudio.exe` on Windows or `CHDStudio` on Linux/macOS.
 
-Release bundles are named `release_<version>_<rid>.zip` (Windows), `release_<version>_<rid>.tar.gz` (Linux), `release_<version>_<rid>.dmg` (macOS), and `release_<version>_linux-<arch>.AppImage`/`.flatpak` (portable Linux). The `.zip`/`.tar.gz`/`.dmg` contain the framework-dependent single-file app, its native libraries, the matching `chdman`/7-Zip tools, `LICENSE.txt`, `ReadMe.md` and `WhatsNew.md`; install the .NET 11 runtime for those. The AppImage and Flatpak are self-contained and include the runtime. The Linux and macOS archives place these files in a `CHDStudio/` folder; the Windows zip is flat. Keep the **whole** framework-dependent bundle together in one folder: copying only `CHDStudio.exe` leaves the native rendering libraries behind and the app will refuse to start with a missing-library message.
+Release bundles are named `release_<version>_<rid>.zip` and `release_<version>_<rid>-setup.exe` (Windows), `release_<version>_<rid>.tar.gz` (Linux), `release_<version>_<rid>.dmg` (macOS), and `release_<version>_linux-<arch>.AppImage`/`.flatpak` (portable Linux). The `.zip`/`-setup.exe`/`.tar.gz`/`.dmg` contain the framework-dependent single-file app, its native libraries, the matching `chdman`/7-Zip tools, `LICENSE.txt`, `ReadMe.md` and `WhatsNew.md`; install the .NET 11 runtime for those. The AppImage and Flatpak are self-contained and include the runtime. The Linux and macOS archives place these files in a `CHDStudio/` folder; the Windows zip and installer are flat. Keep the **whole** framework-dependent bundle together in one folder: copying only `CHDStudio.exe` leaves the native rendering libraries behind and the app will refuse to start with a missing-library message.
 
 ---
 
@@ -70,15 +70,15 @@ The solution contains seven projects:
 | Package | Version | Purpose |
 |---------|---------|---------|
 | CHDSharp | 1.7.5 | Pure C# CHD reading, verification, extraction, and creation (chdman byte-identical output) |
-| Avalonia (+ Desktop, Fluent theme, DataGrid) | 12.2.1 | Cross-platform Fluent Design UI framework and controls |
+| Avalonia (+ Desktop, Fluent theme, DataGrid) | 12.2.2 | Cross-platform Fluent Design UI framework and controls |
 | SharpCompress | 0.50.12 | Archive extraction (7z/rar), and bzip2 decompression for ISZ chunks |
 | NAudio | 3.3.0 | MP3 decoding via Media Foundation |
-| Serilog | 4.4.1 | Structured logging |
-| Serilog.Sinks.File | 7.0.0 | Rolling file logs |
-| Serilog.Sinks.Debug | 3.0.0 | Debugger sink |
+| Serilog | 4.4.2 | Structured logging |
+| Serilog.Sinks.File | 8.0.0 | Rolling file logs |
+| Serilog.Sinks.Debug | 3.0.1 | Debugger sink |
 | SharpZipLib | 1.4.2 | Reference-compatible inflater for PBP PSAR blocks (via PBPSharp) |
-| Meziantou.Analyzer | 3.0.344 | Roslyn analyzers (build-time only) |
-| Roslynator.Analyzers | 5.0.1 | Roslyn analyzers (build-time only) |
+| Meziantou.Analyzer | 3.0.357 | Roslyn analyzers (build-time only) |
+| Roslynator.Analyzers | 5.1.0 | Roslyn analyzers (build-time only) |
 
 ---
 

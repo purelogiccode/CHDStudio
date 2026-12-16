@@ -329,7 +329,7 @@ internal static class SelectedInputMover
     )
     {
         var companions = await GetCompanionFilesAsync(input, token).ConfigureAwait(false);
-        return ExpandVolumeSets(companions.Append(input))
+        return ExpandVolumeSets([input, .. companions])
             .Where(File.Exists)
             .Distinct(PathComparer)
             .ToList();

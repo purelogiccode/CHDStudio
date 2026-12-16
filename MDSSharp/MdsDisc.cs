@@ -90,10 +90,13 @@ public sealed record MdsDisc(
         );
 
     /// <summary>
-    ///     True when a CD image stores cooked 2048-byte sectors; the cue type follows each
-    ///     track's mode (MODE1/2048 or MODE2/2048).
+    ///     True when every track of a CD image stores cooked 2048-byte sectors; the cue type
+    ///     follows each track's mode (MODE1/2048 or MODE2/2048).
     /// </summary>
-    public bool IsCookedCd => IsCdMedia && SectorSize == CookedSectorSize;
+    public bool IsCookedCd =>
+        IsCdMedia
+        && Tracks.Count > 0
+        && Tracks.All(static t => t.SectorSize == CookedSectorSize);
 
     /// <summary>
     ///     True when any track stores trailing subchannel bytes that chdman will not read. Alcohol can

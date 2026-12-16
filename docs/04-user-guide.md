@@ -57,8 +57,9 @@ Each file's encoder mode is chosen automatically (see [Technical Logic](01-overv
 
 - **"Retrying with createdvd (unrecognized track type)"** — a `createcd` attempt failed because chdman did not recognize the track type; the app automatically retries with `createdvd`.
 - **"chdman exited with code N but produced a valid output file"** — a non-zero exit that still produced a non-empty output CHD is treated as success.
-- **"Falling back to the built-in CHDSharp encoder..."** and **"CHDSHARP: createcd game.cue"** — Windows: chdman failed or is missing, so the in-process CHDSharp encoder is encoding the file instead. This is routine and conversion continues automatically.
-- **"CHDSHARP: Compressing, N% complete... (ratio=...)"** — progress from the built-in encoder, logged every 10% (chdman progress is shown as `[CHDMAN]` lines).
+- **"Falling back to the built-in CHDSharp encoder..."** and **"CHDSHARP: createcd game.cue"** - Windows: chdman failed or is missing, so the in-process CHDSharp encoder is encoding the file instead. This is routine and conversion continues automatically.
+- **"CHDSHARP: the CHD created for '...' failed verification (...); the compatible-codec retry produced a valid CHD."** / **"CHDSHARP: both compressed attempts produced an unreadable hunk map ...; retrying without compression ..."** - a recovered CHDSharp encoder defect. The warning carries `[encoder diagnostics: ...]` context and reaches the bug-report API; the app asks for consent to upload the source sample once per affected input.
+- **"CHDSHARP: Compressing, N% complete... (ratio=...)"** - progress from the built-in encoder, logged every 10% (chdman progress is shown as `[CHDMAN]` lines).
 - **"Prepared self-contained cue set ..."** — the cue was normalized (BOM, encoding, zero-padding, MP3 tracks) into a work directory before conversion.
 - **"Falling back to system temp"** — the preferred temp drive was not writable; the system temp is used instead.
 - **"TIMEOUT: Conversion ... exceeded N minute(s). Marking as failed."** — the per-file timeout fired.

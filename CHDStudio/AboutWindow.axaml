@@ -149,7 +149,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the CHDSharp library for in-process CHD reading, verification, extraction and creation">
-                        <Run Text="Uses " /><Run Text="CHDSharp" FontWeight="Bold" /><Run Text=" (v1.7.3) by Peterson Fernandes for in-process CHD reading, verification, extraction and creation (chdman byte-identical output)." />
+                        <Run Text="Uses " /><Run Text="CHDSharp" FontWeight="Bold" /><Run Text=" (v1.7.5) by Peterson Fernandes for in-process CHD reading, verification, extraction and creation (chdman byte-identical output)." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -181,7 +181,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the Avalonia UI framework for the cross-platform front end">
-                        <Run Text="Uses " /><Run Text="Avalonia" FontWeight="Bold" /><Run Text=" (v12.2.1) for the cross-platform Fluent Design user interface." />
+                        <Run Text="Uses " /><Run Text="Avalonia" FontWeight="Bold" /><Run Text=" (v12.2.2) for the cross-platform Fluent Design user interface." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -197,7 +197,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own CSOSharp library for CSO/CISO decompression">
-                        <Run Text="Uses " /><Run Text="CSOSharp" FontWeight="Bold" /><Run Text=" (v1.0.2) for .cso/.ciso decompression." />
+                        <Run Text="Uses " /><Run Text="CSOSharp" FontWeight="Bold" /><Run Text=" (v1.0.3) for .cso/.ciso decompression." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -229,7 +229,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own CCDSharp library for CloneCD image parsing">
-                        <Run Text="Uses " /><Run Text="CCDSharp" FontWeight="Bold" /><Run Text=" (v1.0.3) for CloneCD (.ccd/.img/.sub) parsing." />
+                        <Run Text="Uses " /><Run Text="CCDSharp" FontWeight="Bold" /><Run Text=" (v1.0.4) for CloneCD (.ccd/.img/.sub) parsing." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -245,7 +245,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own MDSSharp library for Alcohol 120% and Daemon Tools images">
-                        <Run Text="Uses " /><Run Text="MDSSharp" FontWeight="Bold" /><Run Text=" (v1.3.0) for Alcohol 120% / Daemon Tools (.mds/.mdf/.mdx) parsing and decryption." />
+                        <Run Text="Uses " /><Run Text="MDSSharp" FontWeight="Bold" /><Run Text=" (v1.3.2) for Alcohol 120% / Daemon Tools (.mds/.mdf/.mdx) parsing and decryption." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -261,7 +261,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own ISZSharp library for UltraISO images">
-                        <Run Text="Uses " /><Run Text="ISZSharp" FontWeight="Bold" /><Run Text=" (v1.0.3) for UltraISO .isz decompression." />
+                        <Run Text="Uses " /><Run Text="ISZSharp" FontWeight="Bold" /><Run Text=" (v1.0.4) for UltraISO .isz decompression." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -325,7 +325,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses Serilog for structured diagnostic logging">
-                        <Run Text="Uses " /><Run Text="Serilog" FontWeight="Bold" /><Run Text=" (v4.4.1) for structured diagnostic logging." />
+                        <Run Text="Uses " /><Run Text="Serilog" FontWeight="Bold" /><Run Text=" (v4.4.2) for structured diagnostic logging." />
                     </TextBlock>
                     <Button
                         Classes="link"

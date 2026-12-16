@@ -113,10 +113,15 @@ internal class BugReportService
         // read is a user-data problem (truncated or damaged download), not an app bug. The same
         // wording covers an Alcohol .mdf that does not match its descriptor's track layout.
         "not a whole number of",
-        // A GDI whose first line declares fewer tracks than the file lists (or more) is a malformed
-        // user descriptor; the app now rejects it before either encoder sees it.
+        // A GDI whose first line declares fewer tracks than the file lists (or more), or whose
+        // track entries cannot be read as a consecutive 1..N list, is a malformed user descriptor;
+        // the app now rejects it before either encoder sees it.
         "out of expected range of",
         "GDI's first line declares",
+        "the GDI file is empty",
+        "is not a track count",
+        "the GDI lists no track entries",
+        "the GDI's track entries are not numbered",
         "could not validate referenced files",
         "The file or directory is corrupted and unreadable",
         "Retry via temp failed",
@@ -153,6 +158,17 @@ internal class BugReportService
         // File move failures after conversion are environment issues (locked files, permissions).
         "Failed to move temp output to destination",
         "Failed to move CHDSharp output to destination",
+        // Moving failed inputs to the Failed folder is a user action; an already-moved file, a
+        // set that references a file outside its folder or a locked destination is not an app bug.
+        "Could not move '",
+        "is already in the Failed folder",
+        "is already in that folder",
+        "failed file(s) could not be moved",
+        "Could not move the failed files",
+        // Best-effort temp sample ZIP cleanup and checksum report writes on a locked/read-only
+        // destination are environment conditions, not application defects.
+        "Could not delete the temporary sample ZIP",
+        "Could not write the checksum report",
         // Two inputs in one batch can resolve to the same CHD when an archive's contents are not
         // known at the collision preflight. The batch keeps the first product and warns about the
         // duplicate, which is the intended behaviour, not an app bug.

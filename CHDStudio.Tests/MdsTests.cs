@@ -995,6 +995,25 @@ public class MdsTests : IDisposable
     }
 
     [Fact]
+    public void MixedCookedAndRawTracksAreNotClassifiedAsACookedCd()
+    {
+        // A disc can put a 2048-byte cooked data track beside plain 2352-byte audio; classifying
+        // it from the first track alone would write a MODE1/2048 cue for the whole image.
+        var mds = WriteMds(
+            "Mixed.mds",
+            0x00,
+            new TrackSpec(0xAA, 1, 2048, 0, Length: 4),
+            new TrackSpec(0xA9, 2, 2352, 4, Length: 4)
+        );
+
+        var disc = MdsParser.Parse(mds);
+
+        Assert.False(disc.IsCookedCd);
+        Assert.False(disc.IsPlainRawCd);
+        Assert.False(disc.IsDvdImage);
+    }
+
+    [Fact]
     public async Task CookedCdIsCuedAsMode1At2048Bytes()
     {
         // CD media with 2048-byte sectors is a cooked data disc, not a DVD: it needs a MODE1/2048 cue.

@@ -88,6 +88,7 @@ internal static class WavHeaderSanitizer
             // The encoders consume the 16 mandatory fmt fields and then skip size - 16, landing on
             // the next chunk header. Mirroring that keeps this walk aligned with what they parse.
             offset += fmtSize;
+            if ((fmtSize & 1) != 0) offset++;
             if (offset >= fileLength) return false;
 
             if (!TryFindChunk(stream, ref offset, fileLength, "data", out declaredDataLength))
@@ -265,6 +266,7 @@ internal static class WavHeaderSanitizer
             if (string.Equals(fourCc, wantedFourCc, StringComparison.Ordinal)) return true;
 
             offset += chunkSize;
+            if ((chunkSize & 1) != 0) offset++;
             if (offset >= fileLength) return false;
         }
     }

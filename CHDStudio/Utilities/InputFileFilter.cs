@@ -32,6 +32,11 @@ internal static class InputFileFilter
         StringComparer.OrdinalIgnoreCase
     );
 
+    /// <summary>Path comparer matching the host file system's case sensitivity.</summary>
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+
     /// <summary>
     ///     Returns the raw data files in <paramref name="files" /> that are already covered by a
     ///     descriptor in the same directory, and so must not be converted separately.
@@ -48,7 +53,7 @@ internal static class InputFileFilter
         foreach (
             var group in files.GroupBy(
                 static f => Path.GetDirectoryName(f) ?? string.Empty,
-                StringComparer.OrdinalIgnoreCase
+                PathComparer
             )
         )
         {
@@ -65,7 +70,7 @@ internal static class InputFileFilter
             if (dataFiles.Count == 0) continue;
 
             // Descriptor text is only read when a base-name match did not already settle it.
-            var descriptorText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var descriptorText = new Dictionary<string, string>(PathComparer);
 
             foreach (var dataFile in dataFiles)
             {
@@ -141,7 +146,7 @@ internal static class InputFileFilter
 
         var suppressed = new HashSet<string>(
             suppressions.Select(static s => s.DataFile),
-            StringComparer.OrdinalIgnoreCase
+            PathComparer
         );
 
         foreach (var suppression in suppressions)
@@ -175,11 +180,11 @@ internal static class InputFileFilter
                     Path.GetExtension(f).Equals(FileExtensions.Cue, StringComparison.OrdinalIgnoreCase)
                 )
                 .Select(static f => GetDescriptorKey(f)),
-            StringComparer.OrdinalIgnoreCase
+            PathComparer
         );
         if (cueKeys.Count == 0) return files;
 
-        var suppressed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var suppressed = new HashSet<string>(PathComparer);
         foreach (
             var file in files.Where(file =>
                 Path.GetExtension(file)
@@ -225,14 +230,14 @@ internal static class InputFileFilter
     internal static List<string> RemoveRarVolumeParts(IEnumerable<string> files, Action<string>? onLog)
     {
         var ordered = files.ToList();
-        var suppressed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var suppressed = new HashSet<string>(PathComparer);
 
         foreach (
             var directoryGroup in ordered
                 .Where(static f => RarVolumeSet.TryGetPartInfo(f, out _, out _))
                 .GroupBy(
                     static f => Path.GetDirectoryName(f) ?? string.Empty,
-                    StringComparer.OrdinalIgnoreCase
+                    PathComparer
                 )
         )
         {
@@ -243,7 +248,7 @@ internal static class InputFileFilter
                         RarVolumeSet.TryGetPartInfo(f, out var setBaseName, out _);
                         return setBaseName;
                     },
-                    StringComparer.OrdinalIgnoreCase
+                    PathComparer
                 )
             )
             {
@@ -265,7 +270,7 @@ internal static class InputFileFilter
 
                 foreach (var part in parts)
                 {
-                    if (string.Equals(part.File, keeper, StringComparison.OrdinalIgnoreCase))
+                    if (PathComparer.Equals(part.File, keeper))
                         continue;
 
                     suppressed.Add(part.File);
@@ -294,7 +299,7 @@ internal static class InputFileFilter
         return
         [
             .. files
-                .GroupBy(outputPathSelector, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(outputPathSelector, PathComparer)
                 .Where(static g => g.Count() > 1)
         ];
     }
@@ -320,7 +325,7 @@ internal static class InputFileFilter
             return (all, []);
 
         var skipped = new List<SkippedDuplicate>();
-        var skippedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var skippedFiles = new HashSet<string>(PathComparer);
 
         foreach (var collision in collisions)
         {

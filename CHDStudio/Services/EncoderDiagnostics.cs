@@ -46,12 +46,24 @@ internal static class EncoderDiagnostics
     {
         if (string.IsNullOrWhiteSpace(context)) return message;
 
-        var suffix = context + "]";
         var maxSuffix = MaxMessageLength - message.Length - DiagnosticsMarker.Length;
-        if (maxSuffix > 4 && suffix.Length > maxSuffix)
+        if (maxSuffix < 5) return TruncateMessage(message);
+
+        var suffix = context + "]";
+        if (suffix.Length > maxSuffix)
             suffix = suffix[..(maxSuffix - 4)] + "...]";
 
         return message + DiagnosticsMarker + suffix;
+    }
+
+    /// <summary>Truncates a message that leaves no room for a diagnostic suffix.</summary>
+    /// <param name="message">Message to cap.</param>
+    /// <returns>A message no longer than <see cref="MaxMessageLength" /> characters.</returns>
+    private static string TruncateMessage(string message)
+    {
+        if (message.Length <= MaxMessageLength) return message;
+
+        return message[..(MaxMessageLength - 3)] + "...";
     }
 
     /// <summary>Describes an input file by name and size for diagnostics.</summary>
