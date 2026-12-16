@@ -2,7 +2,7 @@
 #
 # Cut a release by pushing a tag that matches the version in
 # CHDStudio/CHDStudio.csproj, e.g.:
-#   git tag release_3.16.0 && git push origin release_3.16.0
+#   git tag release_3.21.1 && git push origin release_3.21.1
 #
 # Artifacts:
 #   * release_<version>_win-<arch>.zip   (Windows portable)
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to release, e.g. release_3.16.0
+        description: Existing tag to release, e.g. release_3.21.1
         required: true
         type: string
 
@@ -176,9 +176,9 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive -LiteralPath "dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}.zip" -DestinationPath verify
-          $required = @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman.exe', '7za.exe')
+          $required = @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman.exe', '7za.exe', 'av_libglesv2.dll', 'libHarfBuzzSharp.dll', 'libSkiaSharp.dll')
           if ('${{ matrix.rid }}' -eq 'win-arm64') {
-              $required = @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman_arm64.exe', '7za_arm64.exe')
+              $required = @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman_arm64.exe', '7za_arm64.exe', 'av_libglesv2.dll', 'libHarfBuzzSharp.dll', 'libSkiaSharp.dll')
           }
           foreach ($name in $required) {
               if (-not (Test-Path -LiteralPath "verify/$name")) { throw "Release bundle is missing $name" }

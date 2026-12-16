@@ -165,6 +165,7 @@ internal class UpdateService
             )
             {
                 onLog("Latest release is invalid, draft, or prerelease. Skipping.");
+                onStatusUpdate("Update check skipped");
                 return;
             }
 
@@ -182,6 +183,7 @@ internal class UpdateService
                 onLog(
                     $"Could not compare versions. Current: {currentVersion}, Remote: {remoteVersionString}"
                 );
+                onStatusUpdate("Update check skipped (version)");
                 return;
             }
 

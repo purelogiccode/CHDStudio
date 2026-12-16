@@ -304,9 +304,9 @@ public class BugReportServiceTests
         "Alone In The Dark - The New Nightmare CD1.iso: this file is already a CHD. Copy it to the output folder rather than converting it.")]
     [InlineData("CRITICAL ERROR: The following required component is missing")]
     [InlineData("Failed to record usage statistics")]
-    [InlineData("Not a valid CHD file")]
-    [InlineData("Invalid or corrupt data")]
-    [InlineData("Cannot open file")]
+    [InlineData("Explorer: Not a valid CHD file")]
+    [InlineData("Explorer: Invalid or corrupt data")]
+    [InlineData("Explorer: Cannot open file")]
     [InlineData(@"Partial extraction: 1 file(s) remain in temp directory: C:\temp\x")]
     [InlineData("Fatal error occurred: 1")]
     [InlineData("Unhandled exception: cannot create std::vector larger than max_size()")]
@@ -496,6 +496,9 @@ public class BugReportServiceTests
     )]
     [InlineData(@"The selected parent CHD does not exist: D:\roms\parent.chd")]
     [InlineData(@"The selected parent is not a readable CHD (File not found): D:\roms\parent.chd")]
+    [InlineData(
+        "The selected parent CHD does not match the parent hash stored in the child header. Verification may fail."
+    )]
     [InlineData("Unsupported AVI audio format (PCM 8/16-bit required, got 24-bit)")]
     [InlineData(
         " Uncompressed output is not supported for laserdisc images; using the compatible codec set instead."
@@ -566,6 +569,15 @@ public class BugReportServiceTests
     // A recovered verification failure from the compatible-codec retry is reported as well.
     [InlineData(
         " CHDSHARP: the CHD created for 'game.iso' failed verification (Header/map read failed (Decompression failed)); the compatible-codec retry produced a valid CHD. [encoder diagnostics: encoder=CHDSharp 1.7.5.0; command=createdvd]"
+    )]
+    [InlineData(
+        " CHDSHARP: the CHD created for 'game.iso' failed verification (Invalid or corrupt data); the compatible-codec retry produced a valid CHD. [encoder diagnostics: encoder=CHDSharp 1.7.5.0; command=createdvd]"
+    )]
+    [InlineData(
+        " CHDSHARP: the CHD created for 'game.iso' failed verification (Not a valid CHD file); the compatible-codec retry produced a valid CHD. [encoder diagnostics: encoder=CHDSharp 1.7.5.0; command=createdvd]"
+    )]
+    [InlineData(
+        " CHDSharp produced an unusable CHD for 'game.iso': Invalid or corrupt data; the compatible-codec retry also failed: Cannot open file. [encoder diagnostics: encoder=CHDSharp 1.7.5.0; command=createdvd]"
     )]
     [InlineData("Unhandled Exception from AppDomain.UnhandledException")]
     [InlineData("Unhandled Exception from Dispatcher.UnhandledException")]

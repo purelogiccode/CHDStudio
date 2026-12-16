@@ -14,8 +14,16 @@ internal sealed class FileWatcherService : IDisposable
     private const int MaxFileHistory = 1000;
     private const int BufferSize = 65536;
 
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+
     private readonly ConcurrentDictionary<string, FileEventRecord> _lastEventByFile = new(
-        StringComparer.OrdinalIgnoreCase
+        PathComparer
     );
 
     private readonly Lock _historyLock = new();
@@ -257,8 +265,8 @@ internal sealed class FileWatcherService : IDisposable
             ? folderPath
             : folderPath + Path.DirectorySeparatorChar;
 
-        return filePath.StartsWith(folderWithSep, StringComparison.OrdinalIgnoreCase)
-               || string.Equals(filePath, folderPath, StringComparison.OrdinalIgnoreCase);
+        return filePath.StartsWith(folderWithSep, PathComparison)
+               || string.Equals(filePath, folderPath, PathComparison);
     }
 
     /// <summary>

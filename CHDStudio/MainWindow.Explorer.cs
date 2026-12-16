@@ -357,8 +357,14 @@ internal partial class MainWindow
             {
                 LogMessage($"Explorer: detected {detection}");
                 var detectedType = ChdPlatformMapping.ToConsoleType(detection.Platform);
+                var parserItems =
+                    ExplorerParserComboBox.ItemsSource?.Cast<ConsoleTypeInfo>().ToList()
+                    ?? ConsoleTypeRegistry.All
+                        .GroupBy(static entry => entry.Type)
+                        .Select(static group => group.Last())
+                        .ToList();
                 var detectedParser = detectedType is { } type
-                    ? ConsoleTypeRegistry.All.FirstOrDefault(entry => entry.Type == type)
+                    ? parserItems.FirstOrDefault(entry => entry.Type == type)
                     : null;
                 if (
                     detectedParser is not null

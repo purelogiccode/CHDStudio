@@ -429,23 +429,38 @@ internal static class GameFileParser
                 foreach (var line in decoded)
                 {
                     var trimmedLine = line.Trim();
+                    string? referencedName = null;
                     if (
                         TryGetFileNameFromFileLine(trimmedLine, out var fileName)
                         && fileName is not null
                     )
                     {
-                        if (
-                            onDiskFiles.Any(f =>
-                                string.Equals(
-                                    Path.GetFileName(f),
-                                    fileName,
-                                    StringComparison.OrdinalIgnoreCase
-                                )
+                        referencedName = fileName;
+                    }
+                    else if (
+                        TryGetTocFileNameAndTail(trimmedLine, out var tocFileName, out _)
+                        && tocFileName is not null
+                    )
+                    {
+                        referencedName = tocFileName;
+                    }
+
+                    if (referencedName is null) continue;
+                    var normalizedName = OperatingSystem.IsWindows()
+                        ? referencedName
+                        : referencedName.Replace('\\', '/');
+                    var baseName = Path.GetFileName(normalizedName);
+                    if (
+                        onDiskFiles.Any(f =>
+                            string.Equals(
+                                Path.GetFileName(f),
+                                baseName,
+                                StringComparison.OrdinalIgnoreCase
                             )
                         )
-                        {
-                            score += 10;
-                        }
+                    )
+                    {
+                        score += 10;
                     }
                 }
             }
@@ -603,7 +618,9 @@ internal static class GameFileParser
     /// <returns>The resolved path.</returns>
     private static string ResolveReferencedPath(string directory, string fileName)
     {
-        return Path.IsPathRooted(fileName) ? fileName : Path.Join(directory, fileName);
+        var normalized =
+            OperatingSystem.IsWindows() ? fileName : fileName.Replace('\\', '/');
+        return Path.IsPathRooted(normalized) ? normalized : Path.Join(directory, normalized);
     }
 
     /// <summary>

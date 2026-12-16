@@ -270,7 +270,9 @@ internal sealed class ChdExplorerService : IDisposable
         while (offset < entry.Size)
         {
             token.ThrowIfCancellationRequested();
-            var read = _container.ReadFile(entry, offset, buffer, 0, buffer.Length);
+            var remaining = entry.Size - offset;
+            var toRead = (int)Math.Min((ulong)buffer.Length, remaining);
+            var read = _container.ReadFile(entry, offset, buffer, 0, toRead);
             if (read <= 0) break;
 
             output.Write(buffer, 0, read);

@@ -44,7 +44,10 @@ internal partial class MainWindow
                 };
 
                 var files = Directory
-                    .GetFiles(inputFolder, "*.chd", options)
+                    .GetFiles(inputFolder, "*", options)
+                    .Where(f =>
+                        Path.GetExtension(f).Equals(".chd", StringComparison.OrdinalIgnoreCase)
+                    )
                     .Select(f => new FileItem
                     {
                         FileName = Path.GetRelativePath(inputFolder, f),
@@ -546,19 +549,10 @@ internal partial class MainWindow
                 }
             }
 
-            if (File.Exists(destination))
-            {
-                var deleted = await RetryingFileOperations
-                    .TryDeleteAsync(destination, token)
-                    .ConfigureAwait(false);
-                if (!deleted)
-                    throw new IOException($"Could not replace '{destination}'.");
-            }
-
             var moved = await RetryingFileOperations
-                .TryMoveAsync(staging, destination, token)
+                .TryMoveAsync(staging, destination, token, overwrite: true)
                 .ConfigureAwait(false);
-            if (!moved)
+            if (!moved || !File.Exists(destination))
                 throw new IOException($"Could not move the recompressed CHD to '{destination}'.");
 
             LogMessage($" Recompressed: {Path.GetFileName(destination)}");

@@ -188,6 +188,9 @@ try {
 
         $issPath = Join-Path $repoRoot 'packaging\windows\CHDStudio.iss'
         $setupPath = Join-Path $outputDir "release_${Version}_${Rid}-setup.exe"
+        if (Test-Path -LiteralPath $setupPath) {
+            Remove-Item -LiteralPath $setupPath -Force
+        }
         $isccArgs = @(
             "/DAppVersion=$Version"
             "/DRid=$Rid"

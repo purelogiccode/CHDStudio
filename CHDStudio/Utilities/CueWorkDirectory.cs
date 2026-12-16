@@ -266,11 +266,11 @@ internal static class CueWorkDirectory
         CancellationToken token
     )
     {
-        var normalized = await CueNormalizer
-            .NormalizeAsync(cuePath, token, TransformRelative)
-            .ConfigureAwait(false);
         try
         {
+            var normalized = await CueNormalizer
+                .NormalizeAsync(cuePath, token, TransformRelative)
+                .ConfigureAwait(false);
             if (
                 normalized.UnresolvedNames.Count > 0
                 || normalized.References.Any(r =>
@@ -280,6 +280,12 @@ internal static class CueWorkDirectory
             {
                 return null;
             }
+
+            var workCue = GetWorkDescriptorPath(workDir, cuePath);
+            await CueNormalizer
+                .WriteCanonicalCueAsync(workCue, normalized, token)
+                .ConfigureAwait(false);
+            return workCue;
         }
         catch (ArgumentException)
         {
@@ -287,12 +293,6 @@ internal static class CueWorkDirectory
             // decline the in-place fast path so the caller falls back to the copy-based path.
             return null;
         }
-
-        var workCue = GetWorkDescriptorPath(workDir, cuePath);
-        await CueNormalizer
-            .WriteCanonicalCueAsync(workCue, normalized, token)
-            .ConfigureAwait(false);
-        return workCue;
 
         // Rewrite the cue so its FILE lines reference each bin via a path relative to the
         // work directory (chdman prepends the cue's directory to every FILE name, so the

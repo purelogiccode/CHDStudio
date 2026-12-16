@@ -1370,6 +1370,21 @@ internal partial class MainWindow : Window, IDisposable
                 return;
             }
 
+            if (
+                selectedFiles.Any(file =>
+                    !PathUtils.IsSameOrInsideDirectory(
+                        inputFolder,
+                        Path.GetDirectoryName(file)
+                    )
+                )
+            )
+            {
+                ShowError(
+                    "The file list is still updating for the selected folder. Wait for the scan to finish and try again."
+                );
+                return;
+            }
+
             // Extracting into the source folder is allowed and needs no warning: an extraction whose
             // output would replace existing files of the same name is diverted into a subfolder
             // instead (see ExtractChdAsync), so nothing is overwritten and nothing is asked.
@@ -1657,7 +1672,10 @@ internal partial class MainWindow : Window, IDisposable
                 };
 
                 var files = Directory
-                    .GetFiles(inputFolder, "*.chd", options)
+                    .GetFiles(inputFolder, "*", options)
+                    .Where(f =>
+                        Path.GetExtension(f).Equals(".chd", StringComparison.OrdinalIgnoreCase)
+                    )
                     .Where(f =>
                     {
                         if (!includeSub) return true;
@@ -1739,7 +1757,10 @@ internal partial class MainWindow : Window, IDisposable
                 };
 
                 var files = Directory
-                    .GetFiles(inputFolder, "*.chd", options)
+                    .GetFiles(inputFolder, "*", options)
+                    .Where(f =>
+                        Path.GetExtension(f).Equals(".chd", StringComparison.OrdinalIgnoreCase)
+                    )
                     .Where(f =>
                     {
                         if (!includeSub) return true;
@@ -2080,6 +2101,7 @@ internal partial class MainWindow : Window, IDisposable
             try
             {
                 ProgressBar.IsIndeterminate = isSet;
+                ProgressBar.Maximum = Math.Max(totalBytes, 1);
                 ProgressBar.Value = 0;
                 ProgressText.Text = isSet
                     ? "Preparing diagnostic sample ZIP..."
@@ -2105,7 +2127,15 @@ internal partial class MainWindow : Window, IDisposable
                     reason,
                     note,
                     progress,
-                    token
+                    token,
+                    uploadLength =>
+                    {
+                        ProgressBar.IsIndeterminate = false;
+                        ProgressBar.Maximum = Math.Max(uploadLength, 1);
+                        ProgressBar.Value = 0;
+                        ProgressText.Text = "Uploading diagnostic sample...";
+                        UpdateStatusBarMessage(ProgressText.Text);
+                    }
                 );
 
                 LogMessage($" Diagnostic sample submitted: {result.FileName} (id {result.Id}).");
@@ -2193,13 +2223,17 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="note">Optional note recorded with the sample.</param>
     /// <param name="progress">Optional upload progress receiver.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="onUploadFileReady">
+    ///     Optional callback receiving the final upload file size before the HTTP upload starts.
+    /// </param>
     /// <returns>The uploaded sample id and file name.</returns>
     private async Task<(Guid Id, string FileName)> UploadDiagnosticSampleSetAsync(
         IReadOnlyList<(string FullPath, string EntryName)> uploadSet,
         string reason,
         string? note,
         IProgress<SampleUploadProgress>? progress,
-        CancellationToken token
+        CancellationToken token,
+        Action<long>? onUploadFileReady = null
     )
     {
         var isSet = uploadSet.Count > 1;
@@ -2236,6 +2270,18 @@ internal partial class MainWindow : Window, IDisposable
                 );
                 uploadPath = temporaryZip;
             }
+
+            long uploadLength;
+            try
+            {
+                uploadLength = new FileInfo(uploadPath).Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                uploadLength = 0;
+            }
+
+            onUploadFileReady?.Invoke(uploadLength);
 
             return await SampleUploadService.UploadAsync(
                 uploadPath,
@@ -2277,7 +2323,12 @@ internal partial class MainWindow : Window, IDisposable
         CancellationToken token
     )
     {
-        if (!_uiInitialized || string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
+        if (
+            !_uiInitialized
+            || token.IsCancellationRequested
+            || string.IsNullOrWhiteSpace(fullPath)
+            || !File.Exists(fullPath)
+        )
             return;
 
         string normalizedPath;
@@ -2290,7 +2341,7 @@ internal partial class MainWindow : Window, IDisposable
             return;
         }
 
-        if (!_offeredDiagnosticSamples.Add(normalizedPath)) return;
+        if (_offeredDiagnosticSamples.Contains(normalizedPath)) return;
 
         List<(string FullPath, string EntryName)> uploadSet;
         try
@@ -2299,7 +2350,7 @@ internal partial class MainWindow : Window, IDisposable
         }
         catch (OperationCanceledException)
         {
-            throw;
+            return;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -2311,7 +2362,8 @@ internal partial class MainWindow : Window, IDisposable
 
         if (uploadSet.Count == 0 || !File.Exists(fullPath)) return;
         var totalBytes = GetDiagnosticUploadSetBytes(uploadSet);
-        if (totalBytes <= 0) return;
+        if (totalBytes <= 0 || token.IsCancellationRequested) return;
+        if (!_offeredDiagnosticSamples.Add(normalizedPath)) return;
         var isSet = uploadSet.Count > 1;
         var sizeDescription = isSet
             ? $"{ChdExplorerItem.FormatSize((ulong)totalBytes)} across {uploadSet.Count} files"
@@ -2334,6 +2386,8 @@ internal partial class MainWindow : Window, IDisposable
             LogMessage($" Diagnostic sample not submitted for '{Path.GetFileName(fullPath)}'.");
             return;
         }
+
+        if (token.IsCancellationRequested) return;
 
         var previousText = ProgressText.Text ?? string.Empty;
         var previousMaximum = ProgressBar.Maximum;
@@ -2370,7 +2424,15 @@ internal partial class MainWindow : Window, IDisposable
                 sampleReason,
                 sampleNote,
                 progress,
-                token
+                token,
+                uploadLength =>
+                {
+                    ProgressBar.IsIndeterminate = false;
+                    ProgressBar.Maximum = Math.Max(uploadLength, 1);
+                    ProgressBar.Value = 0;
+                    ProgressText.Text = "Uploading diagnostic sample...";
+                    UpdateStatusBarMessage(ProgressText.Text);
+                }
             );
             LogMessage($" Diagnostic sample submitted: {result.FileName} (id {result.Id}).");
             await ShowMessageBoxAsync(
@@ -2382,10 +2444,9 @@ internal partial class MainWindow : Window, IDisposable
                 MessageBoxImage.Information
             );
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             LogMessage(" Diagnostic sample upload canceled.");
-            throw;
         }
         catch (SampleUploadException ex)
         {
@@ -2393,7 +2454,7 @@ internal partial class MainWindow : Window, IDisposable
                 $" Diagnostic sample upload failed for '{Path.GetFileName(fullPath)}': {ex.Message}"
             );
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             LogMessage(
                 $" Diagnostic sample upload failed for '{Path.GetFileName(fullPath)}': {ex.Message}"
@@ -2480,6 +2541,21 @@ internal partial class MainWindow : Window, IDisposable
             if (selectedFiles.Length == 0)
             {
                 ShowError("No files selected for conversion.");
+                return;
+            }
+
+            if (
+                selectedFiles.Any(file =>
+                    !PathUtils.IsSameOrInsideDirectory(
+                        inputFolder,
+                        Path.GetDirectoryName(file)
+                    )
+                )
+            )
+            {
+                ShowError(
+                    "The file list is still updating for the selected folder. Wait for the scan to finish and try again."
+                );
                 return;
             }
 
@@ -2649,6 +2725,21 @@ internal partial class MainWindow : Window, IDisposable
             if (selectedFiles.Length == 0)
             {
                 ShowError("No files selected for verification.");
+                return;
+            }
+
+            if (
+                selectedFiles.Any(file =>
+                    !PathUtils.IsSameOrInsideDirectory(
+                        inputFolder,
+                        Path.GetDirectoryName(file)
+                    )
+                )
+            )
+            {
+                ShowError(
+                    "The file list is still updating for the selected folder. Wait for the scan to finish and try again."
+                );
                 return;
             }
 
@@ -3214,6 +3305,7 @@ internal partial class MainWindow : Window, IDisposable
             UpdateStatsDisplay();
             UpdateProcessingTimeDisplay();
             UpdateWriteSpeedFromPerformanceCounter();
+            token.ThrowIfCancellationRequested();
         }
 
         _conversionOutputBytes = GetProducedChdBytes();
@@ -3606,7 +3698,8 @@ internal partial class MainWindow : Window, IDisposable
                     forceCd,
                     resolved.ForceDvd || forceDvd,
                     timeoutMinutes,
-                    token
+                    token,
+                    sourceInputFile: inputFile
                 );
 
                 return await HandleConversionResultAsync(
@@ -3749,7 +3842,8 @@ internal partial class MainWindow : Window, IDisposable
                 forceDvd,
                 timeoutMinutes,
                 token,
-                originalName
+                originalName,
+                inputFile
             );
 
             // Fallback: If direct conversion failed and we haven't already extracted to temp (i.e. it was a direct file attempt),
@@ -4825,7 +4919,11 @@ internal partial class MainWindow : Window, IDisposable
             token
         );
         if (!result.Success)
+        {
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+                LogError($" {result.ErrorMessage}");
             return false;
+        }
 
         var fileToProcess = result.FilePath;
         UpdateWriteSpeedDisplay(0);
@@ -4845,7 +4943,8 @@ internal partial class MainWindow : Window, IDisposable
             forceDvd,
             timeoutMinutes,
             token,
-            originalName
+            originalName,
+            inputFile
         );
         return await HandleConversionResultAsync(
             success,
@@ -5022,7 +5121,8 @@ internal partial class MainWindow : Window, IDisposable
                     forceCd,
                     forceDvd,
                     timeoutMinutes,
-                    token
+                    token,
+                    inputFile
                 );
             }
             else if (
@@ -5041,7 +5141,8 @@ internal partial class MainWindow : Window, IDisposable
                     forceCd,
                     forceDvd,
                     timeoutMinutes,
-                    token
+                    token,
+                    inputFile
                 );
             }
             else if (extractedExt.Equals(FileExtensions.Isz, StringComparison.OrdinalIgnoreCase))
@@ -5059,7 +5160,8 @@ internal partial class MainWindow : Window, IDisposable
                     forceCd,
                     forceDvd,
                     timeoutMinutes,
-                    token
+                    token,
+                    inputFile
                 );
             }
             else
@@ -5072,7 +5174,8 @@ internal partial class MainWindow : Window, IDisposable
                     forceCd,
                     forceDvd,
                     timeoutMinutes,
-                    token
+                    token,
+                    sourceInputFile: inputFile
                 );
             }
 
@@ -5094,7 +5197,8 @@ internal partial class MainWindow : Window, IDisposable
                     forceCd,
                     forceDvd,
                     timeoutMinutes,
-                    token
+                    token,
+                    sourceInputFile: inputFile
                 );
             }
 
@@ -5307,7 +5411,8 @@ internal partial class MainWindow : Window, IDisposable
                 forceCd,
                 forceDvd,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile: inputFile
             );
             if (!converted) allSucceeded = false;
         }
@@ -5456,7 +5561,8 @@ internal partial class MainWindow : Window, IDisposable
             forceCd,
             resolved.ForceDvd || forceDvd,
             timeoutMinutes,
-            token
+            token,
+            sourceInputFile: inputFile
         );
 
         return await HandleConversionResultAsync(
@@ -5764,7 +5870,8 @@ internal partial class MainWindow : Window, IDisposable
                 false,
                 true,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile: inputFile
             )
             : await ConvertToChdAsync(
                 chdmanPath,
@@ -5774,7 +5881,8 @@ internal partial class MainWindow : Window, IDisposable
                 forceCd,
                 forceDvd,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile: inputFile
             );
 
         if (!success)
@@ -5836,6 +5944,7 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="forceDvd">Force the DVD verb.</param>
     /// <param name="timeoutMinutes">Per-file timeout, or null for none.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="sourceInputFile">User-selected source path for diagnostics and samples.</param>
     private async Task<bool> ConvertIszViaImageAsync(
         string chdmanPath,
         string iszPath,
@@ -5846,7 +5955,8 @@ internal partial class MainWindow : Window, IDisposable
         bool forceCd,
         bool forceDvd,
         int? timeoutMinutes,
-        CancellationToken token
+        CancellationToken token,
+        string? sourceInputFile = null
     )
     {
         var name = Path.GetFileName(iszPath);
@@ -5879,7 +5989,8 @@ internal partial class MainWindow : Window, IDisposable
             forceCd,
             resolved.ForceDvd || forceDvd,
             timeoutMinutes,
-            token
+            token,
+            sourceInputFile: sourceInputFile ?? iszPath
         );
     }
 
@@ -5973,6 +6084,7 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="forceDvd">Whether to force the createdvd verb.</param>
     /// <param name="timeoutMinutes">Per-file timeout in minutes, or null for none.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="sourceInputFile">User-selected source path for diagnostics and samples.</param>
     /// <returns>True when the file was converted successfully.</returns>
     private async Task<bool> ConvertMdsViaCueAsync(
         string chdmanPath,
@@ -5984,7 +6096,8 @@ internal partial class MainWindow : Window, IDisposable
         bool forceCd,
         bool forceDvd,
         int? timeoutMinutes,
-        CancellationToken token
+        CancellationToken token,
+        string? sourceInputFile = null
     )
     {
         MdsDisc disc;
@@ -6065,7 +6178,8 @@ internal partial class MainWindow : Window, IDisposable
                 false,
                 true,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile: sourceInputFile ?? mdsPath
             )
             : await ConvertToChdAsync(
                 chdmanPath,
@@ -6075,7 +6189,8 @@ internal partial class MainWindow : Window, IDisposable
                 forceCd,
                 forceDvd,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile: sourceInputFile ?? mdsPath
             );
     }
 
@@ -6093,6 +6208,7 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="forceDvd">Force the createdvd verb.</param>
     /// <param name="timeoutMinutes">Per-file timeout, or null for none.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="sourceInputFile">User-selected source path for diagnostics and samples.</param>
     private async Task<bool> ConvertCcdViaCueAsync(
         string chdmanPath,
         string ccdPath,
@@ -6103,7 +6219,8 @@ internal partial class MainWindow : Window, IDisposable
         bool forceCd,
         bool forceDvd,
         int? timeoutMinutes,
-        CancellationToken token
+        CancellationToken token,
+        string? sourceInputFile = null
     )
     {
         var tempDir = PathUtils.GetBestTempDirectory(ccdPath, outputFolder, TempDirPrefix);
@@ -6130,7 +6247,8 @@ internal partial class MainWindow : Window, IDisposable
                 forceCd,
                 forceDvd,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile
             );
         }
         catch (OperationCanceledException)
@@ -6157,7 +6275,8 @@ internal partial class MainWindow : Window, IDisposable
         bool forceCd,
         bool forceDvd,
         int? timeoutMinutes,
-        CancellationToken token
+        CancellationToken token,
+        string? sourceInputFile = null
     )
     {
         LogMessage($"CCDSharp: Converting {Path.GetFileName(ccdPath)}");
@@ -6176,7 +6295,8 @@ internal partial class MainWindow : Window, IDisposable
             forceCd,
             forceDvd,
             timeoutMinutes,
-            token
+            token,
+            sourceInputFile: sourceInputFile ?? ccdPath
         );
     }
 
@@ -6329,6 +6449,7 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="timeoutMinutes">Per-file timeout in minutes, or null for none.</param>
     /// <param name="token">Cancellation token.</param>
     /// <param name="originalName">File name used in log messages.</param>
+    /// <param name="sourceInputFile">User-selected source path for diagnostics and samples.</param>
     /// <returns>True when the conversion succeeded.</returns>
     private async Task<bool> TryDirectConversionAsync(
         string chdmanPath,
@@ -6339,7 +6460,8 @@ internal partial class MainWindow : Window, IDisposable
         bool forceDvd,
         int? timeoutMinutes,
         CancellationToken token,
-        string originalName
+        string originalName,
+        string? sourceInputFile = null
     )
     {
         try
@@ -6352,7 +6474,8 @@ internal partial class MainWindow : Window, IDisposable
                 forceCd,
                 forceDvd,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile: sourceInputFile
             );
         }
         catch (Exception ex) when (!IsCancellationException(ex))
@@ -6574,7 +6697,8 @@ internal partial class MainWindow : Window, IDisposable
                 forceCd,
                 forceDvd,
                 timeoutMinutes,
-                token
+                token,
+                sourceInputFile: inputFile
             );
         }
         catch (Exception ex) when (!IsCancellationException(ex))
@@ -6861,21 +6985,13 @@ internal partial class MainWindow : Window, IDisposable
                 destFile = Path.Combine(targetFolder, Path.GetFileName(sourceFile));
             }
 
-            // Delete destination if it already exists
-            if (File.Exists(destFile))
-            {
-                var deleted = await RetryingFileOperations
-                    .TryDeleteAsync(destFile, token)
-                    .ConfigureAwait(false);
-                if (!deleted) throw new IOException($"Could not delete existing destination '{destFile}'.");
-            }
-
             // The file may still be held open (antivirus, file indexer) right after verification,
-            // so retry transient lock failures before giving up.
+            // so retry transient lock failures before giving up. Overwrite atomically so a failed
+            // move never leaves the existing destination deleted.
             var moved = await RetryingFileOperations
-                .TryMoveAsync(sourceFile, destFile, token)
+                .TryMoveAsync(sourceFile, destFile, token, overwrite: true)
                 .ConfigureAwait(false);
-            if (!moved)
+            if (!moved || !File.Exists(destFile))
             {
                 throw new IOException(
                     $"Could not move '{sourceFile}' to '{destFile}' after retries."
@@ -7716,6 +7832,10 @@ internal partial class MainWindow : Window, IDisposable
     ///     Whether this attempt was forced into an ASCII-safe temporary directory after chdman
     ///     failed to create its output file next to the destination.
     /// </param>
+    /// <param name="sourceInputFile">
+    ///     The user-selected source path when <paramref name="inputFile" /> is an internal prepared
+    ///     copy, generated cue or extracted member; used for diagnostics and diagnostic samples.
+    /// </param>
     /// <returns>True when the file was converted successfully.</returns>
     private async Task<bool> ConvertToChdAsync(
         string chdmanPath,
@@ -7727,7 +7847,8 @@ internal partial class MainWindow : Window, IDisposable
         int? timeoutMinutes,
         CancellationToken token,
         int recursionDepth = 0,
-        bool retryInSafeTempDirectory = false
+        bool retryInSafeTempDirectory = false,
+        string? sourceInputFile = null
     )
     {
         // An .img or .bin sitting next to a .cue of the same name is the data half of a cue/bin
@@ -7863,6 +7984,7 @@ internal partial class MainWindow : Window, IDisposable
         string? asciiOutputFile = null;
         var originalInputFile = inputFile;
         var originalOutputFile = outputFile;
+        var diagnosticInputFile = sourceInputFile ?? inputFile;
         uint? chdSharpHunkOverride = pspHunk ? 2048u : null;
         var (chdSharpHunkBytes, chdSharpUnitBytes) = ChdSharpEncoderService.ResolveGeometry(
             command,
@@ -7876,8 +7998,8 @@ internal partial class MainWindow : Window, IDisposable
             return EncoderDiagnostics.BuildChdmanContext(
                 _chdmanResolvedName,
                 command,
-                originalInputFile,
-                string.Equals(inputFile, originalInputFile, StringComparison.OrdinalIgnoreCase)
+                diagnosticInputFile,
+                string.Equals(inputFile, diagnosticInputFile, StringComparison.OrdinalIgnoreCase)
                     ? null
                     : inputFile,
                 cores,
@@ -7905,8 +8027,8 @@ internal partial class MainWindow : Window, IDisposable
         {
             return EncoderDiagnostics.BuildChdSharpContext(
                 command,
-                originalInputFile,
-                string.Equals(inputFile, originalInputFile, StringComparison.OrdinalIgnoreCase)
+                diagnosticInputFile,
+                string.Equals(inputFile, diagnosticInputFile, StringComparison.OrdinalIgnoreCase)
                     ? null
                     : inputFile,
                 cores,
@@ -8100,10 +8222,18 @@ internal partial class MainWindow : Window, IDisposable
             OperatingSystem.IsWindows() && File.Exists(chdmanPath) && !_chdmanUnusableThisBatch;
         if (!useChdman)
         {
-            if (await TryChdSharpInProcessAsync())
+            try
+            {
+                if (await TryChdSharpInProcessAsync())
+                {
+                    await TryCleanupAsciiTempAsync();
+                    return true;
+                }
+            }
+            catch (OperationCanceledException)
             {
                 await TryCleanupAsciiTempAsync();
-                return true;
+                throw;
             }
 
             if (token.IsCancellationRequested)
@@ -8345,7 +8475,8 @@ internal partial class MainWindow : Window, IDisposable
                             timeoutMinutes,
                             token,
                             recursionDepth + 1,
-                            retryInSafeTempDirectory
+                            retryInSafeTempDirectory,
+                            diagnosticInputFile
                         );
                     }
                 }
@@ -8378,7 +8509,8 @@ internal partial class MainWindow : Window, IDisposable
                         timeoutMinutes,
                         token,
                         recursionDepth,
-                        retryInSafeTempDirectory: true
+                        retryInSafeTempDirectory: true,
+                        diagnosticInputFile
                     );
                 }
 
@@ -8435,6 +8567,21 @@ internal partial class MainWindow : Window, IDisposable
                 }
             }
 
+            if (success && (!File.Exists(outputFile) || new FileInfo(outputFile).Length == 0))
+            {
+                success = false;
+                chdmanFailureContext = BuildChdmanDiagnostics(
+                    exitCode,
+                    errorBuffer.ToString().TrimEnd()
+                );
+                LogWarning(
+                    EncoderDiagnostics.Append(
+                        $" chdman exited with code 0 but produced no output file for '{Path.GetFileName(originalInputFile)}'; falling back to the built-in CHDSharp encoder.",
+                        chdmanFailureContext
+                    )
+                );
+            }
+
             if (success)
             {
                 // Two inputs in one batch can still resolve to the same CHD (an archive's contents
@@ -8463,23 +8610,15 @@ internal partial class MainWindow : Window, IDisposable
                                 $"the output folder is not available ({targetDirError})"
                             );
                         }
-                        if (File.Exists(originalOutputFile))
-                        {
-                            var deleted = await RetryingFileOperations
-                                .TryDeleteAsync(originalOutputFile, token)
-                                .ConfigureAwait(false);
-                            if (!deleted)
-                            {
-                                throw new IOException(
-                                    $"Could not delete existing destination '{originalOutputFile}'."
-                                );
-                            }
-                        }
-
                         var moved = await RetryingFileOperations
-                            .TryMoveAsync(outputFile, originalOutputFile, token)
+                            .TryMoveAsync(
+                                outputFile,
+                                originalOutputFile,
+                                token,
+                                overwrite: true
+                            )
                             .ConfigureAwait(false);
-                        if (!moved)
+                        if (!moved || !File.Exists(originalOutputFile))
                         {
                             throw new IOException(
                                 $"Could not move temp output '{outputFile}' to '{originalOutputFile}'."
@@ -8970,10 +9109,13 @@ internal partial class MainWindow : Window, IDisposable
                     );
                 }
 
+                fallbackSpeedCts.Cancel();
+                await Task.WhenAny(fallbackSpeedTask, Task.Delay(500, CancellationToken.None));
+
                 if (!BugReportService.IsExcludedFromBugReport(failureMessage))
                 {
                     await OfferDiagnosticSampleUploadAsync(
-                        originalInputFile,
+                        diagnosticInputFile,
                         $"CHDSharp encoding failure: {ex.Message}",
                         $"Automatic sample offer after CHDSharp failure. {context}",
                         token
@@ -9007,7 +9149,7 @@ internal partial class MainWindow : Window, IDisposable
                 if (!BugReportService.IsExcludedFromBugReport(failureMessage))
                 {
                     await OfferDiagnosticSampleUploadAsync(
-                        originalInputFile,
+                        diagnosticInputFile,
                         "CHDSharp reported success but produced no output file",
                         $"Automatic sample offer after CHDSharp failure. {context}",
                         token
@@ -9052,7 +9194,7 @@ internal partial class MainWindow : Window, IDisposable
                 if (!BugReportService.IsExcludedFromBugReport(failureMessage))
                 {
                     await OfferDiagnosticSampleUploadAsync(
-                        originalInputFile,
+                        diagnosticInputFile,
                         "CHDSharp reported success but produced an empty output file",
                         $"Automatic sample offer after CHDSharp failure. {context}",
                         token
@@ -9090,7 +9232,7 @@ internal partial class MainWindow : Window, IDisposable
                 if (!BugReportService.IsExcludedFromBugReport(failureMessage))
                 {
                     await OfferDiagnosticSampleUploadAsync(
-                        originalInputFile,
+                        diagnosticInputFile,
                         $"CHDSharp output validation exception: {ex.Message}",
                         $"Automatic sample offer after CHDSharp failure. {context}",
                         token
@@ -9304,15 +9446,12 @@ internal partial class MainWindow : Window, IDisposable
                         context
                     );
                     LogWarning(recoveredMessage);
-                    if (!BugReportService.IsExcludedFromBugReport(recoveredMessage))
-                    {
-                        await OfferDiagnosticSampleUploadAsync(
-                            originalInputFile,
-                            $"CHDSharp verification failure recovered by compatible-codec retry: {firstReason}",
-                            $"Automatic sample offer after recovered CHDSharp defect. {context}",
-                            token
-                        );
-                    }
+                    await OfferDiagnosticSampleUploadAsync(
+                        diagnosticInputFile,
+                        $"CHDSharp verification failure recovered by compatible-codec retry: {firstReason}",
+                        $"Automatic sample offer after recovered CHDSharp defect. {context}",
+                        token
+                    );
                 }
                 else if (uncompressedReason is null && recoveredUncompressed)
                 {
@@ -9324,7 +9463,7 @@ internal partial class MainWindow : Window, IDisposable
                         uncompressedChd: uncompressedChd
                     );
                     await OfferDiagnosticSampleUploadAsync(
-                        originalInputFile,
+                        diagnosticInputFile,
                         $"CHDSharp hunk-map defect recovered by uncompressed retry: {firstReason}; {retryReason}",
                         $"Automatic sample offer after recovered CHDSharp defect. {context}",
                         token
@@ -9352,7 +9491,7 @@ internal partial class MainWindow : Window, IDisposable
                     if (!BugReportService.IsExcludedFromBugReport(failureMessage))
                     {
                         await OfferDiagnosticSampleUploadAsync(
-                            originalInputFile,
+                            diagnosticInputFile,
                             $"CHDSharp produced an unusable CHD: {chdSharpFailure}",
                             $"Automatic sample offer after CHDSharp failure. {context}",
                             token
@@ -9381,7 +9520,7 @@ internal partial class MainWindow : Window, IDisposable
                     if (!BugReportService.IsExcludedFromBugReport(failureMessage))
                     {
                         await OfferDiagnosticSampleUploadAsync(
-                            originalInputFile,
+                            diagnosticInputFile,
                             $"CHDSharp produced an unusable CHD: {chdSharpFailure}",
                             $"Automatic sample offer after CHDSharp failure. {context}",
                             token
@@ -9422,28 +9561,25 @@ internal partial class MainWindow : Window, IDisposable
                         $"the output folder is not available ({targetDirError})"
                     );
                 }
-                if (File.Exists(originalOutputFile))
-                {
-                    var deleted = await RetryingFileOperations
-                        .TryDeleteAsync(originalOutputFile, token)
-                        .ConfigureAwait(false);
-                    if (!deleted)
-                    {
-                        throw new IOException(
-                            $"Could not delete existing destination '{originalOutputFile}'."
-                        );
-                    }
-                }
-
                 var moved = await RetryingFileOperations
-                    .TryMoveAsync(outputFile, originalOutputFile, token)
+                    .TryMoveAsync(
+                        outputFile,
+                        originalOutputFile,
+                        token,
+                        overwrite: true
+                    )
                     .ConfigureAwait(false);
-                if (!moved)
+                if (!moved || !File.Exists(originalOutputFile))
                 {
                     throw new IOException(
                         $"Could not move temp output '{outputFile}' to '{originalOutputFile}'."
                     );
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                ReleaseBatchOutputPath(originalOutputFile);
+                return false;
             }
             catch (Exception ex) when (!IsCancellationException(ex))
             {
@@ -10305,6 +10441,16 @@ internal partial class MainWindow : Window, IDisposable
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            onLog($"PBPSharp: Extraction error - {ex.Message}");
+            return new PbpExtractionResult
+            {
+                Success = false,
+                ErrorCode = PbpError.IoError,
+                Error = ex.Message
+            };
         }
         catch (Exception ex)
         {

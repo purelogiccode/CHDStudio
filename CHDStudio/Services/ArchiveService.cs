@@ -677,7 +677,7 @@ internal class ArchiveService
                 )
                 .ConfigureAwait(false);
         }
-        catch (Exception ex) when (_isSevenZipAvailable && ex is not OperationCanceledException)
+        catch (Exception ex) when (_isSevenZipAvailable && CanFallbackTo7Zip(ex))
         {
             onLog(
                 $"Built-in zip extractor failed for {archiveFileName} ({ex.Message}). Falling back to {_sevenZipName}..."
@@ -686,6 +686,23 @@ internal class ArchiveService
             await ExtractWith7ZaAsync(archivePath, outputDirectory, onLog, token)
                 .ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    ///     True when a built-in ZIP extraction failure can be retried with 7-Zip. Disk-full,
+    ///     permission and path-traversal (zip-slip) failures must keep their own classification and
+    ///     must not be bypassed through an external extractor.
+    /// </summary>
+    /// <param name="ex">Failure raised by the built-in ZIP extractor.</param>
+    /// <returns><see langword="true" /> when the 7-Zip fallback is appropriate.</returns>
+    private static bool CanFallbackTo7Zip(Exception ex)
+    {
+        if (ex is OperationCanceledException or SecurityException or UnauthorizedAccessException)
+            return false;
+
+        if (ex is IOException io && IsDiskFullException(io)) return false;
+
+        return true;
     }
 
     /// <summary>
@@ -984,6 +1001,7 @@ internal class ArchiveService
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             await process.WaitForExitAsync(token).ConfigureAwait(false);
+            process.WaitForExit();
 
             string outputText;
             lock (outputLock)
@@ -1452,13 +1470,22 @@ internal class ArchiveService
     }
 
     /// <summary>
-    ///     Returns whether the exception is the Windows "disk full" I/O error.
+    ///     Returns whether the exception is a "disk full" I/O error on Windows or Unix.
     /// </summary>
     /// <param name="ex">The exception to inspect.</param>
     /// <returns><see langword="true" /> for disk-full errors.</returns>
     private static bool IsDiskFullException(Exception ex)
     {
-        return ex is IOException { HResult: -2147024784 or -2147024783 };
+        if (ex is not IOException io) return false;
+        if (io.HResult is -2147024784 or -2147024783) return true;
+        if (!OperatingSystem.IsWindows())
+        {
+            // .NET exposes the Unix errno as HResult (ENOSPC = 28).
+            return io.HResult == 28
+                   || io.Message.Contains("No space left on device", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
     }
 
     /// <summary>

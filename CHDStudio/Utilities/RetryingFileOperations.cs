@@ -126,12 +126,16 @@ internal static class RetryingFileOperations
     /// <param name="token">Cancellation token; cancelling aborts the retry loop.</param>
     /// <param name="onRetry">Called with the 0-based attempt number before each retry.</param>
     /// <param name="backoffMsProvider">Optional backoff override (used by tests).</param>
+    /// <param name="overwrite">
+    ///     True to atomically replace an existing destination instead of deleting it first.
+    /// </param>
     internal static async Task<bool> TryMoveAsync(
         string sourcePath,
         string destinationPath,
         CancellationToken token,
         Action<int>? onRetry = null,
-        Func<int, int>? backoffMsProvider = null
+        Func<int, int>? backoffMsProvider = null,
+        bool overwrite = false
     )
     {
         for (var attempt = 0; attempt < MaxDeleteAttempts; attempt++)
@@ -140,7 +144,10 @@ internal static class RetryingFileOperations
 
             try
             {
-                await Task.Run(() => File.Move(sourcePath, destinationPath), token)
+                await Task.Run(
+                        () => File.Move(sourcePath, destinationPath, overwrite),
+                        token
+                    )
                     .ConfigureAwait(false);
                 return true;
             }

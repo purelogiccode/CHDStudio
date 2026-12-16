@@ -277,7 +277,11 @@ internal static class CueNormalizer
         bool isSingleFileCue
     )
     {
-        var fullPath = Path.Combine(directory, referencedName);
+        // CUE files are written on Windows and copied to Linux/macOS often; treat backslashes as
+        // directory separators on Unix so "tracks\01.bin" resolves to tracks/01.bin.
+        var effectiveReference =
+            OperatingSystem.IsWindows() ? referencedName : referencedName.Replace('\\', '/');
+        var fullPath = Path.Combine(directory, effectiveReference);
         var referencedFileName = Path.GetFileName(fullPath);
         var referencedDirectory = Path.GetDirectoryName(fullPath) ?? directory;
 
@@ -294,10 +298,7 @@ internal static class CueNormalizer
         // carried. Cues written elsewhere keep that machine's absolute path - real examples include
         // "C:\DOCUMENTS AND SETTINGS\BILL\DESKTOP\..." - which resolves nowhere here even though the
         // data file is sitting beside the cue.
-        if (
-            match is null
-            && !string.Equals(referencedDirectory, directory, StringComparison.OrdinalIgnoreCase)
-        )
+        if (match is null && !PathComparer.Equals(referencedDirectory, directory))
         {
             match = FindMatch(cueDirectoryFiles, referencedFileName, out wasNameCorrected);
             if (match is not null) wasNameCorrected = true;
@@ -385,10 +386,9 @@ internal static class CueNormalizer
     /// <returns>True when both references mean the same written file name.</returns>
     private static bool IsSameWrittenName(string left, string right)
     {
-        return string.Equals(
+        return PathComparer.Equals(
             NormalizeWrittenName(left),
-            NormalizeWrittenName(right),
-            StringComparison.OrdinalIgnoreCase
+            NormalizeWrittenName(right)
         );
     }
 

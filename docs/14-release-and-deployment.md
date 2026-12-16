@@ -20,12 +20,12 @@ All four values must match, and `WhatsNew.md` must contain a section whose
 heading starts with that exact version:
 
 ```markdown
-## 3.21.0 (2026-12-16)
+## 3.21.1 (2026-12-16)
 ```
 
 `scripts/ci/version.mjs` validates all of this locally and in CI. A release tag
 is `release_<version>` and must match the project version exactly, for example
-`release_3.21.0`.
+`release_3.21.1`.
 
 ## 14.2 Build the runtime bundles
 
@@ -56,7 +56,7 @@ matrix job per RID and a native Linux-extras job. For a local build, publish
 and package a RID with:
 
 ```powershell
-$version = "3.21.0"
+$version = "3.21.1"
 $rid = "win-x64"          # or linux-x64 / osx-arm64
 $tfm = "net11.0-windows"  # net11.0 for Linux/macOS
 
@@ -122,9 +122,9 @@ bash scripts/ci/package-linux-extra.sh \
     --publish-dir publish-extras/linux-x64 --output-dir dist
 ```
 
-Use `linux-arm64`/`aarch64` on a native ARM64 Linux host. Flatpak requires
-`flatpak-builder`/`flatpak` and `org.freedesktop.Sdk` plus
-`org.freedesktop.Platform` 25.08 from Flathub.
+Use `linux-arm64`/`aarch64` on a native ARM64 Linux host. Flatpak requires the
+`flatpak` CLI and `org.freedesktop.Sdk` plus `org.freedesktop.Platform` 25.08
+from Flathub.
 
 Copy the new bundles into `CHDStudio/bin/Release/` without deleting anything
 that is already there. The release archive is append-only.
@@ -138,7 +138,7 @@ node scripts/ci/version.mjs
 jb inspectcode --output=InspectCode.log CSharp_CHDStudio.sln
 ```
 
-The full suite must pass (**1,493 tests**: 1,464 unit + 29 integration), and
+The full suite must pass (**1,497 tests**: 1,468 unit + 29 integration), and
 InspectCode must report **zero warnings and zero errors**. The remaining
 InspectCode notes are suggestions, not release blockers. For a Linux bundle,
 extract the `.tar.gz` and confirm `CHDStudio` and `7zz` are executable; for a
@@ -171,14 +171,14 @@ secret; without it the step reports that it skipped the sync.
 After the docs and version files are committed and pushed to `master`:
 
 ```powershell
-git tag release_3.21.0
-git push origin release_3.21.0
+git tag release_3.21.1
+git push origin release_3.21.1
 ```
 
 The `Release` workflow then:
 
 1. validates the tag against the project version and `WhatsNew.md`;
-2. runs the test suite on Windows;
+2. runs the unit test suite on Windows (`Category!=Integration`);
 3. publishes all six RIDs with the framework-dependent single-file settings;
 4. builds the two Windows setup executables and the four self-contained Linux extras on native runners;
 5. packages and verifies the twelve bundles (Windows `.zip`/`-setup.exe`, Linux `.tar.gz`/`.AppImage`/`.flatpak`, macOS `.dmg`) on their native runners;
@@ -191,6 +191,8 @@ Re-running the workflow refreshes the release notes and uploads the assets with
 
 ```powershell
 gh attestation verify release_<version>_<rid>.<ext> --repo purelogiccode/CHDStudio
+# Windows setup executable:
+gh attestation verify release_<version>_win-<arch>-setup.exe --repo purelogiccode/CHDStudio
 ```
 
 The `Protect master` ruleset requires a pull request and the CI, CodeQL, Docs
@@ -204,8 +206,9 @@ The application checks
 `https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest`, compares
 the release tag with its assembly version, and opens the release page when a
 newer version exists. Keep the tag format `release_<version>` and keep the
-asset names `release_<version>_<rid>.<ext>` (`.zip`, `.tar.gz` or `.dmg`); both
-are part of the release contract.
+asset names `release_<version>_<rid>.<ext>` (`.zip`, `.tar.gz`, `.dmg`,
+`.AppImage`, `.flatpak`) plus `release_<version>_win-<arch>-setup.exe`; they are
+part of the release contract.
 
 ## 14.7 Post-release checks
 

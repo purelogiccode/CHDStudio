@@ -110,12 +110,27 @@ internal static class SampleUploadService
         }
 
         if (ticket.PartSizeBytes is < 5 * 1024 * 1024 or > int.MaxValue)
+        {
+            await TryAbortAsync(baseUrl, ticket.Id, client).ConfigureAwait(false);
             throw new SampleUploadException("The sample service returned an unsupported part size.");
+        }
 
         var partSize = (int)ticket.PartSizeBytes;
         var partCount = ticket.PartCount;
         if (partCount <= 0 || partCount > 10_000)
+        {
+            await TryAbortAsync(baseUrl, ticket.Id, client).ConfigureAwait(false);
             throw new SampleUploadException("The sample service returned an unsupported part count.");
+        }
+
+        var expectedPartCount = (int)((fileInfo.Length + partSize - 1) / partSize);
+        if (partCount != expectedPartCount)
+        {
+            await TryAbortAsync(baseUrl, ticket.Id, client).ConfigureAwait(false);
+            throw new SampleUploadException(
+                "The sample service returned a part count that does not match the file size."
+            );
+        }
 
         var parts = new List<PartETagDto>(partCount);
         var buffer = ArrayPool<byte>.Shared.Rent(partSize);
@@ -282,8 +297,32 @@ internal static class SampleUploadService
             .Content.ReadFromJsonAsync<PartUrlResponse>(JsonOptions, token)
             .ConfigureAwait(false);
 
-        return payload?.Parts
-               ?? throw new SampleUploadException("The sample service returned no upload URLs.");
+        var parts = payload?.Parts
+                    ?? throw new SampleUploadException(
+                        "The sample service returned no upload URLs."
+                    );
+        var requested = partNumbers.ToHashSet();
+        var seen = new HashSet<int>();
+        foreach (var part in parts)
+        {
+            if (
+                !seen.Add(part.PartNumber)
+                || !requested.Contains(part.PartNumber)
+                || string.IsNullOrWhiteSpace(part.Url)
+            )
+            {
+                throw new SampleUploadException(
+                    "The sample service returned invalid upload URLs."
+                );
+            }
+        }
+
+        if (seen.Count != requested.Count)
+            throw new SampleUploadException(
+                "The sample service returned an incomplete set of upload URLs."
+            );
+
+        return [.. parts.OrderBy(static part => part.PartNumber)];
     }
 
     /// <summary>Best-effort cancellation of a pending upload.</summary>

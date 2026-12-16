@@ -35,6 +35,7 @@ internal static class TrackBinCueBuilder
     {
         var found = new List<TrackBin>();
         string? sharedStem = null;
+        string? sharedSuffix = null;
 
         foreach (var path in binPaths)
         {
@@ -48,17 +49,28 @@ internal static class TrackBinCueBuilder
                     CultureInfo.InvariantCulture,
                     out var number
                 )
+                || number <= 0
             )
             {
                 continue;
             }
 
             // Everything before "(Track N)" must agree, so two different games in one folder are
-            // never merged into a single disc.
+            // never merged into a single disc. Any suffix after the marker must agree too.
             var stem = fileName[..match.Index].Trim();
+            var suffix = fileName[(match.Index + match.Length)..].Trim();
             if (sharedStem is null)
+            {
                 sharedStem = stem;
-            else if (!string.Equals(sharedStem, stem, StringComparison.OrdinalIgnoreCase)) return null;
+                sharedSuffix = suffix;
+            }
+            else if (
+                !string.Equals(sharedStem, stem, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(sharedSuffix, suffix, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                return null;
+            }
 
             found.Add(new TrackBin(path, number));
         }

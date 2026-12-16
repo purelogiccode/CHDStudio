@@ -31,9 +31,6 @@ internal class BugReportService
         "chdman.exe not found",
         // Encoder-presence notices depend on the user's installation, not app logic.
         "chdman.exe was not found",
-        "Not a valid CHD file",
-        "Invalid or corrupt data",
-        "Cannot open file",
         "Partial extraction:",
         // chdman failing on a user file is routine and the built-in CHDSharp fallback usually
         // succeeds. When both encoders fail, the classified LogError below reports the real cause.
@@ -283,11 +280,12 @@ internal class BugReportService
         // An Alcohol descriptor that mixes per-track sector sizes but records no track lengths:
         // the data file cannot be split without them, and the descriptor is user data.
         "cannot be split into tracks",
-        // Choosing a child CHD without its parent, or selecting a parent that is missing or not
-        // a CHD, is a user action; the message already explains what to select.
+        // Choosing a child CHD without its parent, or selecting a parent that is missing, not
+        // a CHD or not the matching parent, is a user action; the message explains what to select.
         "This is a child CHD",
         "The selected parent CHD does not exist",
         "The selected parent is not a readable CHD",
+        "does not match the parent hash stored in the child header",
         // A CD CHD whose track metadata cannot be parsed is a damaged user file. A valid CHD
         // created from the same source extracts correctly; re-creating it is the fix.
         "CD track metadata is missing or damaged",
@@ -315,6 +313,16 @@ internal class BugReportService
         // Laserdisc output has no uncompressed codec; the app falls back to the compatible
         // AVHuff set as designed. This is a user choice, not an application defect.
         "Uncompressed output is not supported for laserdisc images"
+    ];
+
+    // Generic CHDSharp open/decode error texts used by corrupt-file paths. They must not suppress
+    // a CHDSharp encoder defect report whose verification failure reason happens to use the same
+    // wording, but they still exclude corrupt source files handled elsewhere in the app.
+    private static readonly string[] ChdDataErrorPatterns =
+    [
+        "Not a valid CHD file",
+        "Invalid or corrupt data",
+        "Cannot open file"
     ];
 
     private static readonly string[] DirectlyReportedMessagePatterns =
@@ -372,6 +380,29 @@ internal class BugReportService
         {
             if (baseMessage.Contains(pattern, StringComparison.OrdinalIgnoreCase))
                 return true;
+        }
+
+        var isReportableChdSharpDefect =
+            baseMessage.Contains("failed verification (", StringComparison.OrdinalIgnoreCase)
+            || baseMessage.Contains(
+                "produced an unusable CHD",
+                StringComparison.OrdinalIgnoreCase
+            )
+            || baseMessage.Contains(
+                "CHDSharp reported success",
+                StringComparison.OrdinalIgnoreCase
+            )
+            || baseMessage.Contains(
+                "CHDSharp output could not be validated",
+                StringComparison.OrdinalIgnoreCase
+            );
+        if (!isReportableChdSharpDefect)
+        {
+            foreach (var pattern in ChdDataErrorPatterns)
+            {
+                if (baseMessage.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
         }
 
         return false;
@@ -491,7 +522,11 @@ internal class BugReportService
     {
         token.ThrowIfCancellationRequested();
 
-        if (IsExcludedFromBugReport(message) || IsMissingNativeLibrary(ex))
+        if (
+            IsExcludedFromBugReport(message)
+            || IsMissingNativeLibrary(ex)
+            || IsMissingBundledAssembly(ex)
+        )
             return false;
 
         try
@@ -518,7 +553,11 @@ internal class BugReportService
             request.Headers.Add("X-API-KEY", ApiKey);
             request.Content = content;
 
-            using var response = await _httpClient.SendAsync(request, token).ConfigureAwait(false);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await _httpClient
+                .SendAsync(request, timeoutCts.Token)
+                .ConfigureAwait(false);
 
             return response.IsSuccessStatusCode;
         }

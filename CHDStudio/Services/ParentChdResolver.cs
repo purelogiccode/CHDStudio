@@ -571,7 +571,14 @@ internal static class ParentChdResolver
             if (_directories.TryGetValue(key, out var cached)) return cached;
 
             var candidates = Directory
-                .EnumerateFiles(directory, "*.chd", SearchOption.TopDirectoryOnly)
+                .EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly)
+                .Where(static file =>
+                    string.Equals(
+                        Path.GetExtension(file),
+                        ".chd",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
                 .Select(TryReadSibling)
                 .Where(static item => item is not null)
                 .Select(static item => item!.Value)

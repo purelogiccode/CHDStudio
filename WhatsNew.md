@@ -5,6 +5,26 @@ nav_order: 16
 
 # What's New
 
+## 3.21.1 (2026-12-16)
+
+### Bug fixes
+
+*   **The automatic diagnostic sample offer is cancellation-safe.** Cancelling during the consent prompt or upload no longer rethrows out of the offer, discards an already-recovered valid CHD, or leaks the staged `.chdtmp`/work directory. The prompt checks cancellation before enumerating or showing a dialog, the input is only marked offered after a real upload set is prepared, and the speed sampler stops before the prompt.
+*   **Auto sample offers and diagnostics use the user-selected source.** Conversion routes now pass the original selected file (`.bin`/`.img`/`.raw`, `.ccd`, `.mds`, `.pbp`, `.cso`, `.isz`, `.ecm`, archive member descriptors) through the conversion funnel as the diagnostic/prompt/upload source while keeping the prepared path as `effectiveInput`. Auto offers therefore upload the descriptor set or archive the user actually selected (with a correctly named ZIP), not a temp cue whose relative `FILE` paths were flattened.
+*   **Recovered CHDSharp defects are no longer suppressed by generic CHD error text.** The broad `Not a valid CHD file`, `Invalid or corrupt data` and `Cannot open file` patterns still exclude corrupt-source extraction/Explorer messages, but no longer hide recovered encoder warnings whose verification reason uses the same wording; recovered sample offers are unconditional.
+*   **Diagnostic sample uploads validate the server contract.** The ticket's part count must match the file length, and returned part URLs must cover exactly the requested part numbers once each with non-empty URLs; multipart data is uploaded in part-number order.
+*   **Archive extraction hardening.** The ZIP fallback no longer retries disk-full, permission or zip-slip (`SecurityException`) failures through 7-Zip; Unix `ENOSPC` is recognized as disk full; and 7-Zip's redirected output is drained before exit errors are classified.
+*   **Path, WAVE and Explorer robustness.** `CueNormalizer` and `GameFileParser` treat Windows backslash references as separators on Linux/macOS; the in-place cue work path catches `ArgumentException` during normalization and falls back cleanly; `TrackBinCueBuilder` rejects non-positive numbers and merged sets with different text after the `(Track N)` marker; temp-path safety checks include the appended directory suffix and filename sanitizing handles trailing spaces; `ChdInfoReport.Build` never throws on unreadable paths; CHD Explorer extraction bounds the last chunk to the entry size; parent auto-detection finds uppercase `.CHD` siblings on case-sensitive file systems.
+*   **Upload progress and networking polish.** Manual Submit Sample restores its initial progress maximum, the upload stage switches from "Preparing diagnostic sample ZIP..." to "Uploading diagnostic sample..." with the real ZIP size, bug-report POSTs enforce the documented 10-second timeout, and update checks always update their status message on skipped/invalid releases.
+*   **Atomic destination replacement and safer moves.** Moving a staged/converted/recompressed/verified file onto an existing destination now uses overwrite-on-move instead of deleting the destination first, so a failed move cannot destroy the existing file; chdman exit-code-0 runs are checked for an actual output file before being accepted, and selected-file containment is verified against the active input folder (stale scans can no longer write outside the output root). Uppercase `.CHD` files are found by verification/extraction/recompression scans on case-sensitive file systems.
+*   **Clearer failures and exclusions.** CSO decompression failures now log their actual error; PBP extraction maps I/O errors to `IoError` instead of `CorruptFile`; parent-hash mismatch warnings and missing bundled-assembly runtime failures are handled as user/installation conditions; Explorer auto-detection selects the parser from the ComboBox item source; FileWatcher path history uses host-appropriate case sensitivity; and sample upload ticket validation aborts the pending server upload when it rejects the ticket.
+
+### Tests and verification
+
+*   **Test suite:** 1,497 tests pass (1,468 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.21.0 (2026-12-16)
 
 ### CHDSharp defect reporting and diagnostic samples

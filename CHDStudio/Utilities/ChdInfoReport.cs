@@ -30,7 +30,20 @@ internal static class ChdInfoReport
     {
         var builder = new StringBuilder();
         builder.Append("File:        ").AppendLine(Path.GetFileName(chdPath));
-        builder.Append("Size:        ").AppendLine(FormatBytes((ulong)new FileInfo(chdPath).Length));
+        long fileLength = 0;
+        try
+        {
+            fileLength = new FileInfo(chdPath).Length;
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException
+            )
+        {
+            // The header probe below reports unreadable/missing files in the report text.
+        }
+
+        builder.Append("Size:        ").AppendLine(FormatBytes((ulong)Math.Max(fileLength, 0)));
 
         if (Chd.ReadHeader(chdPath, out var header) != ChdError.Chderrnone || header is null)
         {

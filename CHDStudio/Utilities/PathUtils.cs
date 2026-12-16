@@ -103,9 +103,9 @@ internal static class PathUtils
         try
         {
             var systemTemp = Path.GetTempPath();
-            if (IsChdmanSafePath(systemTemp))
+            var candidate = Path.Combine(systemTemp, $"{tempDirPrefix}{guid}");
+            if (IsChdmanSafePath(candidate))
             {
-                var candidate = Path.Combine(systemTemp, $"{tempDirPrefix}{guid}");
                 Directory.CreateDirectory(candidate);
                 return candidate;
             }
@@ -211,7 +211,7 @@ internal static class PathUtils
         // close to the original as possible: "file..." becomes "file.._", which is a valid name,
         // and an all-periods name like "..." stays recognizable instead of collapsing to nothing
         // and triggering the random-name fallback below.
-        while (sb.Length > 0 && sb[^1] == '.') sb[^1] = '_';
+        while (sb.Length > 0 && (sb[^1] == '.' || sb[^1] == ' ')) sb[^1] = '_';
 
         var sanitizedName = sb.ToString();
 
@@ -256,7 +256,24 @@ internal static class PathUtils
             var root1 = Path.GetPathRoot(relativeTo);
             var root2 = Path.GetPathRoot(path);
             if (string.Equals(root1, root2, StringComparison.OrdinalIgnoreCase))
-                return Path.GetRelativePath(relativeTo, path);
+            {
+                var relative = Path.GetRelativePath(relativeTo, path);
+                if (
+                    !Path.IsPathRooted(relative)
+                    && !relative.Equals("..", StringComparison.Ordinal)
+                    && !relative.StartsWith(
+                        ".." + Path.DirectorySeparatorChar,
+                        StringComparison.Ordinal
+                    )
+                    && !relative.StartsWith(
+                        ".." + Path.AltDirectorySeparatorChar,
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    return relative;
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -349,13 +366,14 @@ internal static class PathUtils
         // or near MAX_PATH) or its volume cannot hold the operation, because a fallback folder on a
         // drive root otherwise litters every drive the app happens to see.
         var systemTemp = Path.GetTempPath();
+        var systemTempCandidate = Path.Combine(systemTemp, $"{tempDirPrefix}{guid}");
         if (
-            IsChdmanSafePath(systemTemp)
+            IsChdmanSafePath(systemTempCandidate)
             && GetAvailableFreeSpace(systemTempRoot) >= requiredFree
             && IsRootDirectoryWritable(systemTemp)
         )
         {
-            return Path.Combine(systemTemp, $"{tempDirPrefix}{guid}");
+            return systemTempCandidate;
         }
 
         if (selectedRoot != null && !IsRootDirectoryWritable(selectedRoot))
