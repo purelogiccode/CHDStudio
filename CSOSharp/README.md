@@ -34,7 +34,7 @@
 
 # CSOSharp
 
-**CSOSharp** is a managed C# library for reading and extracting **CSO/CISO** (Compressed ISO) files. It supports both the classic CSO v1 (deflate/zlib) format and CSO v2, also known as **ZSO** (LZ4), and can decode individual blocks, expose the decompressed image as a seekable `Stream`, or extract the whole ISO to disk.
+**CSOSharp** is a managed C# library for reading and extracting **CSO/CISO** and **ZSO/ZISO** (Compressed ISO) files. It supports the classic CSO v1 (deflate/zlib) format, CSO v2, and ZSO (version-1 stored flags with LZ4-compressed blocks), and can decode individual blocks, expose the decompressed image as a seekable `Stream`, or extract the whole ISO to disk.
 
 The library is the CSO extraction engine used by [CHD Studio](https://github.com/purelogiccode/CHDStudio), where it serves as an intermediate step before converting CSO images to CHD with `chdman` or [CHDSharp](https://www.nuget.org/packages/CHDSharp).
 
@@ -67,7 +67,7 @@ The library is the CSO extraction engine used by [CHD Studio](https://github.com
 
 ## Features
 
-- **CSO v1 (deflate/zlib) and CSO v2/ZSO (LZ4)** — both formats are decoded transparently; the header tells you which one you are reading.
+- **CSO v1 (deflate/zlib), CSO v2 and ZSO (LZ4)** — all formats are decoded transparently; the header magic and version tell you which one you are reading.
 - **Block-level access** — `ReadBlock` decompresses a single block at a time, with an overload that writes at a byte offset in your buffer.
 - **Seekable stream** — `OpenStream` returns a read-only `Stream` (including a `Span<byte>` overload on modern .NET) that decompresses blocks on demand and caches the current block.
 - **One-call ISO extraction** — `ExtractToIso` writes the full image to disk with a progress callback and cancellation support.
@@ -117,7 +117,7 @@ using (cso)
 {
     Console.WriteLine(
         $"{cso.Header.UncompressedSize:N0} bytes in {cso.Header.TotalBlocks} blocks " +
-        $"({(cso.IsLz4 ? "CSO v2/LZ4" : "CSO v1/deflate")})"
+        $"({(cso.IsLz4 ? "LZ4" : "deflate")})"
     );
 
     var result = cso.ExtractToIso(
@@ -160,7 +160,7 @@ using (cso)
 }
 ```
 
-> The high bit of an index entry is a version-dependent flag: in CSO v1 it marks a block stored uncompressed, while in CSO v2 it marks an LZ4-compressed block. The remaining 31 bits are the file offset, left-shifted by `IndexOffsetShift`. CSOSharp handles this for you.
+> The high bit of an index entry is a version-dependent flag: in CSO v1 and ZSO it marks a block stored uncompressed, while in CSO v2 it selects LZ4 (compressed blocks only). The remaining 31 bits are the file offset, left-shifted by `IndexOffsetShift`. CSOSharp handles this for you.
 
 ### Read individual blocks
 
@@ -284,7 +284,7 @@ using (var cts = new CancellationTokenSource())
 }
 ```
 
-> `ExtractToIso` writes the ISO first. If decompression fails partway, a partial file may remain; delete it when the returned error is not `CsoError.None`.
+> `ExtractToIso` verifies the final size and deletes its partial output when extraction fails or is cancelled.
 
 ### Open a CSO from a stream
 
@@ -354,7 +354,7 @@ switch (error)
         Console.Error.WriteLine("Not a CSO/CISO file (bad or missing magic).");
         break;
     case CsoError.UnsupportedVersion:
-        Console.Error.WriteLine("Only CSO v1 and CSO v2/ZSO are supported.");
+        Console.Error.WriteLine("Only CSO v1, CSO v2 and ZSO are supported.");
         break;
     default:
         Console.Error.WriteLine($"Could not open the CSO: {error}");
@@ -365,22 +365,22 @@ switch (error)
 | `CsoError` | Value | Meaning |
 |---|---:|---|
 | `None` | 0 | Success. |
-| `InvalidHeader` | 1 | Missing or invalid CISO magic/header. |
+| `InvalidHeader` | 1 | Missing or invalid CISO/ZISO magic/header, overflowing block count, or unsupported index shift. |
 | `UnsupportedVersion` | 2 | The header version is not 1 or 2. |
 | `FileNotFound` | 3 | The file does not exist or could not be opened. |
 | `IoError` | 4 | An I/O error occurred (also returned for non-readable/non-seekable streams). |
-| `CorruptIndex` | 5 | The index table is truncated or references invalid offsets. |
-| `DecompressionError` | 6 | A block could not be decompressed, or the target buffer was smaller than `BlockSize`. |
+| `CorruptIndex` | 5 | The index table is truncated, reversed, larger than a block, or references offsets past the end of the stream. |
+| `DecompressionError` | 6 | A block could not be decompressed or expanded short of its expected size, or the target buffer was smaller than `BlockSize`. |
 | `BlockOutOfRange` | 7 | The requested block index is past `Header.TotalBlocks - 1`. |
-| `InvalidBlockSize` | 8 | The header declares a zero block size. |
+| `InvalidBlockSize` | 8 | The header declares a zero, oversized or unaligned block size. |
 
 Notes:
 
 - `ReadBlock` returns `BlockOutOfRange` for an index past the end and `DecompressionError` when the destination buffer is too small (the buffer must hold `BlockSize` bytes starting at `offset`).
 - `ReadBlock` and `OpenStream` on a disposed instance return `CsoError.IoError` and throw `ObjectDisposedException` respectively.
-- `CsoStream.Read` throws `ObjectDisposedException` after disposal, `IOException` when a block fails to decompress, and `ArgumentOutOfRangeException` for an invalid buffer offset/count.
-- `ExtractToIso` propagates `OperationCanceledException` when the token is cancelled, returns `InvalidHeader` for a header that declares zero uncompressed bytes (instead of leaving an empty ISO behind) and never writes past the declared uncompressed size.
-- `Open` returns `CorruptIndex` for an index table larger than the file itself before allocating it, so a header claiming a huge block count cannot exhaust memory.
+- `CsoStream.Read` throws `ObjectDisposedException` after disposal, `IOException` when a block fails to decompress, and `ArgumentOutOfRangeException` for an invalid buffer offset/count. It honors the actual number of bytes decoded for the final block.
+- `ExtractToIso` propagates `OperationCanceledException` when the token is cancelled, returns `InvalidHeader` for a header that declares zero uncompressed bytes (instead of leaving an empty ISO behind), never writes past the declared uncompressed size, verifies the final written size, and deletes partial output on failure.
+- `Open` validates header arithmetic and rejects an index table larger than the file itself before allocating it, so a header claiming a huge block count cannot exhaust memory.
 
 ## API reference
 
@@ -395,7 +395,7 @@ The entry point. Represents an opened CSO container and owns the underlying stre
 | `static CsoError Open(string path, out CsoFile? cso)` | Opens a CSO from disk. The returned instance owns the file stream. |
 | `static CsoError Open(Stream stream, bool ownsStream, out CsoFile? cso)` | Opens a CSO from a readable, seekable stream. `ownsStream` controls whether the stream is disposed with the instance. |
 | `CsoHeader Header` | Parsed CSO header: magic, header size, uncompressed size, block size, version, index shift and total block count. |
-| `bool IsLz4` | `true` when the file uses CSO v2/ZSO (LZ4) compression. |
+| `bool IsLz4` | `true` when the file uses LZ4 compression (CSO v2 or ZSO). |
 | `bool IsDeflate` | `true` when the file uses CSO v1 (deflate/zlib) compression. |
 | `CsoError ReadBlock(uint blockIndex, byte[] buffer, out int bytesRead)` | Reads and decompresses one block. The buffer must be at least `Header.BlockSize` bytes. |
 | `CsoError ReadBlock(uint blockIndex, byte[] buffer, int offset, out int bytesRead)` | Reads one block into `buffer` at `offset`. |
@@ -423,18 +423,19 @@ A read-only `Stream` over the decompressed ISO inside a CSO file.
 
 | Type | Description |
 |---|---|
-| `CsoHeader` | Read-only struct with the parsed header: `Magic`, `HeaderSize`, `UncompressedSize`, `BlockSize`, `Version`, `IndexOffsetShift`, `TotalBlocks`, `IsValid`, `IsV1`, `IsV2`, plus the `MagicValue` and `ExpectedHeaderSize` constants. |
+| `CsoHeader` | Read-only struct with the parsed header: `Magic`, `HeaderSize`, `UncompressedSize`, `BlockSize`, `Version`, `IndexOffsetShift`, `TotalBlocks`, `IsValid`, `IsZso`, `IsV1`, `IsV2`, plus the `MagicValue`, `ZisoMagicValue` and `ExpectedHeaderSize` constants. |
 | `CsoError` | Result/error enum returned by `Open`, `ReadBlock` and `ExtractToIso` (see the table above). |
 
 ## Supported CSO variants
 
 CSO files come from several compressors, and CSOSharp reads all the common layouts:
 
-- **CSO v1** — deflate blocks, either zlib-wrapped (recognized by the `0x78` header and skipped) or raw deflate. Bit 31 of an index entry marks a stored (uncompressed) block.
-- **CSO v2 / ZSO** — a block is compressed only when its stored length is smaller than a full block; bit 31 then selects LZ4 (set) or deflate (clear). Full-size blocks are stored verbatim. LZ4 is decoded with [K4os.Compression.LZ4](https://www.nuget.org/packages/K4os.Compression.LZ4).
-- **Stored blocks** — copied verbatim, zero-padded when a short final block is stored.
-- **Shifted index tables** — entries are left-shifted by the header's `IndexOffsetShift`, which is common in large images to address offsets beyond 4 GB.
-- **Truncated files** — a short header or index table is reported as `InvalidHeader` or `CorruptIndex` rather than crashing.
+- **CSO v1** - `CISO` magic, version 1, deflate blocks (zlib-wrapped or raw). Bit 31 of an index entry marks a stored (uncompressed) block.
+- **CSO v2** - `CISO` magic, version 2: a block is compressed only when its stored length is smaller than a full block; bit 31 then selects LZ4 (set) or deflate (clear). Full-size blocks are stored verbatim.
+- **ZSO/ZISO** - `ZISO` magic with version 1 and the CSO v1 stored flag, but every compressed block is LZ4. LZ4 is decoded with [K4os.Compression.LZ4](https://www.nuget.org/packages/K4os.Compression.LZ4).
+- **Stored blocks** - copied verbatim, zero-padded when a short final block is stored.
+- **Shifted index tables** - entries are left-shifted by the header's `IndexOffsetShift`, which is common in large images to address offsets beyond 4 GB.
+- **Validation** - short headers, reversed or oversized index spans, invalid block sizes, truncated files and short decompressed blocks are reported as `InvalidHeader`, `InvalidBlockSize`, `CorruptIndex`, `IoError` or `DecompressionError` rather than crashing.
 
 ## How it works
 
@@ -442,24 +443,25 @@ A CSO file starts with a 24-byte header:
 
 | Offset | Size | Field |
 |---:|---:|---|
-| 0 | 4 | Magic `CISO` (`0x4F534943`, little-endian) |
+| 0 | 4 | Magic `CISO` (`0x4F534943`) or `ZISO` (`0x4F53495A`), little-endian |
 | 4 | 4 | Header size (24) |
 | 8 | 8 | Uncompressed ISO size in bytes |
 | 16 | 4 | Block size (typically 2,048) |
-| 20 | 1 | Version (1 = deflate, 2 = LZ4) |
-| 21 | 1 | Index offset shift |
+| 20 | 1 | Version (1 = deflate/ZSO, 2 = CSO v2) |
+| 21 | 1 | Index offset shift (0-31) |
 | 22 | 2 | Reserved |
 
 The header is followed by a `TotalBlocks + 1` entry index table of 32-bit little-endian values. For a block at index `i`:
 
 1. The file offset is `(entry[i] & 0x7FFFFFFF) << IndexOffsetShift`.
-2. The stored length is the difference between the offsets of entries `i + 1` and `i`.
-3. How the block is read depends on the version:
-   - **v1**: bit 31 set means the block is stored and copied verbatim; otherwise it is deflate.
-   - **v2**: a stored length smaller than `BlockSize` means the block is compressed — bit 31 set means LZ4, bit 31 clear means deflate; a length of at least `BlockSize` means the block is stored.
+2. The stored length is the difference between the offsets of entries `i + 1` and `i`, and may not exceed `BlockSize`.
+3. How the block is read depends on the header kind:
+   - **CSO v1**: bit 31 set means the block is stored and copied verbatim; otherwise it is deflate.
+   - **CSO v2**: a stored length smaller than `BlockSize` means the block is compressed - bit 31 set means LZ4, bit 31 clear means deflate; a length of at least `BlockSize` means the block is stored.
+   - **ZSO**: bit 31 set means stored; otherwise the block is LZ4 regardless of the version field.
 4. An empty span (`next == current`) represents a block of zeroes.
 
-CSOSharp validates the magic, block size and version, reads the whole index table up front, then decompresses blocks on demand by seeking to the computed offset.
+CSOSharp validates the magic, header arithmetic, block size and version, reads the whole index table up front, then decompresses blocks on demand by seeking to the computed offset. Compressed blocks must expand to at least the expected size (the padded final block may expand to the full block size).
 
 ## Building from source
 
@@ -479,6 +481,14 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release --filter "FullyQua
 ```
 
 ## Version history
+
+### 1.1.0
+
+- Adds first-class **ZSO** support: `ZISO` headers are accepted with CSO v1 stored-flag semantics and LZ4 compression for every compressed block. `CsoHeader` gained `ZisoMagicValue` and `IsZso`; `IsV1`/`IsV2` now exclude ZSO and `CsoFile.IsLz4` covers CSO v2 and ZSO.
+- Header validation rejects overflowing block counts, oversized/unaligned block sizes and index shifts above 31.
+- Index validation rejects reversed or oversized spans and offsets past the end of the stream before allocating or decompressing.
+- Compressed blocks must expand to their expected size (a padded full-size final block is accepted); short blocks report `DecompressionError`. `CsoStream` honors the decoded byte count of the final block, and `ExtractToIso` verifies the total size and deletes partial output on failure.
+- `CsoFile.Open` maps permission and invalid-path exceptions to `CsoError.IoError`; `ExtractToIso` uses deterministic stream disposal and exception filters.
 
 ### 1.0.3
 

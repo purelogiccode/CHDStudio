@@ -75,9 +75,10 @@ plain image before converting it to CHD with `chdman` or [CHDSharp](https://www.
   before decompression; a zero pointer offset means there is no chunk table and the image is one raw run.
 - **Checksum validation** — when the file carries UltraISO's 64-byte header, the CRC32 of the restored image
   is verified and a mismatch fails the decode.
-- **Refuses rather than guesses** — encrypted images (AES-128/192/256 or password) are reported by name,
+- **Refuses rather than guesses** - encrypted images (AES-128/192/256 or password) are reported by name,
   truncated files and damaged tables are reported, and a failed decode deletes its partial output because a
-  short image would convert and look fine.
+  short image would convert and look fine. A segmented header requires a complete segment table ending in
+  its zero-size terminator; all-zero images whose stored data section is empty decode normally.
 - **No native dependencies** — pure managed code; bzip2 comes from
   [SharpCompress](https://github.com/adamhathcock/sharpcompress), zlib from the BCL.
 
@@ -401,6 +402,11 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release --filter "FullyQua
   against.
 
 ## Version history
+
+### 1.0.5
+
+- A segmented header with a truncated segment table, missing zero-size terminator or too many entries is rejected instead of silently falling back to whole-file decoding.
+- Valid all-zero images whose stored data section is empty (`DataOffset` equals the file length) now decode, both whole and split.
 
 ### 1.0.4
 

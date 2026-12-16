@@ -72,9 +72,9 @@ The library is the CloneCD conversion engine used by [CHD Studio](https://github
 
 - **CloneCD descriptor parsing** — reads `[CloneCD]`, `[Disc]`, `[TRACK N]` and `[Entry N]` TOC sections, including track modes, index points, flags, ISRC and the media catalog number.
 - **TOC-only descriptors** — trurip-style `.ccd` files that list the disc layout only as `[Entry N]` rows (no `[TRACK N]` sections) get their tracks rebuilt from the TOC; data-track modes are read from each track's first sector header.
-- **ISO conversion** — extracts the 2048-byte user data from Mode 1 and Mode 2 (Form 1 and Form 2) sectors, with a progress callback.
-- **CUE/BIN conversion** — writes a CUE sheet for the `.img` data and either references the `.img` in place or copies it to `.bin`.
-- **CUE sheet generation** — `CATALOG`, `FLAGS`, `ISRC`, `INDEX 00` pregaps and `INDEX 02+` sub-indexes, formatted as `MM:SS:FF`.
+- **ISO conversion** — extracts the 2048-byte user data from Mode 1 and Mode 2 Form 1 sectors, with a progress callback. Mode 2 Form 2 and unrecognized sectors are rejected instead of silently shrinking the ISO.
+- **CUE/BIN conversion** — writes a CUE sheet for the `.img` data and either references the `.img` in place or copies it to `.bin`, including multi-session discs with session-relative track indexes.
+- **CUE sheet generation** — `CATALOG`, `FLAGS`, `ISRC`, `INDEX 00` pregaps (audio and data tracks) and `INDEX 02+` sub-indexes, formatted as `MM:SS:FF`.
 - **Subchannel access** — `SubcodeParser` exposes the raw 96-byte subchannel data of `.sub` files.
 - **Model-first API** — parse once into a `DiscImage` and inspect or reuse the track layout.
 - **No native dependencies** — pure managed code, cross-platform.
@@ -297,7 +297,7 @@ CCDSharp reports failures with the standard exceptions instead of an error enum,
 | Exception | Thrown when |
 |---|---|
 | `FileNotFoundException` | The `.ccd` file passed to `Parse` does not exist, the `.img` data file is missing for ISO/CUE output, or the `.sub` file passed to `SubcodeParser` does not exist. |
-| `InvalidOperationException` | ISO extraction finds no data track, the `.img` ends with a partial raw sector (not a multiple of 2352 bytes), or a CUE is requested for a descriptor that declares no tracks or a track without `INDEX 01`. |
+| `InvalidOperationException` | ISO extraction finds no data track, the input ends early or contains a Mode 2 Form 2/unrecognized sector, the `.img` ends with a partial raw sector (not a multiple of 2352 bytes), or a CUE is requested for a descriptor that declares no tracks or a track without `INDEX 01`. |
 | `IOException` | An I/O operation fails, or the CUE/BIN copy still fails after four retries. |
 | `ArgumentNullException` | `SubcodeParser(Stream)` is constructed with a `null` stream. |
 
@@ -352,7 +352,7 @@ Lower-level ISO conversion for callers that already have streams or a parsed dis
 | Member | Description |
 |---|---|
 | `static string Write(string imgFilePath, string isoFilePath, Action<long, long>? progress = null)` | Converts a raw `.img` file to ISO. |
-| `static string Write(DiscImage disc, string isoFilePath, Action<long, long>? progress = null)` | Converts the first data track of a parsed disc to ISO, extracting only that track's sectors (from its `INDEX 01` up to the next track). |
+| `static string Write(DiscImage disc, string isoFilePath, Action<long, long>? progress = null)` | Converts the first data track of a parsed disc to ISO, extracting only that track's sectors (from its `INDEX 01` up to the next track's `INDEX 00` when present, otherwise `INDEX 01`). |
 | `static void WriteToStream(Stream input, Stream output, long totalSectors = -1, Action<long, long>? progress = null)` | Converts raw sectors from a stream to user data in another stream. |
 
 ### Models
@@ -366,12 +366,13 @@ Lower-level ISO conversion for callers that already have streams or a parsed dis
 
 ## Supported images
 
-- **CloneCD descriptors** — `[CloneCD]` version, `[Disc]` fields (TOC entries, sessions, scrambled data flag, CD-TEXT length, catalog) and `[TRACK N]` fields (mode, indexes, flags, ISRC). `[Session N]` sections are recognized and skipped.
+- **CloneCD descriptors** — `[CloneCD]` version, `[Disc]` fields (TOC entries, sessions, scrambled data flag, CD-TEXT length, catalog), `[Entry N]` session/PLBA rows, and `[TRACK N]` fields (mode, indexes, flags, ISRC). Multi-session `[TRACK N]` indexes are shifted onto the disc timeline using each session's `[Entry N]` PLBA.
 - **TOC-only descriptors** — trurip and some CloneCD-derived tools write the layout as `[Entry N]` rows only. When a descriptor has no `[TRACK N]` sections, the tracks are rebuilt from the `POINT` 1–99 rows: `PLBA` is the track start, `CONTROL` bit 2 separates data from audio, and a data track's Mode 1/Mode 2 is read from its first raw sector header.
 - **Track modes** — audio (2352-byte PCM), Mode 1 and Mode 2 data tracks.
-- **Raw `.img` data** — 2352-byte sectors. ISO extraction handles Mode 1, Mode 2 Form 1 and Mode 2 Form 2; sectors without a valid sync mark are skipped.
-- **Subchannel `.sub` data** — 96 bytes per sector, exposed raw.
-- **CUE/BIN output** — one BIN per disc, with `CATALOG`, `FLAGS`, `ISRC`, `INDEX 00` (audio pregaps) and `INDEX 02+` entries.
+- **Raw `.img` data** — 2352-byte sectors. ISO extraction handles Mode 1 and Mode 2 Form 1 sectors and rejects Mode 2 Form 2 or unrecognized sectors.
+- **Subchannel `.sub` data** — 96 bytes per sector, exposed raw; negative or overflowing sector indexes return null/empty.
+- **CUE/BIN output** — one BIN per disc, with `CATALOG`, `FLAGS`, `ISRC`, `INDEX 00` (audio and data pregaps) and `INDEX 02+` entries.
+- **Companion lookup** — `.img`/`.sub` files beside the descriptor are matched case-insensitively on case-sensitive file systems.
 
 ## How it works
 
@@ -397,7 +398,7 @@ The `.img` file stores raw 2352-byte sectors. CCDSharp recognizes the CD sync ma
 | Mode 2 Form 1 | sync (12) · header (4) · subheader (8) · **user data (2048)** · EDC (4) · ECC-P (172) · ECC-Q (104) |
 | Mode 2 Form 2 | sync (12) · header (4) · subheader (8) · **user data (2324)** · EDC (4) |
 
-ISO output copies the first 2048 bytes of the user data area; for Mode 2 Form 2 sectors the remaining 276 bytes have no ISO equivalent and are dropped.
+ISO output extracts the 2048-byte user data area from Mode 1 and Mode 2 Form 1 sectors. Mode 2 Form 2 sectors carry 2324 user-data bytes and have no ISO 9660 equivalent, so conversion fails with `InvalidOperationException` rather than truncating them silently.
 
 CUE index values are derived from LBA frames with `LbaToMsf` (75 frames per second, 60 seconds per minute) and formatted as `MM:SS:FF`.
 
@@ -419,6 +420,16 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release
 ```
 
 ## Version history
+
+### 1.0.5
+
+- Multi-session descriptors: CloneCD `[TRACK N]` `INDEX` values are session-relative, so each session is anchored on its `[Entry N]` `PLBA` and shifted onto the disc timeline for the generated CUE.
+- `INDEX 00` is emitted for data tracks as well as audio tracks.
+- `IsoWriter` stops a data track before the next track's pregap, rejects Mode 2 Form 2 and unrecognized sectors instead of shrinking or shifting the ISO, detects incomplete reads, and reports the real total in its final progress callback.
+- `SubcodeParser` returns `null`/an empty list for negative or overflowing sector indexes and retries partial stream reads.
+- Relative output cue paths with no directory component resolve their `FILE` reference instead of copying the image, and `.img`/`.sub` companion lookup falls back to case-insensitive matching on case-sensitive file systems.
+- Internal parsing uses timeout-bounded compiled regular expressions instead of source-generated regex methods.
+- No public API signature changes; still targets `net8.0`, `net9.0`, `net10.0` and `net11.0`.
 
 ### 1.0.4
 

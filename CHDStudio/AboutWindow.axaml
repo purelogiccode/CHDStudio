@@ -197,7 +197,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own CSOSharp library for CSO/CISO decompression">
-                        <Run Text="Uses " /><Run Text="CSOSharp" FontWeight="Bold" /><Run Text=" (v1.0.3) for .cso/.ciso decompression." />
+                        <Run Text="Uses " /><Run Text="CSOSharp" FontWeight="Bold" /><Run Text=" (v1.1.0) for .cso/.ciso/.zso decompression." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -213,7 +213,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own PBPSharp library for PlayStation PBP handling">
-                        <Run Text="Uses " /><Run Text="PBPSharp" FontWeight="Bold" /><Run Text=" (v1.1.9) for PlayStation .pbp extraction and SFO metadata parsing." />
+                        <Run Text="Uses " /><Run Text="PBPSharp" FontWeight="Bold" /><Run Text=" (v1.1.10) for PlayStation .pbp extraction and SFO metadata parsing." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -229,7 +229,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own CCDSharp library for CloneCD image parsing">
-                        <Run Text="Uses " /><Run Text="CCDSharp" FontWeight="Bold" /><Run Text=" (v1.0.4) for CloneCD (.ccd/.img/.sub) parsing." />
+                        <Run Text="Uses " /><Run Text="CCDSharp" FontWeight="Bold" /><Run Text=" (v1.0.5) for CloneCD (.ccd/.img/.sub) parsing." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -245,7 +245,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own MDSSharp library for Alcohol 120% and Daemon Tools images">
-                        <Run Text="Uses " /><Run Text="MDSSharp" FontWeight="Bold" /><Run Text=" (v1.3.2) for Alcohol 120% / Daemon Tools (.mds/.mdf/.mdx) parsing and decryption." />
+                        <Run Text="Uses " /><Run Text="MDSSharp" FontWeight="Bold" /><Run Text=" (v1.3.3) for Alcohol 120% / Daemon Tools (.mds/.mdf/.mdx) parsing and decryption." />
                     </TextBlock>
                     <Button
                         Classes="link"
@@ -261,7 +261,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses the project's own ISZSharp library for UltraISO images">
-                        <Run Text="Uses " /><Run Text="ISZSharp" FontWeight="Bold" /><Run Text=" (v1.0.4) for UltraISO .isz decompression." />
+                        <Run Text="Uses " /><Run Text="ISZSharp" FontWeight="Bold" /><Run Text=" (v1.0.5) for UltraISO .isz decompression." />
                     </TextBlock>
                     <Button
                         Classes="link"

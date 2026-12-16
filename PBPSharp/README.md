@@ -72,7 +72,7 @@ The library is the PBP extraction engine used by [CHD Studio](https://github.com
 ## Features
 
 - **Single-disc and multi-disc PBP support** — `PSISOIMG0000` containers open as one disc, `PSTITLEIMG000000` containers expose every disc found in the multi-disc position table (up to 5 discs).
-- **SFO metadata parsing** — reads `PARAM.SFO` entries (`TITLE`, `DISC_ID`, `CATEGORY`, `BOOTABLE`, `REGION`, and any custom key) as UTF-8 strings or 32-bit integers, with well-known keys exposed through `SfoData.Keys`.
+- **SFO metadata parsing** — reads `PARAM.SFO` entries (`TITLE`, `DISC_ID`, `CATEGORY`, `BOOTABLE`, `REGION`, and any custom key) as UTF-8 strings or 32-bit integers, with well-known keys exposed through `SfoData.Keys`. String lengths are bounded by the SFO region and a 1 MB cap before allocation.
 - **Disc ID and TOC parsing** — reads the PSAR game ID (for example `SCUS94163`) and the full track table, including audio tracks, with best-effort tolerance for malformed data.
 - **ISO extraction with CUE generation** — `ExtractToBinCue` writes the disc as a BIN file and generates a matching CUE sheet, including `INDEX 00` positions for audio tracks.
 - **Stream-friendly** — extract to any writable `Stream`, or open a PBP from a `Stream` you own, so it works with archives, network streams, and in-memory data.
@@ -558,6 +558,13 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release --filter "FullyQua
 ```
 
 ## Version history
+
+### 1.1.10
+
+- PARAM.SFO `0x0204` string values are decoded as UTF-8 instead of ASCII, so non-ASCII titles and metadata are preserved.
+- Declared SFO string lengths are bounded by the SFO region (ending at `DATA.PSAR`) and a 1 MB cap, so a corrupt entry cannot cross into the PSAR or drive a huge allocation.
+- Path-based `PbpFile.Open` and `PbpDiscInfo.ExtractToBinCue` map permission, path and unsupported-path exceptions to `PbpError.IoError`.
+- No public API changes.
 
 ### 1.1.9
 

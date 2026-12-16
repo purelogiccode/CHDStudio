@@ -62,10 +62,10 @@ The library is the Alcohol 120% conversion engine used by [CHD Studio](https://g
 
 - **MDS descriptor parsing** — reads the medium type, session and track tables of Alcohol 120% descriptors, including track number, mode, sector size, start LBA, subchannel mode and ADR/CTL.
 - **MDS v2 / Daemon Tools descriptors** — decrypts the AES-256 + zlib-obfuscated descriptor (RIPEMD-160 PBKDF2 key derivation, no external crypto dependency), parses the wider v2 session/track/footer blocks and resolves their UTF-16 data file names. Compressed track data (per-track compression tables with stored/RLE/deflate groups) and encrypted track data (AES-256 LRW with GF(2^128) tweaks, including TAGES-style password-less images) are decoded automatically, and single-file `.mdx` containers are read end to end.
-- **Data file resolution** - uses the file names embedded in the track footers (single-byte or UTF-16), honors a relative directory recorded in the footer (`images\Game.mdf`), and falls back to the matching `.mdf`, a uniquely decorated name (`Game (USA).mdf`), a split `.i00` first volume, or an unambiguous match one folder down. A missing file is reported with the expected name and folder.
+- **Data file resolution** - uses the file names embedded in the track footers (single-byte or UTF-16), honors a relative directory recorded in the footer (`images\Game.mdf`), and falls back to the matching `.mdf`, a uniquely decorated name (`Game (USA).mdf`), a split `.i00` first volume, or an unambiguous match one folder down. `..` paths that escape the descriptor folder are rejected, a self-contained `.mdx` container resolves its data file to itself before declared external names, and a missing file is reported with the expected name and folder.
 - **Multi-file and split sets** — joins descriptors that name several data files, plus `.i00`/`.i01` (Alcohol) and `.001`/`.002` (byte-splitter) sets, tolerating case differences and archive-looking extensions.
 - **Subchannel stripping** — rewrites 2448-byte (2352 data + 96 subchannel) and 2368-byte (2352 + 16) images down to the 2352-byte sectors `chdman` reads. When Alcohol stores subchannel data on some tracks only (a 2448-byte data track beside 2352-byte audio), the strip follows each track's own sector size.
-- **Pregap handling** — when the descriptor records pregaps that the data file does not contain, rebuilds them as zeros so the CUE can place `INDEX 00` without shifting later tracks.
+- **Pregap handling** - when the descriptor records pregaps that the data file does not contain, rebuilds them as zeros so the CUE can place `INDEX 00` without shifting later tracks. The first track's unrepresentable pregap before LBA 0 is excluded from the layout, including v1 whole-file classification.
 - **CUE sheet generation** — writes a single-file CUE with `TRACK`/`INDEX 00`/`INDEX 01` entries, formatted as `MM:SS:FF` and encoded UTF-8 **without a BOM** for `chdman`.
 - **Medium-aware output** — DVD media goes to the encoder as a cooked image; CD media with 2048-byte sectors gets a `MODE1/2048` or `MODE2/2048` cue depending on the track mode; 2324-byte Form 2 sectors get a `MODE2/2324` cue; Mode 2 sectors map by the low nibble of the mode byte, as libmirage's reverse engineering established.
 - **No native dependencies** — pure managed code, cross-platform.
@@ -347,6 +347,14 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release
 ```
 
 ## Version history
+
+### 1.3.3
+
+- Version-1 descriptors whose first track carries the standard 150-sector pregap before LBA 0 no longer fail whole-file pregap classification; later tracks' pregaps are rebuilt or described with `INDEX 00` as appropriate, and subchannel-only stripping follows the same rule.
+- Declared footer paths that escape the descriptor folder via `..` are rejected.
+- Self-contained `.mdx` containers resolve their data file to the container before declared external filenames are consulted, so stale footer names cannot block them.
+- Mixed cooked/raw discs are no longer treated as a cooked CD: `MdsDisc.IsCookedCd` now requires every track to use 2048-byte cooked sectors.
+- No public API signature changes; still targets `net8.0`, `net9.0`, `net10.0` and `net11.0`.
 
 ### 1.3.2
 
