@@ -426,23 +426,19 @@ internal static class GameFileParser
             var score = 0;
             if (onDiskFiles is { Length: > 0 })
             {
-                foreach (
-                    var baseName in decoded.Select(TryGetReferencedBaseName).OfType<string>()
-                )
-                {
-                    if (
-                        onDiskFiles.Any(f =>
-                            string.Equals(
-                                Path.GetFileName(f),
-                                baseName,
-                                StringComparison.OrdinalIgnoreCase
+                score +=
+                    decoded
+                        .Select(TryGetReferencedBaseName)
+                        .OfType<string>()
+                        .Count(baseName =>
+                            onDiskFiles.Any(f =>
+                                string.Equals(
+                                    Path.GetFileName(f),
+                                    baseName,
+                                    StringComparison.OrdinalIgnoreCase
+                                )
                             )
-                        )
-                    )
-                    {
-                        score += 10;
-                    }
-                }
+                        ) * 10;
             }
 
             if (score > bestScore)
