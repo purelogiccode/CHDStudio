@@ -427,15 +427,9 @@ internal static class GameFileParser
             if (onDiskFiles is { Length: > 0 })
             {
                 foreach (
-                    var referencedName in decoded
-                        .Select(TryGetReferencedFileName)
-                        .OfType<string>()
+                    var baseName in decoded.Select(TryGetReferencedBaseName).OfType<string>()
                 )
                 {
-                    var normalizedName = OperatingSystem.IsWindows()
-                        ? referencedName
-                        : referencedName.Replace('\\', '/');
-                    var baseName = Path.GetFileName(normalizedName);
                     if (
                         onDiskFiles.Any(f =>
                             string.Equals(
@@ -466,24 +460,29 @@ internal static class GameFileParser
     }
 
     /// <summary>
-    ///     Extracts the referenced file name from a FILE or TOC datafile line, or returns null when
-    ///     the line does not reference a file.
+    ///     Extracts the referenced file's base name from a FILE or TOC datafile line, or returns
+    ///     null when the line does not reference a file.
     /// </summary>
     /// <param name="line">A decoded cue or TOC line.</param>
-    /// <returns>The referenced file name, or null.</returns>
-    private static string? TryGetReferencedFileName(string line)
+    /// <returns>The referenced file's base name, or null.</returns>
+    private static string? TryGetReferencedBaseName(string line)
     {
         var trimmedLine = line.Trim();
+        string? referencedName = null;
         if (TryGetFileNameFromFileLine(trimmedLine, out var fileName) && fileName is not null)
-            return fileName;
-
-        if (
+            referencedName = fileName;
+        else if (
             TryGetTocFileNameAndTail(trimmedLine, out var tocFileName, out _)
             && tocFileName is not null
         )
-            return tocFileName;
+            referencedName = tocFileName;
 
-        return null;
+        if (referencedName is null) return null;
+
+        var normalizedName = OperatingSystem.IsWindows()
+            ? referencedName
+            : referencedName.Replace('\\', '/');
+        return Path.GetFileName(normalizedName);
     }
 
     /// <summary>

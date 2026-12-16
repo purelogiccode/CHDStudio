@@ -6975,10 +6975,10 @@ internal partial class MainWindow : Window, IDisposable
                 );
                 var targetSubDir = string.Equals(relativePath, ".", StringComparison.Ordinal)
                     ? targetFolder
-                    : Path.Combine(targetFolder, relativePath);
+                    : Path.Join(targetFolder, relativePath);
                 if (!Directory.Exists(targetSubDir)) Directory.CreateDirectory(targetSubDir);
 
-                destFile = Path.Combine(targetSubDir, Path.GetFileName(sourceFile));
+                destFile = Path.Join(targetSubDir, Path.GetFileName(sourceFile));
             }
             else
             {
