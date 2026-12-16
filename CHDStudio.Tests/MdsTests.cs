@@ -1201,4 +1201,23 @@ public class MdsTests : IDisposable
 
         Assert.Contains("Partial.part2", exception.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void DeclaredRelativePathCannotEscapeTheDescriptorFolder()
+    {
+        var inner = Path.Combine(_tempDir, "inner");
+        Directory.CreateDirectory(inner);
+        var outside = WriteMdf("secret.mdf", 2352, 1);
+        var mds = WriteMds(
+            Path.Combine("inner", "Escaping.mds"),
+            0x00,
+            new TrackSpec(0xEC, 1, 2352, 0, Files: [@"..\secret.mdf"])
+        );
+
+        var disc = MdsParser.Parse(mds);
+
+        Assert.Null(disc.MdfPath);
+        Assert.Empty(disc.DataFilePaths);
+        Assert.True(File.Exists(outside));
+    }
 }

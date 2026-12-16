@@ -5,6 +5,22 @@ nav_order: 16
 
 # What's New
 
+## 3.21.2 (2026-12-16)
+
+### Library fixes
+
+*   **MDSSharp pregap, path and MDX fixes.** V1 Alcohol descriptors whose first track carries the standard 150-sector pregap before LBA 0 no longer fail whole-file pregap classification, so later tracks' pregaps are rebuilt or get `INDEX 00` as appropriate (the unrepresentable first-track pregap is not emitted). Declared footer paths that escape the descriptor folder through `..` are rejected. Self-contained `.mdx` containers resolve their data file to the container before declared external filenames are consulted, so stale footer names cannot block them.
+*   **PBPSharp SFO and path robustness.** PARAM.SFO `0x0204` strings are decoded as UTF-8 instead of ASCII (fixing non-ASCII titles and metadata), and declared string lengths are bounded by the SFO region (`DATA.PSAR`) and a 1 MB cap before allocation. Path-based `Open`/`ExtractToBinCue` map permission and invalid-path exceptions to `PbpError.IoError`.
+*   **CSOSharp ZSO and block validation.** `ZISO` headers are recognized as ZSO (version-1 stored flag with LZ4 compressed blocks; `IsZso`/`IsLz4`/`IsDeflate` reflect it). Header checks reject overflowing block counts, huge block sizes and index shifts above 31. Block reads validate index spans against the block size and stream length, reject short decompressed blocks (while accepting a padded full-size final block), reject compressed blocks larger than a block, and `CsoStream` honors the actual bytes read. `ExtractToIso` verifies the total output size and deletes partial output on failure.
+*   **CCDSharp multi-session and ISO fixes.** CloneCD `[TRACK N]` INDEX values are shifted onto the disc timeline by each session's `[Entry N]` PLBA instead of being written as session-relative CUE times. `INDEX 00` is now emitted for data tracks too. `IsoWriter` stops a data track at the next track's `INDEX 00`, rejects Mode 2 Form 2 and unrecognized sectors instead of shrinking or shifting the ISO, detects incomplete reads and reports the real total in its final progress callback. `SubcodeParser` rejects negative/overflowing indexes safely, relative cue output paths with no directory no longer copy the image unnecessarily, and companion `.img`/`.sub` lookup falls back to case-insensitive matching on case-sensitive file systems.
+*   **ISZSharp segment and all-zero fixes.** A segmented header with a truncated/missing segment table or no terminating entry is rejected instead of silently falling back to whole-file decoding. Valid all-zero images whose stored data section is empty (`DataOffset` equals file length) now decode, both whole and split.
+
+### Tests and verification
+
+*   **Test suite:** 1,523 tests pass (1,494 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.21.1 (2026-12-16)
 
 ### Bug fixes

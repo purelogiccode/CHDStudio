@@ -319,7 +319,12 @@ public static class IszDecoder
             var read = await stream
                 .ReadAtLeastAsync(entry, entry.Length, false, token)
                 .ConfigureAwait(false);
-            if (read < entry.Length) break;
+            if (read < entry.Length)
+            {
+                throw new InvalidDataException(
+                    "the segment table ends before its terminating entry, so the file is truncated"
+                );
+            }
 
             IszObfuscation.Apply(entry);
 
@@ -331,12 +336,21 @@ public static class IszDecoder
                 BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(20))
             );
 
-            if (segment.IsTerminator) break;
+            if (segment.IsTerminator) return segments;
+
+            if (segments.Count >= MaxSegments)
+            {
+                throw new InvalidDataException(
+                    "the segment table does not end with a terminating entry or declares too many segments"
+                );
+            }
 
             segments.Add(segment);
         }
 
-        return segments;
+        throw new InvalidDataException(
+            "the segment table does not end with a terminating entry"
+        );
     }
 
     /// <summary>
@@ -393,9 +407,17 @@ public static class IszDecoder
         long firstSegmentLength
     )
     {
+        if (header.IsSegmented && segments.Count == 0)
+        {
+            return (
+                [],
+                "the ISZ segment table contains no segments, so the file header is damaged."
+            );
+        }
+
         if (segments.Count == 0)
         {
-            if (header.DataOffset >= firstSegmentLength)
+            if (header.DataOffset > firstSegmentLength)
                 return ([], "the ISZ header points past the end of the file, so it is truncated.");
 
             return (
@@ -463,9 +485,7 @@ public static class IszDecoder
             if (start < usableLength) regions.Add(new DataRegion(path, start, usableLength - start));
         }
 
-        return regions.Count > 0
-            ? (regions, null)
-            : ([], "the ISZ segment table describes no data, so the file header is damaged.");
+        return (regions, null);
     }
 
     /// <summary>

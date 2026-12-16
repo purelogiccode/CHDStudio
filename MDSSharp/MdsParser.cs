@@ -480,8 +480,12 @@ public static partial class MdsParser
         if (relativeName.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return null;
 
         string candidate;
+        string fullDirectory;
         try
         {
+            fullDirectory = Path.GetFullPath(directory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
             candidate = Path.GetFullPath(Path.Join(directory, relativeName));
         }
         catch (Exception ex)
@@ -489,6 +493,11 @@ public static partial class MdsParser
         {
             return null;
         }
+
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (!candidate.StartsWith(fullDirectory, comparison)) return null;
 
         if (File.Exists(candidate)) return candidate;
 

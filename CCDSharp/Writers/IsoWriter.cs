@@ -101,12 +101,26 @@ public static class IsoWriter
 
         var startSector = dataTrack.Index01Lba > 0 ? dataTrack.Index01Lba : 0;
         var endSector = fileSectors;
-        var nextTrack = disc.Tracks
-            .Where(t => t.Index01Lba > startSector)
-            .OrderBy(static t => t.Index01Lba)
-            .FirstOrDefault();
-        if (nextTrack != null)
-            endSector = Math.Min(endSector, nextTrack.Index01Lba);
+        long? nextStart = null;
+        foreach (var track in disc.Tracks)
+        {
+            if (ReferenceEquals(track, dataTrack)) continue;
+
+            int candidate;
+            if (
+                track.Indexes.TryGetValue(0, out var index0)
+                && index0 > startSector
+            )
+                candidate = index0;
+            else if (track.Index01Lba > startSector)
+                candidate = track.Index01Lba;
+            else
+                continue;
+
+            if (nextStart is null || candidate < nextStart) nextStart = candidate;
+        }
+
+        if (nextStart is not null) endSector = Math.Min(endSector, nextStart.Value);
 
         var totalSectors = Math.Max(0, endSector - startSector);
 
@@ -159,11 +173,15 @@ public static class IsoWriter
             }
 
             var extracted = ExtractUserData(sectorBuffer, userDataBuffer);
-            if (extracted > 0)
+            if (extracted != SectorConstants.UserDataSize)
             {
-                output.Write(userDataBuffer, 0, extracted);
-                bytesWritten += extracted;
+                throw new InvalidOperationException(
+                    $"Sector {sectorIndex} is not a Mode 1 or Mode 2 Form 1 data sector, so its 2048-byte user data cannot be extracted to an ISO image."
+                );
             }
+
+            output.Write(userDataBuffer, 0, extracted);
+            bytesWritten += extracted;
 
             sectorIndex++;
 
@@ -171,8 +189,15 @@ public static class IsoWriter
                 progress(bytesWritten, totalBytesToWrite);
         }
 
+        if (totalSectors >= 0 && sectorIndex < totalSectors)
+        {
+            throw new InvalidOperationException(
+                $"The input ended after {sectorIndex} sectors; {totalSectors} sectors were expected."
+            );
+        }
+
         // Final progress report
-        progress?.Invoke(bytesWritten, bytesWritten);
+        progress?.Invoke(bytesWritten, totalSectors > 0 ? totalBytesToWrite : bytesWritten);
     }
 
     /// <summary>
@@ -266,18 +291,7 @@ public static class IsoWriter
         var isForm2 = (rawSector[18] & 0x20) == 0x20;
 
         if (isForm2)
-        {
-            // Form 2: 2324 bytes of user data, but we can only write 2048 for ISO
-            // Extract first 2048 bytes (ISO 9660 only uses Form 1 data)
-            Array.Copy(
-                rawSector,
-                SectorConstants.Mode2Form1DataOffset,
-                output,
-                0,
-                SectorConstants.UserDataSize
-            );
-            return SectorConstants.UserDataSize;
-        }
+            return 0;
 
         // Form 1: 2048 bytes of user data at offset 24
         Array.Copy(

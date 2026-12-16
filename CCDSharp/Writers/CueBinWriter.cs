@@ -54,8 +54,8 @@ internal static class CueBinWriter
             if (!string.IsNullOrEmpty(track.Isrc))
                 sb.AppendLine($"    ISRC {track.Isrc}");
 
-            // INDEX 00 (pregap) for audio tracks
-            if (track.IsAudio && track.Indexes.TryGetValue(0, out var index0Lba))
+            // INDEX 00 (pregap), valid for both audio and data tracks
+            if (track.Indexes.TryGetValue(0, out var index0Lba))
             {
                 var (m0, s0, f0) = CcdParser.LbaToMsf(index0Lba);
                 sb.AppendLine($"    INDEX 00 {CcdParser.FormatMsf(m0, s0, f0)}");
@@ -105,7 +105,8 @@ internal static class CueBinWriter
         // leave a full disc-sized .bin behind before failing.
         ValidateTracks(disc);
 
-        var cueDir = Path.GetDirectoryName(outputCuePath) ?? ".";
+        var cueDir = Path.GetDirectoryName(outputCuePath);
+        if (string.IsNullOrEmpty(cueDir)) cueDir = ".";
         string binFileName;
 
         if (copyBinFile)

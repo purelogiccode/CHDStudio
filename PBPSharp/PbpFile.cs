@@ -120,7 +120,10 @@ public sealed class PbpFile : IDisposable
                 stream = null;
             return error;
         }
-        catch (IOException ex)
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException
+            )
         {
             PbpDiagnostics.SetDetail($"Failed to open '{path}': {ex.Message}");
             return PbpError.IoError;
@@ -293,6 +296,13 @@ public sealed class PbpFile : IDisposable
 
             var entries = new List<SfoEntry>();
             var dataTableSize = 0UL;
+            var sfoRegionEnd = stream.Length;
+            var psarOffset = (long)header.DataPsarOffset;
+            if (
+                psarOffset > header.SfoOffset
+                && psarOffset < stream.Length
+            )
+                sfoRegionEnd = psarOffset;
             for (var i = 0; i < entryCount; i++)
             {
                 var dirBuffer = new byte[16];
@@ -324,8 +334,12 @@ public sealed class PbpFile : IDisposable
                         // The declared length is untrusted; it cannot exceed what is left in the
                         // file, and must fit an int so a corrupt entry cannot drive a multi-gigabyte
                         // allocation or overflow the cast below.
-                        var remaining = stream.Length - stream.Position;
-                        if (remaining > 0 && entry.Length <= (ulong)remaining && entry.Length <= int.MaxValue)
+                        var remaining = sfoRegionEnd - stream.Position;
+                        const int maxSfoStringBytes = 1024 * 1024;
+                        if (
+                            remaining > 0
+                            && entry.Length <= (ulong)Math.Min(remaining, maxSfoStringBytes)
+                        )
                             entry.Value = ReadNullTerminatedString(stream, (int)entry.Length);
 
                         break;
@@ -473,7 +487,7 @@ public sealed class PbpFile : IDisposable
     }
 
     /// <summary>
-    ///     Reads an ASCII string from the current stream position up to a null terminator or the
+    ///     Reads a UTF-8 string from the current stream position up to a null terminator or the
     ///     specified maximum length, whichever comes first.
     /// </summary>
     /// <param name="stream">The stream to read from.</param>
@@ -493,6 +507,6 @@ public sealed class PbpFile : IDisposable
             buffer[length++] = (byte)b;
         }
 
-        return Encoding.ASCII.GetString(buffer, 0, length);
+        return Encoding.UTF8.GetString(buffer, 0, length);
     }
 }

@@ -21,6 +21,7 @@ public sealed class CsoStream : Stream
     ///     Whether the current block buffer contains valid data.
     /// </summary>
     private bool _currentBlockValid;
+    private int _currentBlockBytes;
 
     private bool _disposed;
     private long _position;
@@ -86,9 +87,13 @@ public sealed class CsoStream : Stream
             if (error != CsoError.None)
                 throw new IOException($"Failed to read CSO block {blockIndex}: {error}");
 
-            var available = Math.Min(blockSize - blockOffset, count - totalRead);
+            var available = Math.Min(
+                Math.Min(blockSize, _currentBlockBytes) - blockOffset,
+                count - totalRead
+            );
             var remainingInFile = Length - _position;
             if (available > remainingInFile) available = (int)remainingInFile;
+            if (available <= 0) break;
 
             Buffer.BlockCopy(_blockBuffer, blockOffset, buffer, offset + totalRead, available);
 
@@ -120,9 +125,13 @@ public sealed class CsoStream : Stream
             if (error != CsoError.None)
                 throw new IOException($"Failed to read CSO block {blockIndex}: {error}");
 
-            var available = Math.Min(blockSize - blockOffset, buffer.Length - totalRead);
+            var available = Math.Min(
+                Math.Min(blockSize, _currentBlockBytes) - blockOffset,
+                buffer.Length - totalRead
+            );
             var remainingInFile = Length - _position;
             if (available > remainingInFile) available = (int)remainingInFile;
+            if (available <= 0) break;
 
             _blockBuffer.AsSpan(blockOffset, available).CopyTo(buffer[totalRead..]);
 
@@ -182,15 +191,17 @@ public sealed class CsoStream : Stream
         if (_currentBlockValid && _currentBlockIndex == blockIndex)
             return CsoError.None;
 
-        var error = _csoFile.ReadBlock(blockIndex, _blockBuffer, out _);
+        var error = _csoFile.ReadBlock(blockIndex, _blockBuffer, out var bytesRead);
         if (error != CsoError.None)
         {
             _currentBlockValid = false;
+            _currentBlockBytes = 0;
             _currentBlockIndex = uint.MaxValue;
             return error;
         }
 
         _currentBlockIndex = blockIndex;
+        _currentBlockBytes = bytesRead;
         _currentBlockValid = true;
         return CsoError.None;
     }

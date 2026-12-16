@@ -158,6 +158,71 @@ public class MdsPregapLayoutTests : IDisposable
     }
 
     [Fact]
+    public async Task FirstTrackPregapBeforeLbaZeroDoesNotDisableLaterTrackPregaps()
+    {
+        // Real Alcohol descriptors commonly give track 1 a 150-sector pregap with StartLba 0. That
+        // pregap cannot be expressed by a cue and must not stop the whole-file classification from
+        // rebuilding or describing track 2's pregap.
+        var mdfPath = WriteMdf("V1Padded.mdf", 20);
+        var disc = BuildDisc(
+            "V1Padded",
+            mdfPath,
+            Track(1, 0, 150, 10, 0),
+            Track(2, 20, 10, 10, 0)
+        );
+        var workDir = WorkDir();
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            disc,
+            workDir,
+            null,
+            CancellationToken.None
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        var cue = await File.ReadAllTextAsync(result.CuePath!);
+        Assert.Contains("INDEX 01 00:00:00", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 00 00:00:10", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 01 00:00:20", cue, StringComparison.Ordinal);
+        Assert.DoesNotContain("INDEX 00 00:00:00", cue, StringComparison.Ordinal);
+
+        var padded = Path.Combine(workDir, "V1Padded.pregap.bin");
+        Assert.True(File.Exists(padded));
+        var bytes = await File.ReadAllBytesAsync(padded);
+        Assert.Equal(30 * SectorSize, bytes.Length);
+        Assert.Equal(1, bytes[0]);
+        Assert.Equal(0, bytes[10 * SectorSize]);
+        Assert.Equal(11, bytes[20 * SectorSize]);
+    }
+
+    [Fact]
+    public async Task FirstTrackPregapBeforeLbaZeroKeepsLaterPregapsWhenStoredInFile()
+    {
+        var mdfPath = WriteMdf("V1Stored.mdf", 30);
+        var disc = BuildDisc(
+            "V1Stored",
+            mdfPath,
+            Track(1, 0, 150, 10, 0),
+            Track(2, 20, 10, 10, 0)
+        );
+        var workDir = WorkDir();
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            disc,
+            workDir,
+            null,
+            CancellationToken.None
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        var cue = await File.ReadAllTextAsync(result.CuePath!);
+        Assert.Contains("INDEX 01 00:00:00", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 00 00:00:10", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 01 00:00:20", cue, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(workDir, "V1Stored.pregap.bin")));
+    }
+
+    [Fact]
     public async Task FirstTrackPregapBeforeLbaZeroIsNotMaterialized()
     {
         // The first track's 150-sector pregap precedes LBA 0 and cannot be expressed; the data

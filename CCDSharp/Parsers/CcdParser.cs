@@ -90,6 +90,12 @@ public static partial class CcdParser
     private static partial Regex EntryControlRegex();
 
     /// <summary>
+    ///     Matches the Session field of a TOC entry.
+    /// </summary>
+    [GeneratedRegex(@"^\s*Session\s*=\s*(\d+)")]
+    private static partial Regex EntrySessionRegex();
+
+    /// <summary>
     ///     Matches the PLBA field of a TOC entry.
     /// </summary>
     [GeneratedRegex(@"^\s*PLBA\s*=\s*([-+]?\d+)")]
@@ -174,17 +180,15 @@ public static partial class CcdParser
         // Resolve associated .img and .sub file paths
         if (ccdFilePath != null)
         {
-            var basePath = Path.ChangeExtension(ccdFilePath, null);
-            var imgPath = basePath + ".img";
-            var subPath = basePath + ".sub";
-
-            disc.ImgFilePath = File.Exists(imgPath) ? imgPath : null;
-            disc.SubFilePath = File.Exists(subPath) ? subPath : null;
+            disc.ImgFilePath = ResolveCompanionFile(ccdFilePath, ".img");
+            disc.SubFilePath = ResolveCompanionFile(ccdFilePath, ".sub");
         }
 
         var inCcd = false;
         var inDisc = false;
         var currentTrack = -1;
+        var currentSession = 0;
+        var trackSessions = new Dictionary<int, int>();
         var tocEntries = new List<TocEntry>();
         TocEntry? currentEntry = null;
 
@@ -220,6 +224,13 @@ public static partial class CcdParser
                 inDisc = false;
                 currentTrack = -1;
                 currentEntry = null;
+                currentSession = int.TryParse(
+                    sessionMatch.Groups[1].Value,
+                    CultureInfo.InvariantCulture,
+                    out var sessionNumber
+                )
+                    ? sessionNumber
+                    : 0;
                 continue;
             }
 
@@ -265,6 +276,7 @@ public static partial class CcdParser
                 }
 
                 currentTrack = trackNumber;
+                if (currentSession > 0) trackSessions[trackNumber] = currentSession;
 
                 // Ensure track exists in the list
                 while (disc.Tracks.Count < currentTrack)
@@ -290,7 +302,134 @@ public static partial class CcdParser
         if (disc.Tracks.Count == 0 && tocEntries.Count > 0)
             PopulateTracksFromToc(disc, tocEntries);
 
+        ApplySessionOffsets(disc, tocEntries, trackSessions);
+
         return disc;
+    }
+
+    /// <summary>
+    ///     Resolves a companion .img/.sub file beside the descriptor, falling back to a
+    ///     case-insensitive match when the exact lowercase name is absent on a case-sensitive
+    ///     file system.
+    /// </summary>
+    /// <param name="ccdFilePath">Path of the .ccd descriptor.</param>
+    /// <param name="extension">Companion extension, including the leading dot.</param>
+    private static string? ResolveCompanionFile(string ccdFilePath, string extension)
+    {
+        var basePath = Path.ChangeExtension(ccdFilePath, null);
+        var candidate = basePath + extension;
+        if (File.Exists(candidate)) return candidate;
+
+        var directory = Path.GetDirectoryName(ccdFilePath);
+        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+
+        var expectedName = Path.GetFileName(candidate);
+        try
+        {
+            return Directory
+                .GetFiles(directory)
+                .FirstOrDefault(file =>
+                    string.Equals(
+                        Path.GetFileName(file),
+                        expectedName,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                );
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException
+            )
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     CloneCD [TRACK] INDEX values are relative to the start of their session, while CUE
+    ///     index times are relative to the start of the disc image. Anchor each session on its
+    ///     [Entry] PLBA and shift that session's indexes onto the disc timeline.
+    /// </summary>
+    /// <param name="disc">The disc image being finalized.</param>
+    /// <param name="entries">Parsed TOC entries.</param>
+    /// <param name="trackSessions">Session numbers captured from [Session] sections.</param>
+    private static void ApplySessionOffsets(
+        DiscImage disc,
+        List<TocEntry> entries,
+        Dictionary<int, int> trackSessions
+    )
+    {
+        if (disc.Tracks.Count == 0 || entries.Count == 0) return;
+
+        var entriesByTrack = new Dictionary<int, TocEntry>();
+        foreach (var entry in entries)
+        {
+            if (
+                entry.Point is >= 1 and <= MaxTrackNumber
+                && entry.Plba is not null
+                && !entriesByTrack.ContainsKey(entry.Point)
+            )
+            {
+                entriesByTrack[entry.Point] = entry;
+            }
+        }
+
+        if (entriesByTrack.Count == 0) return;
+
+        var sessionByTrack = new Dictionary<int, int>();
+        foreach (var track in disc.Tracks)
+        {
+            if (
+                entriesByTrack.TryGetValue(track.Number, out var entry)
+                && entry.Session > 0
+            )
+            {
+                sessionByTrack[track.Number] = entry.Session;
+            }
+            else if (
+                trackSessions.TryGetValue(track.Number, out var sectionSession)
+                && sectionSession > 0
+            )
+            {
+                sessionByTrack[track.Number] = sectionSession;
+            }
+            else
+            {
+                sessionByTrack[track.Number] = 1;
+            }
+        }
+
+        foreach (var sessionGroup in disc.Tracks.GroupBy(track => sessionByTrack[track.Number]))
+        {
+            long offset = 0;
+            var anchored = false;
+            foreach (var track in sessionGroup.OrderBy(static track => track.Number))
+            {
+                if (
+                    entriesByTrack.TryGetValue(track.Number, out var entry)
+                    && entry.Plba is { } absoluteStart
+                    && track.Indexes.TryGetValue(1, out var relativeStart)
+                    && relativeStart >= 0
+                )
+                {
+                    offset = absoluteStart - (long)relativeStart;
+                    anchored = true;
+                    break;
+                }
+            }
+
+            if (!anchored || offset <= 0) continue;
+
+            foreach (var track in sessionGroup)
+            {
+                foreach (var index in track.Indexes.Keys.ToArray())
+                {
+                    var adjusted = track.Indexes[index] + offset;
+                    if (adjusted >= 0 && adjusted <= int.MaxValue)
+                        track.Indexes[index] = (int)adjusted;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -414,6 +553,14 @@ public static partial class CcdParser
     /// <param name="entry">The TOC entry being populated.</param>
     private static void ParseEntrySection(string line, TocEntry entry)
     {
+        var sessionMatch = EntrySessionRegex().Match(line);
+        if (sessionMatch.Success)
+        {
+            if (TryParseInt(sessionMatch, out var session)) entry.Session = session;
+
+            return;
+        }
+
         var pointMatch = EntryPointRegex().Match(line);
         if (pointMatch.Success)
         {
@@ -546,6 +693,9 @@ public static partial class CcdParser
     /// <summary>One [Entry N] row of the descriptor's table of contents.</summary>
     private sealed class TocEntry
     {
+        /// <summary>Session number the TOC entry belongs to, or 0 when omitted.</summary>
+        public int Session { get; set; }
+
         /// <summary>POINT value: 1-99 for a track, 0xA0-0xA2 for lead-in/lead-out rows.</summary>
         public int Point { get; set; }
 

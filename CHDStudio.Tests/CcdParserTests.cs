@@ -743,6 +743,221 @@ public class CcdParserTests : IDisposable
     }
 
     [Fact]
+    public void MultiSessionTrackIndexesAreShiftedOntoTheDiscTimeline()
+    {
+        var disc = Parse(
+            """
+            [CloneCD]
+            Version=3
+
+            [Disc]
+            TocEntries=8
+            Sessions=2
+
+            [Session 1]
+            [Entry 0]
+            Session=1
+            Point=0xa0
+            Control=0x04
+            PLBA=4350
+
+            [Entry 1]
+            Session=1
+            Point=0x01
+            Control=0x04
+            PLBA=0
+
+            [Entry 2]
+            Session=1
+            Point=0x02
+            Control=0x00
+            PLBA=1000
+
+            [TRACK 1]
+            MODE=1
+            INDEX 1=0
+
+            [TRACK 2]
+            MODE=0
+            INDEX 0=950
+            INDEX 1=1000
+
+            [Session 2]
+            [Entry 3]
+            Session=2
+            Point=0xa0
+            Control=0x04
+            PLBA=9800
+
+            [Entry 4]
+            Session=2
+            Point=0x03
+            Control=0x00
+            PLBA=5000
+
+            [Entry 5]
+            Session=2
+            Point=0x04
+            Control=0x00
+            PLBA=5150
+
+            [TRACK 3]
+            MODE=0
+            INDEX 1=0
+
+            [TRACK 4]
+            MODE=0
+            INDEX 0=100
+            INDEX 1=150
+            """
+        );
+
+        Assert.Equal(5000, disc.Tracks[2].Index01Lba);
+        Assert.Equal(5100, disc.Tracks[3].Indexes[0]);
+        Assert.Equal(5150, disc.Tracks[3].Index01Lba);
+
+        var cue = CcdConverter.GenerateCueSheet(disc, "game.bin");
+        Assert.Contains("INDEX 01 01:06:50", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 00 01:08:00", cue, StringComparison.Ordinal);
+        Assert.Contains("INDEX 01 01:08:50", cue, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CueSheetWritesIndex00ForDataTracks()
+    {
+        var disc = Parse(
+            """
+            [TRACK 1]
+            MODE=1
+            INDEX 1=0
+
+            [TRACK 2]
+            MODE=1
+            INDEX 0=100
+            INDEX 1=150
+            """
+        );
+
+        var cue = CcdConverter.GenerateCueSheet(disc, "game.bin");
+        var trackTwo = cue[cue.IndexOf("TRACK 02", StringComparison.Ordinal)..];
+
+        Assert.Contains("INDEX 00 00:01:25", trackTwo, StringComparison.Ordinal);
+        Assert.Contains("INDEX 01 00:02:00", trackTwo, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ConvertToCueBinAcceptsRelativeCuePathWithoutADirectory()
+    {
+        var ccdPath = WriteCcd("relative.ccd", FullCcd);
+        var imgPath = Path.Combine(_tempDir, "relative.img");
+        WriteImageWithModeByte(imgPath, 1);
+        var originalDirectory = Environment.CurrentDirectory;
+        var cueName = $"relative_{Guid.NewGuid():N}.cue";
+
+        try
+        {
+            Environment.CurrentDirectory = _tempDir;
+            var cuePath = CcdConverter.ConvertToCueBin(ccdPath, cueName);
+            Assert.True(File.Exists(cuePath));
+
+            var cue = File.ReadAllText(cuePath);
+            Assert.Contains("FILE \"relative.img\" BINARY", cue, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.CurrentDirectory = originalDirectory;
+        }
+    }
+
+    [Fact]
+    public void ParseFileResolvesCompanionsCaseInsensitively()
+    {
+        var path = WriteCcd("UPPER.CCD", FullCcd);
+        var imgPath = Path.Combine(_tempDir, "UPPER.IMG");
+        var subPath = Path.Combine(_tempDir, "UPPER.SUB");
+        File.WriteAllBytes(imgPath, [1, 2, 3]);
+        File.WriteAllBytes(subPath, [4, 5, 6]);
+
+        var disc = CcdParser.Parse(path);
+
+        Assert.NotNull(disc.ImgFilePath);
+        Assert.NotNull(disc.SubFilePath);
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        Assert.True(string.Equals(imgPath, disc.ImgFilePath, comparison));
+        Assert.True(string.Equals(subPath, disc.SubFilePath, comparison));
+    }
+
+    [Fact]
+    public void SubcodeParserRejectsNegativeAndOverflowingIndexes()
+    {
+        var subPath = Path.Combine(_tempDir, "subcode.sub");
+        var bytes = new byte[SubcodeParser.SubchannelSize * 2];
+        bytes[0] = 0x11;
+        bytes[SubcodeParser.SubchannelSize] = 0x22;
+        File.WriteAllBytes(subPath, bytes);
+        using var parser = new SubcodeParser(subPath);
+
+        Assert.Null(parser.ReadSubchannel(-1));
+        Assert.Null(parser.ReadSubchannel(2));
+        Assert.Null(parser.ReadSubchannel(long.MaxValue));
+        Assert.Empty(parser.ReadSubchannels(-1, 1));
+        Assert.Empty(parser.ReadSubchannels(0, -1));
+        Assert.Empty(parser.ReadSubchannels(long.MaxValue, 1));
+        Assert.Equal(2, parser.ReadSubchannels(0, int.MaxValue).Count);
+        Assert.Equal(0x11, parser.ReadSubchannel(0)![0]);
+        Assert.Equal(0x22, parser.ReadSubchannel(1)![0]);
+    }
+
+    [Fact]
+    public void IsoWriterStopsDataTrackBeforeNextTrackPregap()
+    {
+        var imgPath = Path.Combine(_tempDir, "pregap-data.img");
+        var img = new byte[SectorConstants.RawSectorSize * 6];
+        for (var sector = 0; sector < 6; sector++)
+        {
+            var start = sector * SectorConstants.RawSectorSize;
+            SectorConstants.SyncMark.CopyTo(img, start);
+            img[start + SectorConstants.ModeOffset] = 1;
+            img[start + SectorConstants.Mode1DataOffset] = (byte)(sector + 1);
+        }
+
+        File.WriteAllBytes(imgPath, img);
+        var disc = new DiscImage { ImgFilePath = imgPath };
+        var dataTrack = new Track { Number = 1, Mode = TrackMode.Mode1 };
+        dataTrack.Indexes[1] = 0;
+        var nextTrack = new Track { Number = 2, Mode = TrackMode.Audio };
+        nextTrack.Indexes[0] = 3;
+        nextTrack.Indexes[1] = 5;
+        disc.Tracks.Add(dataTrack);
+        disc.Tracks.Add(nextTrack);
+
+        var isoPath = Path.Combine(_tempDir, "pregap-data.iso");
+        IsoWriter.Write(disc, isoPath);
+
+        var iso = File.ReadAllBytes(isoPath);
+        Assert.Equal(3 * SectorConstants.UserDataSize, iso.Length);
+        Assert.Equal(3, iso[^SectorConstants.UserDataSize]);
+    }
+
+    [Fact]
+    public void IsoWriterRejectsMode2Form2Sectors()
+    {
+        var imgPath = Path.Combine(_tempDir, "form2-data.img");
+        var img = new byte[SectorConstants.RawSectorSize];
+        SectorConstants.SyncMark.CopyTo(img, 0);
+        img[SectorConstants.ModeOffset] = 2;
+        img[18] = 0x20;
+        File.WriteAllBytes(imgPath, img);
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            IsoWriter.Write(imgPath, Path.Combine(_tempDir, "form2-data.iso"))
+        );
+        Assert.Contains("Mode 1 or Mode 2 Form 1", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void IsoWriterRejectsPartialTrailingSector()
     {
         // A .img whose length is not a whole number of 2352-byte sectors is truncated; silently

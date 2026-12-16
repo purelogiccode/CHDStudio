@@ -141,11 +141,14 @@ public static class MdsInputPreparer
 
         var missingPregaps = perTrackPregaps is null
             ? pregapPlan == PregapPlan.Padding
-                ? disc.Tracks.Sum(static t => t.PregapSectors)
+                ? disc.Tracks.Where(IsRepresentablePregap).Sum(static t => t.PregapSectors)
                 : 0
             : perTrackPregaps
                 .Values.Where(static p => p.Representable && !p.PregapInFile)
                 .Sum(static p => p.Track.PregapSectors);
+        var index00Tracks = perTrackPregaps is null
+            ? disc.Tracks.Where(IsRepresentablePregap).Select(static t => t.Number).ToHashSet()
+            : GetIndex00Tracks(perTrackPregaps);
 
         if (missingPregaps > 0)
         {
@@ -159,7 +162,7 @@ public static class MdsInputPreparer
             );
 
             Func<MdsTrack, (bool Pad, bool InFile)> layout = perTrackPregaps is null
-                ? static _ => (true, false)
+                ? static track => (IsRepresentablePregap(track), false)
                 : track =>
                 {
                     var pregap = perTrackPregaps[track.Number];
@@ -183,14 +186,13 @@ public static class MdsInputPreparer
                     Path.GetFileName(paddedPath),
                     token,
                     pregapsInFile: true,
-                    GetIndex00Tracks(perTrackPregaps)
+                    index00Tracks
                 )
                 .ConfigureAwait(false);
             return Result.Cue(paddedCue);
         }
 
         var pregapsInFile = pregapPlan == PregapPlan.PregapsInFile;
-        var index00Tracks = GetIndex00Tracks(perTrackPregaps);
         if (pregapsInFile || index00Tracks is { Count: > 0 })
         {
             onLog?.Invoke(
@@ -422,7 +424,9 @@ public static class MdsInputPreparer
         if (totalBytes <= 0) return PregapPlan.None;
 
         // The descriptor's start LBAs must line up with the sequential layout, or a cue's INDEX
-        // values would point somewhere other than where the data actually sits.
+        // values would point somewhere other than where the data actually sits. A pregap before
+        // LBA 0 (the usual 150-sector first-track lead-in) cannot be expressed in a cue, so it is
+        // excluded from the layout just like the v2 per-track classification does.
         long running = 0;
         long dataBytes = 0;
         long pregapBytes = 0;
@@ -430,12 +434,13 @@ public static class MdsInputPreparer
         {
             if (track.SectorSize <= 0) return PregapPlan.None;
 
-            running += track.PregapSectors;
+            var representablePregap = IsRepresentablePregap(track) ? track.PregapSectors : 0;
+            running += representablePregap;
             if (running != track.StartLba) return PregapPlan.None;
 
             running += track.LengthSectors;
             dataBytes += track.LengthSectors * track.SectorSize;
-            pregapBytes += track.PregapSectors * track.SectorSize;
+            pregapBytes += representablePregap * track.SectorSize;
         }
 
         if (totalBytes == dataBytes + pregapBytes) return PregapPlan.PregapsInFile;
@@ -613,9 +618,10 @@ public static class MdsInputPreparer
         var hasPregaps = false;
         foreach (var track in disc.Tracks)
         {
+            var representablePregap = IsRepresentablePregap(track) ? track.PregapSectors : 0;
             withoutPregaps += track.LengthSectors * track.SectorSize;
-            withPregaps += (track.LengthSectors + track.PregapSectors) * track.SectorSize;
-            hasPregaps |= track.PregapSectors > 0;
+            withPregaps += (track.LengthSectors + representablePregap) * track.SectorSize;
+            hasPregaps |= representablePregap > 0;
         }
 
         long fileLength;
@@ -635,7 +641,7 @@ public static class MdsInputPreparer
         }
 
         if (fileLength == withPregaps && hasPregaps)
-            return new StripLayout(static _ => (false, true));
+            return new StripLayout(track => (false, IsRepresentablePregap(track)));
 
         if (fileLength == withoutPregaps)
             return new StripLayout(static _ => (false, false));
@@ -660,6 +666,13 @@ public static class MdsInputPreparer
                && sectorSize is MdsDisc.RawPlusSubchannelSize or MdsDisc.RawPlusShortSubchannelSize
             ? MdsDisc.RawSectorSize
             : sectorSize;
+    }
+
+    /// <summary>True when a track's pregap can be expressed by a cue INDEX 00.</summary>
+    /// <param name="track">Track to inspect.</param>
+    private static bool IsRepresentablePregap(MdsTrack track)
+    {
+        return track.PregapSectors > 0 && track.StartLba >= track.PregapSectors;
     }
 
     /// <summary>True when a track's stored sector size is one the preparer understands.</summary>

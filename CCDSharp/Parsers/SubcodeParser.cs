@@ -63,14 +63,15 @@ public sealed class SubcodeParser : IDisposable
     /// <returns>A 96-byte array of subchannel data, or null if the sector is out of range.</returns>
     public byte[]? ReadSubchannel(long sectorIndex)
     {
-        var offset = sectorIndex * SubchannelSize;
-        if (offset + SubchannelSize > BaseStream.Length)
-            return null;
+        if (sectorIndex < 0) return null;
 
+        var length = BaseStream.Length;
+        if (length < SubchannelSize || sectorIndex >= length / SubchannelSize) return null;
+
+        var offset = sectorIndex * SubchannelSize;
         var data = new byte[SubchannelSize];
         BaseStream.Seek(offset, SeekOrigin.Begin);
-        var read = BaseStream.Read(data, 0, SubchannelSize);
-        return read == SubchannelSize ? data : null;
+        return ReadFully(data) ? data : null;
     }
 
     /// <summary>
@@ -81,24 +82,45 @@ public sealed class SubcodeParser : IDisposable
     /// <returns>A list of 96-byte arrays. May be shorter than count if end of file is reached.</returns>
     public IList<byte[]> ReadSubchannels(long startSector, int count)
     {
-        var result = new List<byte[]>(count);
-        var offset = startSector * SubchannelSize;
+        if (startSector < 0 || count <= 0) return [];
 
-        if (offset >= BaseStream.Length)
-            return result;
+        var length = BaseStream.Length;
+        if (length < SubchannelSize || startSector >= length / SubchannelSize) return [];
+
+        var available = length / SubchannelSize - startSector;
+        var capacity = (int)Math.Min(count, available);
+        var result = new List<byte[]>(capacity);
+        var offset = startSector * SubchannelSize;
 
         BaseStream.Seek(offset, SeekOrigin.Begin);
 
         for (var i = 0; i < count; i++)
         {
             var data = new byte[SubchannelSize];
-            var read = BaseStream.Read(data, 0, SubchannelSize);
-            if (read < SubchannelSize)
-                break;
+            if (!ReadFully(data)) break;
 
             result.Add(data);
         }
 
         return result;
+    }
+
+    /// <summary>
+    ///     Fills <paramref name="buffer" /> from the underlying stream, returning false when the
+    ///     stream ends before the buffer is full.
+    /// </summary>
+    /// <param name="buffer">Buffer to fill.</param>
+    private bool ReadFully(byte[] buffer)
+    {
+        var totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            var read = BaseStream.Read(buffer, totalRead, buffer.Length - totalRead);
+            if (read == 0) return false;
+
+            totalRead += read;
+        }
+
+        return true;
     }
 }

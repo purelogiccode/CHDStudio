@@ -1112,6 +1112,43 @@ public class PbpFileTests : IDisposable
     }
 
     [Fact]
+    public void SyntheticPbpSfoDecodesUtf8Strings()
+    {
+        var path = Path.Combine(_tempDir, $"synth_utf8_sfo_{Guid.NewGuid():N}.pbp");
+        const string title = "Caf\u00e9 \u65e5\u672c\u8a9e";
+        new PbpTestFileBuilder().WithTitle(title).BuildTo(path);
+
+        var error = PbpFile.Open(path, out var pbp);
+
+        Assert.Equal(PbpError.None, error);
+        Assert.NotNull(pbp);
+        Assert.Equal(title, pbp.Title);
+        Assert.Equal(title, pbp.SfoData.GetString("TITLE"));
+        pbp.Dispose();
+    }
+
+    [Fact]
+    public void SfoStringLengthBeyondTheSfoRegionIsIgnored()
+    {
+        var path = Path.Combine(_tempDir, $"synth_big_sfo_entry_{Guid.NewGuid():N}.pbp");
+        var data = new PbpTestFileBuilder().Build();
+        // Corrupt TITLE's declared length to exceed the SFO region while still fitting inside the
+        // whole PBP file. Reading it must stop at the SFO boundary instead of crossing into PSAR.
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(0x28 + 20 + 4, 4), 1024 * 1024);
+        var extended = new byte[data.Length + 2 * 1024 * 1024];
+        data.CopyTo(extended, 0);
+        File.WriteAllBytes(path, extended);
+
+        var error = PbpFile.Open(path, out var pbp);
+
+        Assert.Equal(PbpError.None, error);
+        Assert.NotNull(pbp);
+        Assert.Null(pbp.Title);
+        Assert.Single(pbp.Discs);
+        pbp.Dispose();
+    }
+
+    [Fact]
     public void SyntheticPbpHeaderIsValid()
     {
         var path = Path.Combine(_tempDir, $"synth_header_{Guid.NewGuid():N}.pbp");

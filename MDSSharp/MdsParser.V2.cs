@@ -194,9 +194,11 @@ public static partial class MdsParser
         if (tracks.Count == 0)
             throw new InvalidDataException("Descriptor contains no readable tracks.");
 
-        var dataFiles =
-            ResolveDeclaredFiles(mdsPath, declaredFiles) ?? ResolveFallbackDataFile(mdsPath);
-        if (isMdx) dataFiles = [mdsPath];
+        List<string> dataFiles =
+            isMdx
+                ? [mdsPath]
+                : ResolveDeclaredFiles(mdsPath, declaredFiles)
+                    ?? ResolveFallbackDataFile(mdsPath);
 
         return new MdsDisc(
             sessionCount,

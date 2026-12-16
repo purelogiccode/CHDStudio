@@ -84,4 +84,23 @@ public class CsoHeaderTests
         var header = new CsoHeader(0x4F534943u, 24, 2048, 2048, 1, 11);
         Assert.Equal(11, header.IndexOffsetShift);
     }
+
+    [Fact]
+    public void ZisoMagicIsRecognizedAsZso()
+    {
+        var header = new CsoHeader(CsoHeader.ZisoMagicValue, 24, 2048, 2048, 1, 0);
+
+        Assert.True(header.IsValid);
+        Assert.True(header.IsZso);
+        Assert.False(header.IsV1);
+        Assert.False(header.IsV2);
+    }
+
+    [Fact]
+    public void TotalBlocksDoesNotOverflow()
+    {
+        var header = new CsoHeader(0x4F534943u, 24, ulong.MaxValue, 2048, 1, 0);
+
+        Assert.Equal(0u, header.TotalBlocks);
+    }
 }

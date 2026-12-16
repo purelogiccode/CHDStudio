@@ -2,7 +2,7 @@
 #
 # Cut a release by pushing a tag that matches the version in
 # CHDStudio/CHDStudio.csproj, e.g.:
-#   git tag release_3.21.1 && git push origin release_3.21.1
+#   git tag release_3.21.2 && git push origin release_3.21.2
 #
 # Artifacts:
 #   * release_<version>_win-<arch>.zip   (Windows portable)
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to release, e.g. release_3.21.1
+        description: Existing tag to release, e.g. release_3.21.2
         required: true
         type: string
 

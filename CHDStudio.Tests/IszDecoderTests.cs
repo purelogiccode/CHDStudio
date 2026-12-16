@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using ISZSharp;
 
@@ -357,6 +358,51 @@ public class IszDecoderTests : IDisposable
     }
 
     [Fact]
+    public async Task AllZeroImageWithNoStoredDataDecodes()
+    {
+        // Every chunk is ADI_ZERO, so the data section is empty and DataOffset equals the file
+        // length. This is a valid ISZ, not a file truncated before its data.
+        var image = new byte[ChunkSize * 2];
+        var iszPath = Path.Combine(_tempDir, "allzero.isz");
+        IszImageBuilder.WriteSingle(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiZero
+        );
+
+        var outputPath = Path.Combine(_tempDir, "allzero.iso");
+        var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
+
+        Assert.True(result.Success, result.FailureReason);
+        Assert.Equal(image, await File.ReadAllBytesAsync(outputPath));
+    }
+
+    [Fact]
+    public async Task AllZeroSplitImageWithNoStoredDataDecodes()
+    {
+        var image = new byte[ChunkSize * 2];
+        var iszPath = Path.Combine(_tempDir, "allzerosplit.isz");
+        IszImageBuilder.WriteSplit(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiZero,
+            splitAfterBytes: 0
+        );
+
+        var outputPath = Path.Combine(_tempDir, "allzerosplit.iso");
+        var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
+
+        Assert.True(result.Success, result.FailureReason);
+        Assert.Equal(image, await File.ReadAllBytesAsync(outputPath));
+    }
+
+    [Fact]
     public async Task ZeroChunksWithNoLengthRecordedStillComeBackAsWholeChunks()
     {
         // UltraISO records a zero chunk's uncompressed length, but a writer may leave it zero. Both
@@ -709,6 +755,40 @@ public class IszDecoderTests : IDisposable
             result.FailureReason ?? string.Empty,
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task ATruncatedSegmentTableIsRejectedInsteadOfTreatedAsUnsegmented()
+    {
+        var image = BuildImage(8);
+        var iszPath = Path.Combine(_tempDir, "badsegments.isz");
+        IszImageBuilder.WriteSingle(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiData
+        );
+
+        // Point the segment table at the last ten bytes, too short for even one entry.
+        var bytes = await File.ReadAllBytesAsync(iszPath);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            bytes.AsSpan(39, 4),
+            (uint)(bytes.Length - 10)
+        );
+        await File.WriteAllBytesAsync(iszPath, bytes);
+
+        var outputPath = Path.Combine(_tempDir, "badsegments.iso");
+        var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Contains(
+            "segment table",
+            result.FailureReason ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.False(File.Exists(outputPath));
     }
 
     [Fact]

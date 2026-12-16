@@ -45,7 +45,7 @@ public sealed class CsoFile : IDisposable
     /// <summary>
     ///     Whether this CSO file uses LZ4 compression (CSO v2/ZSO).
     /// </summary>
-    public bool IsLz4 => Header.IsV2;
+    public bool IsLz4 => Header.IsV2 || Header.IsZso;
 
     /// <summary>
     ///     Whether this CSO file uses deflate/zlib compression (CSO v1).
@@ -93,7 +93,10 @@ public sealed class CsoFile : IDisposable
 
             return error;
         }
-        catch (IOException)
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException
+            )
         {
             return CsoError.IoError;
         }
@@ -162,7 +165,7 @@ public sealed class CsoFile : IDisposable
         }
 
         var magic = BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[..4]);
-        if (magic != CsoHeader.MagicValue)
+        if (magic != CsoHeader.MagicValue && magic != CsoHeader.ZisoMagicValue)
             return CsoError.InvalidHeader;
 
         var headerSize = BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[4..8]);
@@ -171,11 +174,22 @@ public sealed class CsoFile : IDisposable
         var version = headerBytes[20];
         var indexOffsetShift = headerBytes[21];
 
-        if (blockSize == 0)
+        if (blockSize == 0 || blockSize > 0x40000 || blockSize % 16 != 0)
             return CsoError.InvalidBlockSize;
 
         if (version != 1 && version != 2)
             return CsoError.UnsupportedVersion;
+
+        if (
+            uncompressedSize > long.MaxValue
+            || indexOffsetShift > 31
+            || (
+                uncompressedSize > 0
+                && uncompressedSize / blockSize + (uncompressedSize % blockSize != 0 ? 1UL : 0UL)
+                    > uint.MaxValue
+            )
+        )
+            return CsoError.InvalidHeader;
 
         header = new CsoHeader(
             magic,
@@ -267,14 +281,17 @@ public sealed class CsoFile : IDisposable
             var currentEntry = _indexTable[blockIndex];
             var nextEntry = _indexTable[blockIndex + 1];
 
-            var rawOffset = (long)(currentEntry & 0x7FFFFFFF) << Header.IndexOffsetShift;
-            var nextRawOffset = (long)(nextEntry & 0x7FFFFFFF) << Header.IndexOffsetShift;
-            var compressedSize = (int)(nextRawOffset - rawOffset);
+            var rawOffset = (long)((ulong)(currentEntry & 0x7FFFFFFF) << Header.IndexOffsetShift);
+            var nextRawOffset = (long)((ulong)(nextEntry & 0x7FFFFFFF) << Header.IndexOffsetShift);
+            if (nextRawOffset < rawOffset) return CsoError.CorruptIndex;
 
-            if (compressedSize < 0)
-                return CsoError.CorruptIndex;
-
+            var compressedSpan = nextRawOffset - rawOffset;
             var blockSize = (int)Header.BlockSize;
+            if (compressedSpan > blockSize) return CsoError.CorruptIndex;
+
+            var compressedSize = (int)compressedSpan;
+            if (compressedSize > 0 && rawOffset + compressedSize > _stream.Length)
+                return CsoError.CorruptIndex;
 
             if (compressedSize == 0)
             {
@@ -285,13 +302,12 @@ public sealed class CsoFile : IDisposable
 
             _stream.Seek(rawOffset, SeekOrigin.Begin);
 
-            // CSO v1 marks a stored block with the high index bit. CSO v2 (ZSO) has no stored flag:
-            // a block is compressed only when it is smaller than a full block, and the high bit
-            // selects LZ4 over deflate. Using v1 semantics for v2 read compressed bytes as data
-            // (silent corruption) or pushed stored blocks through the LZ4 decoder (failure).
-            var isStored = Header.IsV1
-                ? (currentEntry & 0x80000000) != 0
-                : compressedSize >= blockSize;
+            // CSO v1 and ZSO mark a stored block with the high index bit. CSO v2 marks a block
+            // compressed only when it is smaller than a full block, and the high bit selects LZ4
+            // over deflate. ZSO uses the v1 stored flag but all compressed blocks are LZ4.
+            var isStored = Header.IsV2
+                ? compressedSize >= blockSize
+                : (currentEntry & 0x80000000) != 0;
 
             if (isStored)
             {
@@ -303,9 +319,19 @@ public sealed class CsoFile : IDisposable
                 return CsoError.None;
             }
 
-            return Header.IsV2 && (currentEntry & 0x80000000) != 0
-                ? DecompressLz4Block(compressedSize, buffer, offset, out bytesRead)
-                : DecompressDeflateBlock(compressedSize, buffer, offset, out bytesRead);
+            var expectedSize = (int)Math.Min(
+                Header.BlockSize,
+                Header.UncompressedSize - (ulong)blockIndex * Header.BlockSize
+            );
+            return Header.IsZso || (Header.IsV2 && (currentEntry & 0x80000000) != 0)
+                ? DecompressLz4Block(compressedSize, buffer, offset, expectedSize, out bytesRead)
+                : DecompressDeflateBlock(
+                    compressedSize,
+                    buffer,
+                    offset,
+                    expectedSize,
+                    out bytesRead
+                );
         }
         catch (IOException)
         {
@@ -323,12 +349,14 @@ public sealed class CsoFile : IDisposable
     /// <param name="compressedSize">The compressed block size in bytes.</param>
     /// <param name="buffer">The buffer to receive the decompressed block data.</param>
     /// <param name="offset">The byte offset in the buffer at which to begin writing.</param>
+    /// <param name="expectedSize">The expected decompressed size in bytes.</param>
     /// <param name="bytesRead">When this method returns, contains the number of bytes actually written.</param>
     /// <returns>A <see cref="CsoError" /> indicating the result of the operation.</returns>
     private CsoError DecompressDeflateBlock(
         int compressedSize,
         byte[] buffer,
         int offset,
+        int expectedSize,
         out int bytesRead
     )
     {
@@ -337,7 +365,11 @@ public sealed class CsoFile : IDisposable
         var compressedBuffer = ArrayPool<byte>.Shared.Rent(compressedSize);
         try
         {
-            var actuallyRead = _stream.Read(compressedBuffer, 0, compressedSize);
+            var actuallyRead = _stream.ReadAtLeast(
+                compressedBuffer.AsSpan(0, compressedSize),
+                compressedSize,
+                throwOnEndOfStream: false
+            );
             if (actuallyRead != compressedSize)
                 return CsoError.IoError;
 
@@ -361,16 +393,23 @@ public sealed class CsoFile : IDisposable
                 false
             );
 
-            var totalRead = 0;
             var blockSize = (int)Header.BlockSize;
+            var totalRead = 0;
             while (totalRead < blockSize)
             {
-                var read = deflateStream.Read(buffer, offset + totalRead, blockSize - totalRead);
+                var read = deflateStream.Read(
+                    buffer,
+                    offset + totalRead,
+                    blockSize - totalRead
+                );
                 if (read == 0)
                     break;
 
                 totalRead += read;
             }
+
+            if (totalRead < expectedSize)
+                return CsoError.DecompressionError;
 
             bytesRead = totalRead;
             return CsoError.None;
@@ -391,12 +430,14 @@ public sealed class CsoFile : IDisposable
     /// <param name="compressedSize">The compressed block size in bytes.</param>
     /// <param name="buffer">The buffer to receive the decompressed block data.</param>
     /// <param name="offset">The byte offset in the buffer at which to begin writing.</param>
+    /// <param name="expectedSize">The expected decompressed size in bytes.</param>
     /// <param name="bytesRead">When this method returns, contains the number of bytes actually written.</param>
     /// <returns>A <see cref="CsoError" /> indicating the result of the operation.</returns>
     private CsoError DecompressLz4Block(
         int compressedSize,
         byte[] buffer,
         int offset,
+        int expectedSize,
         out int bytesRead
     )
     {
@@ -405,21 +446,24 @@ public sealed class CsoFile : IDisposable
         var compressedBuffer = ArrayPool<byte>.Shared.Rent(compressedSize);
         try
         {
-            var actuallyRead = _stream.Read(compressedBuffer, 0, compressedSize);
+            var actuallyRead = _stream.ReadAtLeast(
+                compressedBuffer.AsSpan(0, compressedSize),
+                compressedSize,
+                throwOnEndOfStream: false
+            );
             if (actuallyRead != compressedSize)
                 return CsoError.IoError;
 
-            var blockSize = (int)Header.BlockSize;
             var decoded = LZ4Codec.Decode(
                 compressedBuffer,
                 0,
                 actuallyRead,
                 buffer,
                 offset,
-                blockSize
+                (int)Header.BlockSize
             );
 
-            if (decoded < 0)
+            if (decoded < expectedSize)
                 return CsoError.DecompressionError;
 
             bytesRead = decoded;
@@ -466,9 +510,13 @@ public sealed class CsoFile : IDisposable
             return CsoError.InvalidHeader;
 
         var buffer = ArrayPool<byte>.Shared.Rent((int)Header.BlockSize);
+        var succeeded = false;
+        var outputOpened = false;
+        FileStream? outputStream = null;
         try
         {
-            using var outputStream = File.Create(outputPath);
+            outputStream = File.Create(outputPath);
+            outputOpened = true;
             var totalSize = Header.UncompressedSize;
             ulong written = 0;
             for (uint i = 0; i < Header.TotalBlocks; i++)
@@ -488,13 +536,17 @@ public sealed class CsoFile : IDisposable
                 progress?.Invoke(i + 1, Header.TotalBlocks);
             }
 
+            if (written != totalSize)
+                return CsoError.DecompressionError;
+
+            succeeded = true;
             return CsoError.None;
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return CsoError.IoError;
         }
@@ -504,7 +556,23 @@ public sealed class CsoFile : IDisposable
         }
         finally
         {
+            outputStream?.Dispose();
             ArrayPool<byte>.Shared.Return(buffer);
+            if (!succeeded && outputOpened) TryDeleteFile(outputPath);
+        }
+    }
+
+    /// <summary>Deletes a partial output file, ignoring a failure to do so.</summary>
+    /// <param name="path">Path of the file to delete.</param>
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort cleanup; the caller's temp folder removes it later.
         }
     }
 }
