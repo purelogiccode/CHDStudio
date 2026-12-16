@@ -408,7 +408,13 @@ public static class MdsInputPreparer
         {
             totalBytes = new FileInfo(dataFilePath).Length;
         }
-        catch (Exception)
+        catch (Exception ex)
+            when (ex
+                  is IOException
+                  or UnauthorizedAccessException
+                  or ArgumentException
+                  or NotSupportedException
+            )
         {
             return PregapPlan.None;
         }
@@ -617,7 +623,13 @@ public static class MdsInputPreparer
         {
             fileLength = new FileInfo(dataFilePath).Length;
         }
-        catch (Exception)
+        catch (Exception ex)
+            when (ex
+                  is IOException
+                  or UnauthorizedAccessException
+                  or ArgumentException
+                  or NotSupportedException
+            )
         {
             return null;
         }

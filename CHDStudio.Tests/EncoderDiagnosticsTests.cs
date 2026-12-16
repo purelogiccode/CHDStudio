@@ -9,7 +9,7 @@ public class EncoderDiagnosticsTests : IDisposable
 
     public EncoderDiagnosticsTests()
     {
-        _tempDir = Path.Combine(
+        _tempDir = Path.Join(
             Path.GetTempPath(),
             $"EncoderDiagnosticsTests_{Guid.NewGuid():N}"
         );
@@ -32,7 +32,7 @@ public class EncoderDiagnosticsTests : IDisposable
 
     private string TempPathFor(string name)
     {
-        return Path.Combine(_tempDir, name);
+        return Path.Join(_tempDir, name);
     }
 
     private static byte[] BuildChdHeader(

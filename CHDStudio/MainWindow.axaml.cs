@@ -2399,21 +2399,18 @@ internal partial class MainWindow : Window, IDisposable
         }
         finally
         {
-            if (_uiInitialized)
-            {
-                ProgressBar.IsIndeterminate = previousIndeterminate;
-                ProgressBar.Maximum = previousMaximum;
-                ProgressBar.Value = previousValue;
-                ProgressText.Text = previousText;
-                if (
-                    string.Equals(
-                        _activeOperation,
-                        "Conversion",
-                        StringComparison.OrdinalIgnoreCase
-                    )
+            ProgressBar.IsIndeterminate = previousIndeterminate;
+            ProgressBar.Maximum = previousMaximum;
+            ProgressBar.Value = previousValue;
+            ProgressText.Text = previousText;
+            if (
+                string.Equals(
+                    _activeOperation,
+                    "Conversion",
+                    StringComparison.OrdinalIgnoreCase
                 )
-                    UpdateStatusBarMessage("Converting files...");
-            }
+            )
+                UpdateStatusBarMessage("Converting files...");
         }
     }
 
@@ -8413,7 +8410,7 @@ internal partial class MainWindow : Window, IDisposable
                             );
                         }
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (!IsCancellationException(ex))
                     {
                         LogError(
                             EncoderDiagnostics.Append(
@@ -8553,7 +8550,13 @@ internal partial class MainWindow : Window, IDisposable
                     }
                 }
             }
-            catch
+            catch (Exception ex)
+                when (ex
+                      is IOException
+                          or UnauthorizedAccessException
+                          or ArgumentException
+                          or NotSupportedException
+                )
             {
                 // ignored
             }
@@ -8888,7 +8891,7 @@ internal partial class MainWindow : Window, IDisposable
                 );
                 return false;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 chdSharpFailure = ex.Message;
                 var context = BuildChdSharpDiagnostics(
@@ -9429,7 +9432,7 @@ internal partial class MainWindow : Window, IDisposable
                     );
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!IsCancellationException(ex))
             {
                 LogError(
                     EncoderDiagnostics.Append(
