@@ -125,11 +125,11 @@ jobs:
             ext: .tar.gz
           - rid: osx-x64
             tfm: net11.0
-            os: macos-latest
+            os: macos-15
             ext: .dmg
           - rid: osx-arm64
             tfm: net11.0
-            os: macos-latest
+            os: macos-15
             ext: .dmg
 
     steps:
