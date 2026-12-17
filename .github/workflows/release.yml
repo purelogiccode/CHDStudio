@@ -123,14 +123,6 @@ jobs:
             tfm: net11.0
             os: ubuntu-24.04-arm
             ext: .tar.gz
-          - rid: osx-x64
-            tfm: net11.0
-            os: macos-15
-            ext: .dmg
-          - rid: osx-arm64
-            tfm: net11.0
-            os: macos-15
-            ext: .dmg
 
     steps:
       - name: Checkout
@@ -257,6 +249,77 @@ jobs:
           path: dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}*
           if-no-files-found: error
 
+  package-macos:
+    name: Package macOS bundles
+    needs: [meta, test]
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Publish and package macOS bundles
+        shell: pwsh
+        run: |
+          foreach ($rid in @('osx-x64', 'osx-arm64')) {
+            dotnet publish CHDStudio/CHDStudio.csproj `
+              -c Release -f net11.0 -r $rid `
+              --self-contained false -p:PublishSingleFile=true `
+              -o "publish/$rid"
+            if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $rid" }
+            ./scripts/ci/package-release.ps1 `
+              -Rid $rid `
+              -Version '${{ needs.meta.outputs.version }}' `
+              -PublishDir "publish/$rid" `
+              -OutputDir dist
+            if ($LASTEXITCODE -ne 0) { throw "package-release failed for $rid" }
+          }
+
+      - name: Verify macOS bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for rid in osx-x64 osx-arm64; do
+            asset="dist/release_${{ needs.meta.outputs.version }}_${rid}.dmg"
+            mount_point="$(mktemp -d)"
+            hdiutil attach "$asset" -nobrowse -readonly -mountpoint "$mount_point" -quiet
+            for name in CHDStudio 7zz; do
+              test -x "$mount_point/CHDStudio/$name"
+            done
+            for name in LICENSE.txt ReadMe.md WhatsNew.md 7-Zip-License.txt libAvaloniaNative.dylib libHarfBuzzSharp.dylib libSkiaSharp.dylib; do
+              test -f "$mount_point/CHDStudio/$name"
+            done
+            hdiutil detach "$mount_point" -quiet
+            rmdir "$mount_point"
+          done
+
+      - name: Attest macOS bundle provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            dist/release_${{ needs.meta.outputs.version }}_osx-x64.dmg
+            dist/release_${{ needs.meta.outputs.version }}_osx-arm64.dmg
+
+      - name: Upload macOS bundles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-osx
+          path: |
+            dist/release_${{ needs.meta.outputs.version }}_osx-x64.dmg
+            dist/release_${{ needs.meta.outputs.version }}_osx-arm64.dmg
+          if-no-files-found: error
+
   package-linux-extras:
     name: Package ${{ matrix.rid }} AppImage & Flatpak
     needs: [meta, test]
@@ -374,7 +437,7 @@ jobs:
 
   publish:
     name: Create GitHub release
-    needs: [meta, package, package-linux-extras]
+    needs: [meta, package, package-macos, package-linux-extras]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
