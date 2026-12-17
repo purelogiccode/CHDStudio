@@ -258,6 +258,13 @@ internal class BugReportService
         // A cue/image that describes more data than its file holds (a truncated rip) makes
         // both encoders stop at EOF. The source is incomplete, not the app.
         "CHDSharp encoding failed: Unexpected end of file",
+        // A cue/gdi descriptor whose referenced track file is missing or empty cannot be
+        // encoded; chdman rejects it with "couldn't find bin file" and CHDSharp reports the
+        // same user-data condition.
+        "Couldn't find bin file",
+        // A descriptor whose track files contain no complete CD sector produces a logical
+        // image of size zero; CHDSharp rejects it instead of writing an unreadable map.
+        "CD image contains no data",
         // The built-in encoder reports an ISO whose size is not a whole number of CD/DVD
         // sectors (a truncated or padded download). chdman refuses the same input, so this is
         // a user-data problem; the app already tells the user to re-download or pad the file.

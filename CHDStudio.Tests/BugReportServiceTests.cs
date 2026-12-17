@@ -540,6 +540,13 @@ public class BugReportServiceTests
     [InlineData(
         "Failed to convert 'Death Connection (Japan).iso': Error creating CHD file (I:\\Death Connection (Japan).6f9e52f6.chdtmp): A required privilege is not held by the client."
     )]
+    // A cue whose referenced track file is missing or empty cannot be encoded.
+    [InlineData(
+        @"CHDSharp encoding failed: Couldn't find bin file [C:\games\007 Racing (USA).bin]"
+    )]
+    [InlineData(
+        "CHDSharp encoding failed: CD image contains no data (the track files are empty or shorter than one CD sector) [encoder diagnostics: encoder=CHDSharp 1.7.7; command=createcd]"
+    )]
     public void IsExcludedFromBugReport_KnownPatterns_ReturnsTrue(string message)
     {
         Assert.True(BugReportService.IsExcludedFromBugReport(message));

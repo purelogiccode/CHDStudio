@@ -5,6 +5,19 @@ nav_order: 16
 
 # What's New
 
+## 3.21.4 (2026-12-17)
+
+### Startup and input-validation fixes
+
+*   **Startup no longer crashes when a named mutex is unavailable.** On WSL running as root, .NET could not create the single-instance named mutex (`The directory '/mnt/wslg/runtime-dir' does not have the expected owner or permissions for system scope`) and the app threw an unhandled `IOException` before showing a window. The single-instance guard now catches named-mutex environment failures and falls back to an exclusive lock file in the app data folder; if even that cannot be created, the app still starts without single-instance enforcement.
+*   **Empty or truncated track files produce a clear user error.** CHDSharp 1.7.7 rejects zero-length track files like `chdman` (`Couldn't find bin file`) and rejects descriptors whose track files are empty or shorter than one CD sector instead of writing a logical-size-0 CHD with an unreadable hunk map. The error is excluded from bug reports as user data and the app explains that the cue/descriptor track file must be restored.
+*   **Bug-report exclusions and guidance** cover both new conditions, so a missing or empty track file no longer produces the false "both compressed attempts produced an unreadable hunk map" warning report.
+
+### Version details
+
+*   Updated the bundled CHDSharp package to 1.7.7.
+*   **Test suite:** 1,526 tests pass (1,497 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+
 ## 3.21.3 (2026-12-17)
 
 ### CHDSharp 1.7.6 encoder fixes

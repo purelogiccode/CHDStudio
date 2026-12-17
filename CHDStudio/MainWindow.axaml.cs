@@ -9090,6 +9090,18 @@ internal partial class MainWindow : Window, IDisposable
                     );
                 }
                 else if (
+                    ex.Message.Contains("Couldn't find bin file", StringComparison.OrdinalIgnoreCase)
+                    || ex.Message.Contains(
+                        "CD image contains no data",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                {
+                    LogMessage(
+                        "       A track file referenced by the cue/descriptor is missing, empty or shorter than one CD sector. Restore or re-download the track files next to the cue and try again."
+                    );
+                }
+                else if (
                     ex.Message.Contains(
                         "Unrecognized ISO sector size",
                         StringComparison.OrdinalIgnoreCase

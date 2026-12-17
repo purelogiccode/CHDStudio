@@ -22,6 +22,7 @@ namespace CHDStudio;
 public class App : Application
 {
     private BugReportService? _bugReportService;
+    private FileStream? _singleInstanceLock;
     private Mutex? _singleInstanceMutex;
     private StatsService? _statsService;
 
@@ -134,30 +135,143 @@ public class App : Application
             ? $"Global\\{AppConfig.ApplicationName}_SingleInstance"
             : $"{AppConfig.ApplicationName}_SingleInstance";
 
-        var mutex = new Mutex(false, name, out _);
-        var keepMutex = false;
         try
         {
-            bool acquired;
+            var mutex = new Mutex(false, name, out _);
+            var keepMutex = false;
             try
             {
-                acquired = mutex.WaitOne(0);
+                bool acquired;
+                try
+                {
+                    acquired = mutex.WaitOne(0);
+                }
+                catch (AbandonedMutexException)
+                {
+                    // Previous instance terminated abnormally; we now own the mutex
+                    acquired = true;
+                }
+
+                if (!acquired) return false;
+
+                _singleInstanceMutex = mutex;
+                keepMutex = true;
+                return true;
             }
-            catch (AbandonedMutexException)
+            finally
             {
-                // Previous instance terminated abnormally; we now own the mutex
-                acquired = true;
+                if (!keepMutex) mutex.Dispose();
             }
+        }
+        catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or PlatformNotSupportedException
+                or WaitHandleCannotBeOpenedException
+                or ArgumentException
+                or System.Security.SecurityException
+            )
+        {
+            Log.Information(
+                ex,
+                "Named single-instance mutex is unavailable; using a lock file instead."
+            );
+            return TryAcquireSingleInstanceLockFile();
+        }
+    }
 
-            if (!acquired) return false;
+    private bool TryAcquireSingleInstanceLockFile()
+    {
+        var baseDirectory = Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData
+        );
+        if (string.IsNullOrWhiteSpace(baseDirectory))
+            baseDirectory = Path.GetTempPath();
 
-            _singleInstanceMutex = mutex;
-            keepMutex = true;
+        var lockPath = Path.Combine(
+            baseDirectory,
+            AppConfig.ApplicationName,
+            "instance.lock"
+        );
+        if (TryAcquireSingleInstanceFileLock(lockPath, out var lockStream))
+        {
+            _singleInstanceLock = lockStream;
             return true;
         }
-        finally
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Acquires an exclusive lock file as a fallback for platforms where a named mutex cannot
+    ///     be created (for example WSL running as root with an incompatible runtime directory).
+    /// </summary>
+    /// <param name="lockPath">Path of the lock file to open exclusively.</param>
+    /// <param name="lockStream">The held lock stream when acquired, otherwise null.</param>
+    /// <returns>
+    ///     True when the application may start (lock acquired, or lock-file enforcement is
+    ///     unavailable); false when another instance holds the lock.
+    /// </returns>
+    internal static bool TryAcquireSingleInstanceFileLock(
+        string lockPath,
+        out FileStream? lockStream
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lockPath);
+        lockStream = null;
+
+        var directory = Path.GetDirectoryName(lockPath);
+        if (!string.IsNullOrEmpty(directory))
         {
-            if (!keepMutex) mutex.Dispose();
+            try
+            {
+                Directory.CreateDirectory(directory);
+            }
+            catch (Exception ex)
+                when (ex is IOException
+                    or UnauthorizedAccessException
+                    or ArgumentException
+                    or NotSupportedException
+                )
+            {
+                Log.Information(
+                    ex,
+                    "Could not create the single-instance lock directory '{Directory}'; continuing without single-instance enforcement.",
+                    directory
+                );
+                return true;
+            }
+        }
+
+        try
+        {
+            lockStream = new FileStream(
+                lockPath,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None
+            );
+            return true;
+        }
+        catch (IOException ex)
+        {
+            Log.Information(
+                ex,
+                "Single-instance lock file is already held or unavailable; not starting another instance."
+            );
+            return false;
+        }
+        catch (Exception ex)
+            when (ex is UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException
+            )
+        {
+            Log.Information(
+                ex,
+                "Single-instance lock file could not be used; continuing without single-instance enforcement."
+            );
+            return true;
         }
     }
 
@@ -236,6 +350,8 @@ public class App : Application
         {
             _singleInstanceMutex?.Dispose();
             _singleInstanceMutex = null;
+            _singleInstanceLock?.Dispose();
+            _singleInstanceLock = null;
         }
 
         AppDomain.CurrentDomain.UnhandledException -= CurrentDomain_UnhandledException;
