@@ -9054,7 +9054,7 @@ internal partial class MainWindow : Window, IDisposable
                     $" CHDSharp encoding failed: {ex.Message}",
                     context
                 );
-                LogError(failureMessage);
+                LogError(failureMessage, ex);
 
                 if (
                     ex.Message.Contains(

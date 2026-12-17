@@ -20,12 +20,12 @@ All four values must match, and `WhatsNew.md` must contain a section whose
 heading starts with that exact version:
 
 ```markdown
-## 3.21.2 (2026-12-16)
+## 3.21.3 (2026-12-17)
 ```
 
 `scripts/ci/version.mjs` validates all of this locally and in CI. A release tag
 is `release_<version>` and must match the project version exactly, for example
-`release_3.21.2`.
+`release_3.21.3`.
 
 ## 14.2 Build the runtime bundles
 
@@ -56,7 +56,7 @@ matrix job per RID and a native Linux-extras job. For a local build, publish
 and package a RID with:
 
 ```powershell
-$version = "3.21.2"
+$version = "3.21.3"
 $rid = "win-x64"          # or linux-x64 / osx-arm64
 $tfm = "net11.0-windows"  # net11.0 for Linux/macOS
 
@@ -171,8 +171,8 @@ secret; without it the step reports that it skipped the sync.
 After the docs and version files are committed and pushed to `master`:
 
 ```powershell
-git tag release_3.21.2
-git push origin release_3.21.2
+git tag release_3.21.3
+git push origin release_3.21.3
 ```
 
 The `Release` workflow then:

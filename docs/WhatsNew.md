@@ -5,6 +5,18 @@ nav_order: 16
 
 # What's New
 
+## 3.21.3 (2026-12-17)
+
+### CHDSharp 1.7.6 encoder fixes
+
+*   **Crash fixes for the built-in CHD encoder.** CHDSharp 1.7.6 fixes an `Index was outside the bounds of the array.` failure in the vendored FLAC encoder's Rice coding and bit writer when a residual partition sum wrapped in 32-bit arithmetic, and fixes pooled zlib deflate state reuse (`bl_count[15]` clearing, `pendingOutOffset` reset and object-pool return accounting) that could corrupt later Huffman trees. Normal encoder output is unchanged and byte-identical to before.
+*   **CHDSharp failures now include exception stack traces.** Unexpected CHDSharp encoder exceptions are logged with their exception object, so future bug reports capture the failing method and stack trace instead of `Stack trace: N/A`.
+
+### Version details
+
+*   Updated the bundled CHDSharp package to 1.7.6.
+*   **Test suite:** 1,523 tests pass (1,494 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+
 ## 3.21.2 (2026-12-16)
 
 ### Library fixes
