@@ -854,15 +854,15 @@ public class IszDecoderTests : IDisposable
     [Fact]
     public void PartNamingPreservesOriginalExtensionAndPartCase()
     {
-        var first = Path.Combine(_tempDir, "game.PART01.ISZ");
+        var first = Path.Join(_tempDir, "game.PART01.ISZ");
 
         Assert.Equal(
-            Path.Combine(_tempDir, "game.PART02.ISZ"),
+            Path.Join(_tempDir, "game.PART02.ISZ"),
             IszDecoder.GetSegmentPath(first, 1)
         );
         Assert.Equal(
-            Path.Combine(_tempDir, "game.I01"),
-            IszDecoder.GetSegmentPath(Path.Combine(_tempDir, "game.ISZ"), 1)
+            Path.Join(_tempDir, "game.I01"),
+            IszDecoder.GetSegmentPath(Path.Join(_tempDir, "game.ISZ"), 1)
         );
     }
 
@@ -870,7 +870,7 @@ public class IszDecoderTests : IDisposable
     public async Task ChunkDataStartingInsideTheChunkTableIsRejected()
     {
         var image = BuildImage(8);
-        var iszPath = Path.Combine(_tempDir, "overlap.isz");
+        var iszPath = Path.Join(_tempDir, "overlap.isz");
         IszImageBuilder.WriteSingle(
             iszPath,
             image,
@@ -886,7 +886,7 @@ public class IszDecoderTests : IDisposable
         );
         await File.WriteAllBytesAsync(iszPath, bytes);
 
-        var outputPath = Path.Combine(_tempDir, "overlap.iso");
+        var outputPath = Path.Join(_tempDir, "overlap.iso");
         var result = await IszDecoder.DecodeAsync(
             iszPath,
             outputPath,
@@ -907,7 +907,7 @@ public class IszDecoderTests : IDisposable
     public async Task OutputPathMayNotAliasTheInputIsz()
     {
         var image = BuildImage(8);
-        var iszPath = Path.Combine(_tempDir, "alias.isz");
+        var iszPath = Path.Join(_tempDir, "alias.isz");
         IszImageBuilder.WriteSingle(
             iszPath,
             image,
@@ -938,7 +938,7 @@ public class IszDecoderTests : IDisposable
     public async Task ASegmentDeclaringTheWrongSegmentNumberIsRejected()
     {
         var image = BuildImage(8);
-        var iszPath = Path.Combine(_tempDir, "wrongsegment.isz");
+        var iszPath = Path.Join(_tempDir, "wrongsegment.isz");
         IszImageBuilder.WriteSplit(
             iszPath,
             image,
@@ -954,7 +954,7 @@ public class IszDecoderTests : IDisposable
         second[34] = 5;
         await File.WriteAllBytesAsync(secondPath, second);
 
-        var outputPath = Path.Combine(_tempDir, "wrongsegment.iso");
+        var outputPath = Path.Join(_tempDir, "wrongsegment.iso");
         var result = await IszDecoder.DecodeAsync(
             iszPath,
             outputPath,

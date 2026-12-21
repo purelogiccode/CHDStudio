@@ -580,7 +580,7 @@ public class PbpFileTests : IDisposable
     [Fact]
     public void OpenMultiDiscPbpWithAllZeroDiscPositionsReturnsInvalidPsar()
     {
-        var path = Path.Combine(_tempDir, $"zeropositions_{Guid.NewGuid():N}.pbp");
+        var path = Path.Join(_tempDir, $"zeropositions_{Guid.NewGuid():N}.pbp");
         new PbpTestFileBuilder()
             .WithPopFeStyleTitleHeader()
             .AsMultiDisc()
@@ -595,7 +595,7 @@ public class PbpFileTests : IDisposable
     [Fact]
     public void ExtractToBinCueRejectsOutputsThatAliasThePbpOrEachOther()
     {
-        var path = Path.Combine(_tempDir, $"alias_{Guid.NewGuid():N}.pbp");
+        var path = Path.Join(_tempDir, $"alias_{Guid.NewGuid():N}.pbp");
         new PbpTestFileBuilder().BuildTo(path);
         var original = File.ReadAllBytes(path);
 
@@ -608,7 +608,7 @@ public class PbpFileTests : IDisposable
             Assert.Equal(PbpError.IoError, samePathResult);
             Assert.Equal(original, File.ReadAllBytes(path));
 
-            var binPath = Path.Combine(_tempDir, $"samecue_{Guid.NewGuid():N}.bin");
+            var binPath = Path.Join(_tempDir, $"samecue_{Guid.NewGuid():N}.bin");
             var sameCueResult = pbp.Discs[0].ExtractToBinCue(binPath, binPath);
             Assert.Equal(PbpError.IoError, sameCueResult);
             Assert.False(File.Exists(binPath));

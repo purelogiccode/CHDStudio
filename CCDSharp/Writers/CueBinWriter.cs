@@ -125,7 +125,7 @@ internal static class CueBinWriter
         {
             // Copy .img to .bin next to the .cue file
             binFileName = Path.GetFileNameWithoutExtension(fullCuePath) + ".bin";
-            copyDestination = Path.Combine(cueDir, binFileName);
+            copyDestination = Path.Join(cueDir, binFileName);
         }
         else
         {
@@ -138,7 +138,7 @@ internal static class CueBinWriter
             if (Path.IsPathRooted(binFileName))
             {
                 binFileName = Path.GetFileName(disc.ImgFilePath);
-                copyDestination = Path.Combine(cueDir, binFileName);
+                copyDestination = Path.Join(cueDir, binFileName);
             }
         }
 

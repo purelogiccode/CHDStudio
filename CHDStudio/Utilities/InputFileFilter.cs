@@ -402,7 +402,13 @@ internal static class InputFileFilter
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException
+                or System.Security.SecurityException
+            )
         {
             // An unreadable descriptor simply covers nothing; the data file stays in the batch.
             return new HashSet<string>(PathComparer);

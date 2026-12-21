@@ -137,8 +137,8 @@ public class SplitImageJoinerTests : IDisposable
     public async Task JoinDeletesPartialOutputWhenAPartIsMissing()
     {
         var first = WritePart("partial.001", 0xAA, 3);
-        var missing = Path.Combine(_tempDir, "partial.002");
-        var destination = Path.Combine(_tempDir, "partial-joined.bin");
+        var missing = Path.Join(_tempDir, "partial.002");
+        var destination = Path.Join(_tempDir, "partial-joined.bin");
 
         await Assert.ThrowsAsync<FileNotFoundException>(() =>
             SplitImageJoiner.JoinAsync([first, missing], destination, CancellationToken.None)

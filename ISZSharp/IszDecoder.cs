@@ -266,6 +266,13 @@ public static class IszDecoder
             );
         }
         catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or InvalidOperationException
+                or ArgumentException
+                or NotSupportedException
+                or SharpCompress.Common.SharpCompressException
+            )
         {
             DeleteOutputIfWritten();
 
@@ -768,13 +775,10 @@ public static class IszDecoder
                 chunkSize,
                 expected
             );
-            if (
-                !isFinalChunk
-                && (
-                    (type == IszChunkType.Zero && storedLength != 0 && storedLength != chunkSize)
-                    || (type == IszChunkType.Stored && storedLength != chunkSize)
-                )
-            )
+            var hasShortNonFinalLength =
+                (type == IszChunkType.Zero && storedLength != 0 && storedLength != chunkSize)
+                || (type == IszChunkType.Stored && storedLength != chunkSize);
+            if (!isFinalChunk && hasShortNonFinalLength)
             {
                 throw new InvalidDataException(
                     $"chunk {index.ToString("N0", CultureInfo.InvariantCulture)} is not the final chunk but declares only {storedLength.ToString("N0", CultureInfo.InvariantCulture)} of its {chunkSize.ToString("N0", CultureInfo.InvariantCulture)} bytes"

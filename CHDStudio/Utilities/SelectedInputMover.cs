@@ -339,7 +339,13 @@ internal static class SelectedInputMover
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException
+                or System.Security.SecurityException
+            )
         {
             return null;
         }

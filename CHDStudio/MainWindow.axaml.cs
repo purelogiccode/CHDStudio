@@ -5074,7 +5074,13 @@ internal partial class MainWindow : Window, IDisposable
         {
             archiveSize = new FileInfo(inputFile).Length;
         }
-        catch
+        catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException
+                or SecurityException
+            )
         {
             /* ignored */
         }
@@ -7828,7 +7834,13 @@ internal partial class MainWindow : Window, IDisposable
                     {
                         if (File.Exists(movedDestination)) File.Delete(movedDestination);
                     }
-                    catch
+                    catch (Exception ex)
+                        when (ex is IOException
+                            or UnauthorizedAccessException
+                            or ArgumentException
+                            or NotSupportedException
+                            or SecurityException
+                        )
                     {
                         /* best effort */
                     }
@@ -7841,7 +7853,13 @@ internal partial class MainWindow : Window, IDisposable
                         if (Directory.Exists(destinationDir) && !Directory.EnumerateFileSystemEntries(destinationDir).Any())
                             Directory.Delete(destinationDir);
                     }
-                    catch
+                    catch (Exception ex)
+                        when (ex is IOException
+                            or UnauthorizedAccessException
+                            or ArgumentException
+                            or NotSupportedException
+                            or SecurityException
+                        )
                     {
                         /* best effort */
                     }
