@@ -76,5 +76,6 @@ Legacy leftovers (`logs` and `Resources` folders; `maxcso.exe`, `psxpackager.exe
 | `https://www.purelogiccode.com/ApplicationStats/stats` | Anonymous usage stats (POST, Bearer token) |
 | `https://www.purelogiccode.com/api/donations/verify` | Donation recognition (POST, `X-API-KEY` header and the saved email) |
 | `https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest` | Update checks (GET, User-Agent) |
+| `https://github.com/purelogiccode/CHDStudio/releases/download/...` | Automatic update downloads after user approval (GET, User-Agent; SHA-256 verified against the release asset digest) |
 
 All HTTP traffic goes through the shared `AppHttpClient` singleton (TLS 1.2/1.3, see [Services Reference](07-services-reference.md#71-apphttpclient)).

@@ -87,7 +87,7 @@ A file's extension is the least reliable thing about it. Every input's leading b
 - **Avalonia Fluent theming** — dark theme with a static dark background and rounded corners on Windows, Linux and macOS.
 
 ### Updates & Stability
-- **Automatic update checks** — GitHub releases are checked at startup; the user is offered the download page.
+- **Automatic updates** - GitHub releases are checked at startup; newer Windows, Linux AppImage/tar.gz and macOS DMG builds are downloaded over HTTPS, SHA-256 verified against GitHub's asset digest, installed after the app exits and restarted automatically. Flatpak and unsupported layouts fall back to the release page.
 - **Automated bug reporting** — warning-and-above log events are forwarded to the PureLogicCode BugReport API (see [Bug Reporting System](09-bug-reporting.md)).
 
 ---

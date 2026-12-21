@@ -119,6 +119,6 @@ Common messages, their meaning, and what to do.
 
 **Where are the logs?** `%LocalAppData%\CHDStudio\logs` (daily files, 7 days retained). Click the **AppData** button in the title bar.
 
-**Does the app phone home?** It sends: anonymous usage stats (application name + version, once per launch), bug reports for warning-level events (see [Bug Reporting System](09-bug-reporting.md)), and GitHub update checks. No personal data is collected (the bug report includes the Windows user name as `userInfo`).
+**Does the app phone home?** It sends: anonymous usage stats (application name + version, once per launch), bug reports for warning-level events (see [Bug Reporting System](09-bug-reporting.md)), and GitHub update checks; when you accept an update it downloads the matching release asset from github.com. No personal data is collected (the bug report includes the Windows user name as `userInfo`).
 
 **Why do some bugs keep showing the same message?** Corrupt input files (bad CHDs, incomplete archives) are user-data conditions — the app now excludes those messages from bug reports; the in-app log remains the source of truth for them.

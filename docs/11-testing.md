@@ -63,7 +63,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `FileItemTests.cs` | INotifyPropertyChanged, `DisplaySize` formatting (0 B … 1.5 TB), `Status` change notification |
 | `FileWatcherServiceTests.cs` | Start/Stop/Dispose, `GetContextForMissingFile` diagnostics with a real `FileSystemWatcher`, history eviction at 1000 entries, buffer-overflow clearing |
 | `GameFileParserTests.cs` | cue/gdi/toc referenced-file extraction (quoted/unquoted/spaces/multi-file), cdrdao `DATAFILE`/`AUDIOFILE` scanning, backslash-escaped quotes, encoding detection, `CueDeclaresTracksAsync` (TRACK line present/absent, UTF-16 cues), and GDI track-count validation (matching header, undercount, overcount, non-consecutive track numbers) |
-| `GitHubReleaseTests.cs` | Model defaults, JSON (de)serialization |
+| `GitHubReleaseTests.cs` | Model defaults, release and asset JSON (de)serialization, null assets handling |
 | `IsoSectorValidatorTests.cs` | Sector-size alignment warnings; descriptors/empty/missing not validated |
 | `MainWindowHelperTests.cs` | `StripUtf8BomIfPresentAsync`, `SelectChdmanErrorLine` (skips progress lines, picks last real error), staged delta validation against its parent, CHD write/PBP damage classification |
 | `MainWindowUiTests.cs` | Headless Avalonia UI: donation banner visible/dismissed/donor states, banner and button tooltips, failure action wrapping and enablement, Select Failed, Move Failed end-to-end, donation dialog prefill/validation/Enter/Escape/typing, About donation link |
@@ -72,6 +72,8 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `PbpExtractionResultTests.cs` | Result-model defaults/setters |
 | `RetryingFileOperationsTests.cs` | `TryDeleteAsync`/`TryMoveAsync` with real file locks (`FileShare.None`), read-only attribute clearing, retry-then-give-up, success-after-lock-release, the final-failure callback, delete-failure reason mapping (sharing violation, lock, write-protect, access denied), missing-source/missing-destination semantics |
 | `StatsServiceTests.cs` | POST method/URL/Bearer header/body, no-throw on 429/401/400/500/network errors |
+| `UpdateInstallerServiceTests.cs` | Streaming download with progress, SHA-256 success/mismatch/malformed digest, trusted-URL and HTTP/truncation failures, Windows setup/portable ZIP staging, Linux tar.gz/AppImage preparation, per-user install detection |
+| `UpdatePackageSelectorTests.cs` | Platform, architecture and installation-style asset selection (Windows installer/portable, Linux AppImage/tar.gz, macOS DMG), Flatpak/unsupported-OS/architecture rejection, missing-asset and untrusted-URL rejection |
 | `UpdateServiceTests.cs` | Version parsing/normalization theories, new/older/minor/major comparisons, draft/prerelease skip, rate-limit and 5xx handling (no bug report), bug-report paths, invalid tags |
 | `WavHeaderSanitizerTests.cs` | RIFF chunk walk (standard, extra-chunk and odd-sized padded chunk layouts), over-declaration detection, clamping of the data and RIFF size fields to the actual bytes, byte-identical no-op on intact files, non-WAVE rejection |
 

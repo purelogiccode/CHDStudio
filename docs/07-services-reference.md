@@ -158,9 +158,13 @@ Checks GitHub for new releases at startup.
   4. Deserialize `GitHubRelease` (`tag_name`, `html_url`, `name`, `body`, `prerelease`, `draft`).
   5. Skip draft/prerelease/empty tags.
   6. Compare versions (`TryNormalizeVersions` — 4-part versions with `-1` parts normalized to 0; `ParseVersionFromTag` strips prefixes like `v`/`release`/`version` and leading non-digits).
-  7. Newer version → Dispatcher message box ("A new version ... Would you like to go to the download page?"); on **Yes** opens `html_url`. If the browser fails, the URL is copied to the clipboard (with its own bug-report path on failure) and a "Browser Launch Failed" dialog shows the URL.
+  7. Newer version -> Dispatcher message box offering automatic installation. `UpdatePackageSelector` selects the platform asset: the Windows setup executable when an Inno Setup `unins000.exe` is beside the app, the Windows portable ZIP otherwise, Linux AppImage when running from an AppImage, Linux `.tar.gz` otherwise, or the macOS `.dmg`; Flatpak and unsupported installations are offered the manual release page instead. On **Yes**, `UpdateInstallerService` downloads the asset from github.com over HTTPS, verifies GitHub's SHA-256 digest when supplied, stages it in a temporary folder, and starts a detached helper that waits for the app to exit, installs or overlays the payload, and restarts the app. Download, verification or installation failures are logged at information/debug level and show the release-page fallback rather than filing a bug report for network conditions.
   8. Network/SSL errors → logged, no bug report. HTTP errors with a status code and generic exceptions → logged **and** reported via `onBugReport`.
 - `TryNormalizeVersions` / `ParseVersionFromTag` are `internal static` and heavily unit-tested.
+
+### Update installer helpers
+
+`UpdateInstallerService` (`UpdateInstallerService.cs`) downloads and stages release assets and starts the platform helper script. `UpdatePackageSelector` (`UpdatePackageSelector.cs`) maps the detected `UpdatePlatformInfo` to the exact asset name (`release_<version>_<rid>...`) and validates that the download is an HTTPS URL on `github.com`. Prepared updates are staged under `CHDStudio_Update_<guid>` in the temp directory; Windows uses a PowerShell helper (`/VERYSILENT`, `/DIR`, and `/CURRENTUSER` for per-user installs), while Linux and macOS use a `/bin/sh` helper with backup/rollback for overlay updates. Linux AppImages are atomically replaced before the restart helper launches the new file. Helper failures are appended to `%LocalAppData%\CHDStudio\update.log` (or the platform equivalent).
 
 ---
 

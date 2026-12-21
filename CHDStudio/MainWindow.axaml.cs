@@ -113,6 +113,7 @@ internal partial class MainWindow : Window, IDisposable
     private readonly Queue<string> _pendingLogLines = new();
 
     // Services
+    private readonly UpdateInstallerService _updateInstallerService;
     private readonly UpdateService _updateService;
     private readonly ObservableCollection<FileItem> _verificationFiles = new();
     private CancellationTokenSource _cts;
@@ -261,6 +262,10 @@ internal partial class MainWindow : Window, IDisposable
         {
             ShowUpdatePromptAsync = ShowUpdatePromptAsync
         };
+        _updateInstallerService = new UpdateInstallerService(
+            AppConfig.ApplicationName,
+            AppHttpClient.Client
+        );
         _archiveService = new ArchiveService(sevenZipExePath, isSevenZipAvailable);
 
         _donationState = donationState ?? DonationStateStore.Load();
@@ -11690,25 +11695,42 @@ internal partial class MainWindow : Window, IDisposable
     }
 
     /// <summary>
-    ///     Shows the "new version available" prompt and opens the release page when accepted.
-    ///     Invoked by <see cref="UpdateService" /> when a newer GitHub release is detected; the
-    ///     callback may arrive on a background thread, so the UI work is marshalled explicitly.
+    ///     Prompts the user about an available update, downloads and installs it automatically when
+    ///     possible, and falls back to the release page for installation types that cannot
+    ///     self-update. Invoked by <see cref="UpdateService" /> when a newer GitHub release is
+    ///     detected; the callback may arrive on a background thread, so the UI work is marshalled
+    ///     explicitly.
     /// </summary>
+    /// <param name="release">The detected release.</param>
+    /// <returns>A task that completes when the prompt has been handled.</returns>
     private async Task ShowUpdatePromptAsync(GitHubRelease release)
     {
         await Dispatcher.UIThread.InvokeAsync(() => ShowUpdatePromptCoreAsync(release));
     }
 
-    /// <summary>Prompts the user about an available update and opens the release page or copies its URL.</summary>
+    /// <summary>
+    ///     Prompts the user to automatically install an available update, or offers the manual
+    ///     download page when this installation cannot update itself.
+    /// </summary>
     /// <param name="release">The detected release.</param>
     /// <returns>A task that completes when the prompt has been handled.</returns>
     private async Task ShowUpdatePromptCoreAsync(GitHubRelease release)
     {
-        var remoteVersionString = UpdateService.ParseVersionFromTag(release.TagName);
+        var platform = UpdatePlatformInfo.DetectCurrent();
+        if (
+            !UpdatePackageSelector.TrySelect(release, platform, out var plan, out var selectionError)
+            || plan is null
+        )
+        {
+            LogMessage($"Automatic update unavailable: {selectionError}");
+            await PromptForManualUpdateAsync(release, selectionError);
+            return;
+        }
 
+        var remoteVersionString = UpdateService.ParseVersionFromTag(release.TagName);
         var result = await MessageBox.ShowAsync(
             this,
-            $"A new version ({remoteVersionString}) of {AppConfig.ApplicationName} is available!\n\nWould you like to go to the download page?",
+            $"A new version ({remoteVersionString}) of {AppConfig.ApplicationName} is available!\n\nWould you like to download and install it now? {AppConfig.ApplicationName} will restart automatically.",
             "New Version Available",
             MessageBoxButton.YesNo,
             MessageBoxImage.Information
@@ -11716,6 +11738,130 @@ internal partial class MainWindow : Window, IDisposable
 
         if (result != MessageBoxResult.Yes) return;
 
+        try
+        {
+            var sizeText =
+                plan.Asset.Size > 0
+                    ? $" ({ChdExplorerItem.FormatSize((ulong)plan.Asset.Size)})"
+                    : string.Empty;
+            LogMessage($"Downloading update {plan.Asset.Name}{sizeText}...");
+            UpdateStatusBarMessage("Downloading update...");
+
+            var progress = new Progress<UpdateInstallProgress>(UpdateInstallProgressChanged);
+            var prepared = await _updateInstallerService.PrepareUpdateAsync(
+                plan,
+                progress,
+                GetCancellationToken()
+            );
+
+            UpdateStatusBarMessage("Update ready; restarting...");
+            LogMessage(
+                $"Update {remoteVersionString} is ready; restarting {AppConfig.ApplicationName} to install it."
+            );
+            _updateInstallerService.ScheduleInstallAndRestart(prepared);
+            Close();
+        }
+        catch (OperationCanceledException)
+        {
+            LogMessage("Update cancelled.");
+            UpdateStatusBarMessage("Update cancelled");
+        }
+        catch (Exception ex)
+            when (ex is HttpRequestException
+                or IOException
+                or TimeoutException
+                or InvalidDataException
+                or UnauthorizedAccessException
+                or InvalidOperationException
+                or PlatformNotSupportedException
+                or Win32Exception
+                or SecurityException
+            )
+        {
+            LogMessage($"Update failed: {ex.Message}");
+            Log.Debug(ex, "Automatic update failed.");
+            UpdateStatusBarMessage("Update failed");
+            await ShowUpdateFailureAsync(release, ex.Message);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError($"Update failed: {ex.Message}", ex);
+            UpdateStatusBarMessage("Update failed");
+            await ShowUpdateFailureAsync(release, ex.Message);
+        }
+    }
+
+    /// <summary>Updates the status bar with update download and preparation progress.</summary>
+    /// <param name="progress">The reported update progress.</param>
+    private void UpdateInstallProgressChanged(UpdateInstallProgress progress)
+    {
+        switch (progress.Stage)
+        {
+            case UpdateInstallStage.Downloading:
+                UpdateStatusBarMessage(
+                    progress.TotalBytes > 0
+                        ? FormattableString.Invariant(
+                            $"Downloading update... {progress.PercentComplete:0}%"
+                        )
+                        : $"Downloading update... {ChdExplorerItem.FormatSize((ulong)Math.Max(0, progress.BytesReceived))}"
+                );
+                break;
+            case UpdateInstallStage.Verifying:
+                UpdateStatusBarMessage("Verifying update...");
+                break;
+            case UpdateInstallStage.Extracting:
+                UpdateStatusBarMessage("Preparing update...");
+                break;
+            case UpdateInstallStage.Ready:
+                UpdateStatusBarMessage("Update ready");
+                break;
+        }
+    }
+
+    /// <summary>
+    ///     Prompts the user about an available update and opens the release page when accepted.
+    /// </summary>
+    /// <param name="release">The detected release.</param>
+    /// <param name="reason">Optional explanation of why automatic updating is unavailable.</param>
+    /// <returns>A task that completes when the prompt has been handled.</returns>
+    private async Task PromptForManualUpdateAsync(GitHubRelease release, string? reason = null)
+    {
+        var remoteVersionString = UpdateService.ParseVersionFromTag(release.TagName);
+        var reasonText = string.IsNullOrWhiteSpace(reason) ? string.Empty : $"\n\n{reason}";
+
+        var result = await MessageBox.ShowAsync(
+            this,
+            $"A new version ({remoteVersionString}) of {AppConfig.ApplicationName} is available!{reasonText}\n\nWould you like to go to the download page?",
+            "New Version Available",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information
+        );
+
+        if (result == MessageBoxResult.Yes) await OpenReleasePageAsync(release);
+    }
+
+    /// <summary>Shows an update failure and offers to open the manual download page.</summary>
+    /// <param name="release">The release that could not be installed.</param>
+    /// <param name="error">The failure reason.</param>
+    /// <returns>A task that completes when the dialog has been handled.</returns>
+    private async Task ShowUpdateFailureAsync(GitHubRelease release, string error)
+    {
+        var result = await MessageBox.ShowAsync(
+            this,
+            $"The update could not be installed automatically.\n\n{error}\n\nWould you like to open the download page to update manually?",
+            "Update Failed",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning
+        );
+
+        if (result == MessageBoxResult.Yes) await OpenReleasePageAsync(release);
+    }
+
+    /// <summary>Opens the release page in the browser, copying its URL if the browser cannot launch.</summary>
+    /// <param name="release">The release to open.</param>
+    /// <returns>A task that completes when the release page has been opened or reported.</returns>
+    private async Task OpenReleasePageAsync(GitHubRelease release)
+    {
         if (UrlLauncher.TryOpen(release.HtmlUrl, out var urlError)) return;
 
         LogMessage($"Failed to open browser: {urlError}");

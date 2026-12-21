@@ -20,11 +20,20 @@ public class GitHubReleaseTests
         Assert.Equal(string.Empty, release.Body);
         Assert.False(release.Prerelease);
         Assert.False(release.Draft);
+        Assert.Empty(release.Assets);
     }
 
     [Fact]
     public void PropertiesCanBeSet()
     {
+        var asset = new GitHubReleaseAsset
+        {
+            Name = "release_3.21.4_win-x64.zip",
+            BrowserDownloadUrl =
+                "https://github.com/purelogiccode/CHDStudio/releases/download/release_3.21.4/release_3.21.4_win-x64.zip",
+            Size = 12345,
+            Digest = "sha256:" + new string('a', 64)
+        };
         var release = new GitHubRelease
         {
             TagName = "v1.0.0",
@@ -32,7 +41,8 @@ public class GitHubReleaseTests
             Name = "Release 1.0.0",
             Body = "Release notes",
             Prerelease = true,
-            Draft = false
+            Draft = false,
+            Assets = [asset]
         };
         Assert.Equal("v1.0.0", release.TagName);
         Assert.Equal("https://github.com/repo/releases/v1.0.0", release.HtmlUrl);
@@ -40,6 +50,51 @@ public class GitHubReleaseTests
         Assert.Equal("Release notes", release.Body);
         Assert.True(release.Prerelease);
         Assert.False(release.Draft);
+        Assert.Single(release.Assets);
+        Assert.Same(asset, release.Assets[0]);
+    }
+
+    [Fact]
+    public void DeserializeReleaseWithAssets()
+    {
+        const string json = """
+                            {
+                                "tag_name": "release_3.21.4",
+                                "html_url": "https://github.com/purelogiccode/CHDStudio/releases/tag/release_3.21.4",
+                                "assets": [
+                                    {
+                                        "name": "release_3.21.4_linux-x64.AppImage",
+                                        "browser_download_url": "https://github.com/purelogiccode/CHDStudio/releases/download/release_3.21.4/release_3.21.4_linux-x64.AppImage",
+                                        "size": 98765432,
+                                        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                                    }
+                                ]
+                            }
+                            """;
+
+        var release = JsonSerializer.Deserialize<GitHubRelease>(json, JsonOptions);
+
+        Assert.NotNull(release);
+        var asset = Assert.Single(release.Assets);
+        Assert.Equal("release_3.21.4_linux-x64.AppImage", asset.Name);
+        Assert.Equal(
+            "https://github.com/purelogiccode/CHDStudio/releases/download/release_3.21.4/release_3.21.4_linux-x64.AppImage",
+            asset.BrowserDownloadUrl
+        );
+        Assert.Equal(98765432, asset.Size);
+        Assert.Equal(
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            asset.Digest
+        );
+    }
+
+    [Fact]
+    public void DeserializeNullAssetsBecomesEmpty()
+    {
+        var release = JsonSerializer.Deserialize<GitHubRelease>("""{"assets": null}""", JsonOptions);
+
+        Assert.NotNull(release);
+        Assert.Empty(release.Assets);
     }
 
     [Fact]

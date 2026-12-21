@@ -221,4 +221,4 @@ part of the release contract.
   `docs/`.
 * `CHDStudio/bin/Release/` contains the new twelve bundles and no older file was
   removed.
-* The application's update check sees the new tag and offers it to older users.
+* The application's update check sees the new tag and offers to download, verify and install it for older users.
