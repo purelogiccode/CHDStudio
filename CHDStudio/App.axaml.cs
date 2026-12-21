@@ -138,30 +138,32 @@ public class App : Application
         try
         {
             var mutex = new Mutex(false, name, out _);
-            bool acquired;
+            var keepMutex = false;
             try
             {
-                acquired = mutex.WaitOne(0);
-            }
-            catch (AbandonedMutexException)
-            {
-                // Previous instance terminated abnormally; we now own the mutex
-                acquired = true;
-            }
-            catch (SystemException ex) when (ex is not AbandonedMutexException)
-            {
-                mutex.Dispose();
-                throw;
-            }
+                bool acquired;
+                try
+                {
+                    acquired = mutex.WaitOne(0);
+                }
+                catch (AbandonedMutexException)
+                {
+                    // Previous instance terminated abnormally; we now own the mutex
+                    acquired = true;
+                }
 
-            if (!acquired)
-            {
-                mutex.Dispose();
-                return false;
-            }
+                if (!acquired) return false;
 
-            _singleInstanceMutex = mutex;
-            return true;
+                _singleInstanceMutex = mutex;
+                keepMutex = true;
+                return true;
+            }
+            finally
+            {
+                // Ownership transfers to _singleInstanceMutex on success; otherwise the
+                // handle is released here on failure or when WaitOne throws.
+                if (!keepMutex) DisposeMutex(mutex);
+            }
         }
         catch (Exception ex)
             when (ex is IOException
@@ -178,6 +180,11 @@ public class App : Application
             );
             return TryAcquireSingleInstanceLockFile();
         }
+    }
+
+    private static void DisposeMutex(Mutex mutex)
+    {
+        mutex.Dispose();
     }
 
     private bool TryAcquireSingleInstanceLockFile()
