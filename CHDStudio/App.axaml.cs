@@ -148,6 +148,11 @@ public class App : Application
                 // Previous instance terminated abnormally; we now own the mutex
                 acquired = true;
             }
+            catch (Exception ex) when (ex is not AbandonedMutexException)
+            {
+                mutex.Dispose();
+                throw;
+            }
 
             if (!acquired)
             {
@@ -319,9 +324,12 @@ public class App : Application
             string[] dllFilesToDelete = ["7z_x64.dll", "7z_arm64.dll"];
             var baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
 
-            foreach (var dllFile in dllFilesToDelete)
+            foreach (
+                var filePath in dllFilesToDelete.Select(dllFile =>
+                    Path.Join(baseDirectory, dllFile)
+                )
+            )
             {
-                var filePath = Path.Join(baseDirectory, dllFile);
                 if (File.Exists(filePath)) File.Delete(filePath);
             }
         }

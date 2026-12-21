@@ -159,10 +159,12 @@ internal static class GameFileParser
         token.ThrowIfCancellationRequested();
 
         var sawFile = false;
-        foreach (var trimmed in lines.Select(static line => line.Trim()))
+        foreach (
+            var trimmed in lines
+                .Select(static line => line.Trim())
+                .Where(static line => line.Length > 0)
+        )
         {
-            if (trimmed.Length == 0) continue;
-
             if (
                 trimmed.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)
                 && TryGetFileNameFromFileLine(trimmed, out var fileName)
