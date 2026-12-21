@@ -159,9 +159,8 @@ internal static class GameFileParser
         token.ThrowIfCancellationRequested();
 
         var sawFile = false;
-        foreach (var line in lines)
+        foreach (var trimmed in lines.Select(static line => line.Trim()))
         {
-            var trimmed = line.Trim();
             if (trimmed.Length == 0) continue;
 
             if (

@@ -6,7 +6,7 @@ public class SingleInstanceTests : IDisposable
 
     public SingleInstanceTests()
     {
-        _dir = Path.Combine(
+        _dir = Path.Join(
             Path.GetTempPath(),
             "chdstudio_single_instance_" + Guid.NewGuid().ToString("N")
         );
@@ -19,7 +19,12 @@ public class SingleInstanceTests : IDisposable
             if (Directory.Exists(_dir))
                 Directory.Delete(_dir, true);
         }
-        catch
+        catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException
+            )
         {
             // ignored
         }
@@ -28,7 +33,7 @@ public class SingleInstanceTests : IDisposable
     [Fact]
     public void AcquireFileLock_SecondAcquisitionFailsUntilReleased()
     {
-        var lockPath = Path.Combine(_dir, "nested", "instance.lock");
+        var lockPath = Path.Join(_dir, "nested", "instance.lock");
 
         Assert.True(App.TryAcquireSingleInstanceFileLock(lockPath, out var first));
         Assert.NotNull(first);

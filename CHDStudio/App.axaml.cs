@@ -138,30 +138,25 @@ public class App : Application
         try
         {
             var mutex = new Mutex(false, name, out _);
-            var keepMutex = false;
+            bool acquired;
             try
             {
-                bool acquired;
-                try
-                {
-                    acquired = mutex.WaitOne(0);
-                }
-                catch (AbandonedMutexException)
-                {
-                    // Previous instance terminated abnormally; we now own the mutex
-                    acquired = true;
-                }
-
-                if (!acquired) return false;
-
-                _singleInstanceMutex = mutex;
-                keepMutex = true;
-                return true;
+                acquired = mutex.WaitOne(0);
             }
-            finally
+            catch (AbandonedMutexException)
             {
-                if (!keepMutex) mutex.Dispose();
+                // Previous instance terminated abnormally; we now own the mutex
+                acquired = true;
             }
+
+            if (!acquired)
+            {
+                mutex.Dispose();
+                return false;
+            }
+
+            _singleInstanceMutex = mutex;
+            return true;
         }
         catch (Exception ex)
             when (ex is IOException
@@ -188,7 +183,7 @@ public class App : Application
         if (string.IsNullOrWhiteSpace(baseDirectory))
             baseDirectory = Path.GetTempPath();
 
-        var lockPath = Path.Combine(
+        var lockPath = Path.Join(
             baseDirectory,
             AppConfig.ApplicationName,
             "instance.lock"
@@ -277,7 +272,7 @@ public class App : Application
 
     private void ConfigureSerilog()
     {
-        var logDir = Path.Combine(
+        var logDir = Path.Join(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             AppConfig.ApplicationName,
             "logs"
@@ -294,7 +289,7 @@ public class App : Application
             )
             .WriteTo.Debug(LogEventLevel.Debug, formatProvider: CultureInfo.InvariantCulture)
             .WriteTo.File(
-                Path.Combine(logDir, "CHDStudio-.log"),
+                Path.Join(logDir, "CHDStudio-.log"),
                 LogEventLevel.Debug,
                 "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}",
                 CultureInfo.InvariantCulture,
@@ -326,11 +321,16 @@ public class App : Application
 
             foreach (var dllFile in dllFilesToDelete)
             {
-                var filePath = Path.Combine(baseDirectory, dllFile);
+                var filePath = Path.Join(baseDirectory, dllFile);
                 if (File.Exists(filePath)) File.Delete(filePath);
             }
         }
-        catch
+        catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException
+            )
         {
             // Silently ignore errors when deleting old DLL files
         }
@@ -342,17 +342,16 @@ public class App : Application
         {
             _singleInstanceMutex?.ReleaseMutex();
         }
-        catch
+        catch (Exception ex)
+            when (ex is ApplicationException or ObjectDisposedException or UnauthorizedAccessException)
         {
             // ignored
         }
-        finally
-        {
-            _singleInstanceMutex?.Dispose();
-            _singleInstanceMutex = null;
-            _singleInstanceLock?.Dispose();
-            _singleInstanceLock = null;
-        }
+
+        _singleInstanceMutex?.Dispose();
+        _singleInstanceMutex = null;
+        _singleInstanceLock?.Dispose();
+        _singleInstanceLock = null;
 
         AppDomain.CurrentDomain.UnhandledException -= CurrentDomain_UnhandledException;
         TaskScheduler.UnobservedTaskException -= TaskScheduler_UnobservedTaskException;

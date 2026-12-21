@@ -8,7 +8,7 @@ public class IsoSectorValidatorTests : IDisposable
 
     public IsoSectorValidatorTests()
     {
-        _tempDir = Path.Combine(Path.GetTempPath(), $"IsoSectorValidatorTests_{Guid.NewGuid():N}");
+        _tempDir = Path.Join(Path.GetTempPath(), $"IsoSectorValidatorTests_{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
     }
 
@@ -28,7 +28,7 @@ public class IsoSectorValidatorTests : IDisposable
 
     private string CreateFile(string name, long size)
     {
-        var path = Path.Combine(_tempDir, name);
+        var path = Path.Join(_tempDir, name);
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write);
         fs.SetLength(size);
 
@@ -150,7 +150,7 @@ public class IsoSectorValidatorTests : IDisposable
     public void MissingImageReturnsNoEmptyFileProblem()
     {
         Assert.Null(
-            IsoSectorValidator.GetEmptyImageProblem(Path.Combine(_tempDir, "missing.iso"))
+            IsoSectorValidator.GetEmptyImageProblem(Path.Join(_tempDir, "missing.iso"))
         );
     }
 
@@ -158,7 +158,7 @@ public class IsoSectorValidatorTests : IDisposable
     public void MissingFileReturnsNoWarning()
     {
         var warning = IsoSectorValidator.GetSectorSizeWarning(
-            Path.Combine(_tempDir, "missing.iso")
+            Path.Join(_tempDir, "missing.iso")
         );
 
         Assert.Null(warning);

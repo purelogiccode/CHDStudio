@@ -10,7 +10,7 @@ public class CsoFileTests : IDisposable
 
     public CsoFileTests()
     {
-        _tempDir = Path.Combine(Path.GetTempPath(), $"CsoFileTests_{Guid.NewGuid():N}");
+        _tempDir = Path.Join(Path.GetTempPath(), $"CsoFileTests_{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
     }
 
@@ -32,7 +32,7 @@ public class CsoFileTests : IDisposable
     [Fact]
     public void OpenNonExistentFileReturnsFileNotFound()
     {
-        var path = Path.Combine(_tempDir, "nonexistent.cso");
+        var path = Path.Join(_tempDir, "nonexistent.cso");
         var error = CsoFile.Open(path, out var cso);
         Assert.Equal(CsoError.FileNotFound, error);
         Assert.Null(cso);
@@ -41,7 +41,7 @@ public class CsoFileTests : IDisposable
     [Fact]
     public void OpenEmptyFileReturnsInvalidHeader()
     {
-        var path = Path.Combine(_tempDir, "empty.cso");
+        var path = Path.Join(_tempDir, "empty.cso");
         File.WriteAllBytes(path, []);
         var error = CsoFile.Open(path, out var cso);
         Assert.Equal(CsoError.InvalidHeader, error);
@@ -51,7 +51,7 @@ public class CsoFileTests : IDisposable
     [Fact]
     public void OpenFileWithWrongMagicReturnsInvalidHeader()
     {
-        var path = Path.Combine(_tempDir, "wrongmagic.cso");
+        var path = Path.Join(_tempDir, "wrongmagic.cso");
         var data = new byte[24 + 4]; // header + 1 index entry
         // Write wrong magic
         BitConverter.GetBytes(0x12345678u).CopyTo(data, 0);
@@ -69,7 +69,7 @@ public class CsoFileTests : IDisposable
     [Fact]
     public void OpenFileWithZeroBlockSizeReturnsInvalidBlockSize()
     {
-        var path = Path.Combine(_tempDir, "zeroblock.cso");
+        var path = Path.Join(_tempDir, "zeroblock.cso");
         var data = new byte[24 + 4];
         BitConverter.GetBytes(CsoHeader.MagicValue).CopyTo(data, 0);
         BitConverter.GetBytes(24u).CopyTo(data, 4);
@@ -86,7 +86,7 @@ public class CsoFileTests : IDisposable
     [Fact]
     public void OpenFileWithUnsupportedVersionReturnsUnsupportedVersion()
     {
-        var path = Path.Combine(_tempDir, "badversion.cso");
+        var path = Path.Join(_tempDir, "badversion.cso");
         var data = new byte[24 + 4];
         BitConverter.GetBytes(CsoHeader.MagicValue).CopyTo(data, 0);
         BitConverter.GetBytes(24u).CopyTo(data, 4);
@@ -261,7 +261,7 @@ public class CsoFileTests : IDisposable
         Assert.NotNull(cso);
         cso.Dispose();
 
-        var outputPath = Path.Combine(_tempDir, "output.iso");
+        var outputPath = Path.Join(_tempDir, "output.iso");
         Assert.Throws<ObjectDisposedException>(() => cso.ExtractToIso(outputPath));
     }
 
@@ -350,7 +350,7 @@ public class CsoFileTests : IDisposable
         Assert.Equal(raw, buffer[..raw.Length]);
         Assert.All(buffer[raw.Length..], static b => Assert.Equal(0, b));
 
-        var outputPath = Path.Combine(_tempDir, "short.iso");
+        var outputPath = Path.Join(_tempDir, "short.iso");
         Assert.Equal(CsoError.None, cso.ExtractToIso(outputPath));
         Assert.Equal(raw.Length, new FileInfo(outputPath).Length);
         cso.Dispose();
@@ -365,7 +365,7 @@ public class CsoFileTests : IDisposable
         CsoFile.Open(path, out var cso);
         Assert.NotNull(cso);
 
-        var outputPath = Path.Combine(_tempDir, "empty.iso");
+        var outputPath = Path.Join(_tempDir, "empty.iso");
         Assert.Equal(CsoError.InvalidHeader, cso.ExtractToIso(outputPath));
         cso.Dispose();
     }
@@ -584,7 +584,7 @@ public class CsoFileTests : IDisposable
             firstEntry |= 0x80000000u;
         }
 
-        var path = Path.Combine(_tempDir, $"single_{Guid.NewGuid():N}.cso");
+        var path = Path.Join(_tempDir, $"single_{Guid.NewGuid():N}.cso");
         using var ms = new MemoryStream();
         ms.Write(BitConverter.GetBytes(magic));
         ms.Write(BitConverter.GetBytes(24u));
@@ -622,7 +622,7 @@ public class CsoFileTests : IDisposable
         if (stored && version != 2)
             firstEntry |= 0x80000000u;
 
-        var path = Path.Combine(_tempDir, $"custom_{Guid.NewGuid():N}.cso");
+        var path = Path.Join(_tempDir, $"custom_{Guid.NewGuid():N}.cso");
         using var ms = new MemoryStream();
         ms.Write(BitConverter.GetBytes(CsoHeader.MagicValue));
         ms.Write(BitConverter.GetBytes(24u));
@@ -698,7 +698,7 @@ public class CsoFileTests : IDisposable
 
     private string CreateMinimalCsoFile(byte version, string extension = ".cso")
     {
-        var path = Path.Combine(_tempDir, $"test_{Guid.NewGuid():N}{extension}");
+        var path = Path.Join(_tempDir, $"test_{Guid.NewGuid():N}{extension}");
         const uint blockSize = 2048u;
         const uint totalBlocks = 1u;
         const ulong uncompressedSize = blockSize * totalBlocks;
