@@ -39,7 +39,7 @@
         <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
         <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
         <PackageReference Include="CHDSharp" Version="1.7.7" />
-        <PackageReference Include="Meziantou.Analyzer" Version="3.0.357">
+        <PackageReference Include="Meziantou.Analyzer" Version="3.0.359">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
@@ -71,7 +71,7 @@
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
             <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
         </None>
-        <PackageReference Include="NAudio" Version="3.3.0" />
+        <PackageReference Include="NAudio" Version="3.4.0" />
     </ItemGroup>
 
     <!-- Official 7-Zip 26.03 console builds for Linux/macOS (the macOS binary is universal).
