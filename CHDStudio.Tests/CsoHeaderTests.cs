@@ -55,7 +55,7 @@ public class CsoHeaderTests
     [Theory]
     [InlineData(1, true, false)]
     [InlineData(2, false, true)]
-    [InlineData(0, false, false)]
+    [InlineData(0, true, false)]
     [InlineData(3, false, false)]
     public void VersionPropertiesReturnCorrectValues(byte version, bool expectedV1, bool expectedV2)
     {

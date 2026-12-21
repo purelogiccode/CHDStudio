@@ -1,5 +1,6 @@
 using CSOSharp;
 using CSOSharp.Models;
+using ICSharpCode.SharpZipLib.Zip.Compression;
 
 namespace CHDStudio.Tests;
 
@@ -109,6 +110,94 @@ public class CsoFileTests : IDisposable
         Assert.True(cso.Header.IsValid);
         Assert.True(cso.IsDeflate);
         Assert.False(cso.IsLz4);
+        cso.Dispose();
+    }
+
+    [Fact]
+    public void OpenCsoVersionZeroIsTreatedAsV1AndDecodes()
+    {
+        var raw = new byte[2048];
+        for (var i = 0; i < raw.Length; i++) raw[i] = (byte)(i % 13);
+
+        var path = CreateSingleBlockCsoFile(0, (ulong)raw.Length, raw, compressed: true, lz4: false);
+        Assert.Equal(CsoError.None, CsoFile.Open(path, out var cso));
+        Assert.NotNull(cso);
+        Assert.True(cso.Header.IsV1);
+        Assert.True(cso.IsDeflate);
+        Assert.False(cso.IsLz4);
+
+        var buffer = new byte[2048];
+        Assert.Equal(CsoError.None, cso.ReadBlock(0, buffer, out var bytesRead));
+        Assert.Equal(2048, bytesRead);
+        Assert.Equal(raw, buffer);
+        cso.Dispose();
+    }
+
+    [Fact]
+    public void ReadBlockDecodesZlibWrappedDeflateBlock()
+    {
+        var raw = new byte[2048];
+        for (var i = 0; i < raw.Length; i++) raw[i] = (byte)(i % 11);
+
+        byte[] compressed;
+        using (var output = new MemoryStream())
+        {
+            using (
+                var zlib = new System.IO.Compression.ZLibStream(
+                    output,
+                    System.IO.Compression.CompressionMode.Compress,
+                    true
+                )
+            )
+            {
+                zlib.Write(raw, 0, raw.Length);
+            }
+
+            compressed = output.ToArray();
+        }
+
+        var path = WriteSingleBlockCso(1, (ulong)raw.Length, compressed, stored: false);
+        Assert.Equal(CsoError.None, CsoFile.Open(path, out var cso));
+        Assert.NotNull(cso);
+
+        var buffer = new byte[2048];
+        Assert.Equal(CsoError.None, cso.ReadBlock(0, buffer, out var bytesRead));
+        Assert.Equal(2048, bytesRead);
+        Assert.Equal(raw, buffer);
+        cso.Dispose();
+    }
+
+    [Fact]
+    public void ReadBlockAcceptsSyncFlushedFinalBlockWithIndexPadding()
+    {
+        // A valid writer can flush each block with Z_SYNC_FLUSH (no BFINAL) and pad the final
+        // block to the index alignment. The block still contains every declared byte; inflation
+        // must stop once the partial final block is complete instead of parsing the padding.
+        var raw = new byte[100];
+        for (var i = 0; i < raw.Length; i++) raw[i] = (byte)(i + 3);
+
+        var compressed = SyncFlushedDeflate(raw);
+        if (compressed.Length % 2 != 0)
+            compressed = [.. compressed, 0x5A];
+
+        var path = WriteSingleBlockCso(
+            1,
+            (ulong)raw.Length,
+            compressed,
+            stored: false,
+            indexOffsetShift: 1
+        );
+        Assert.Equal(CsoError.None, CsoFile.Open(path, out var cso));
+        Assert.NotNull(cso);
+
+        var buffer = new byte[2048];
+        Assert.Equal(CsoError.None, cso.ReadBlock(0, buffer, out var bytesRead));
+        Assert.Equal(raw.Length, bytesRead);
+        Assert.Equal(raw, buffer[..raw.Length]);
+
+        var outputPath = Path.Join(_tempDir, $"sync-final_{Guid.NewGuid():N}.iso");
+        Assert.Equal(CsoError.None, cso.ExtractToIso(outputPath));
+        Assert.Equal(raw, File.ReadAllBytes(outputPath));
         cso.Dispose();
     }
 
@@ -509,6 +598,71 @@ public class CsoFileTests : IDisposable
         ms.Write(data);
         File.WriteAllBytes(path, ms.ToArray());
         return path;
+    }
+
+    /// <summary>Writes a single-block CSO whose compressed payload has already been produced.</summary>
+    /// <param name="version">CSO format version byte.</param>
+    /// <param name="uncompressedSize">Declared uncompressed image size.</param>
+    /// <param name="payload">The on-disk block payload (compressed or raw).</param>
+    /// <param name="stored">Whether the block is flagged stored.</param>
+    /// <param name="indexOffsetShift">Index offset alignment shift.</param>
+    /// <returns>Path of the written CSO file.</returns>
+    private string WriteSingleBlockCso(
+        byte version,
+        ulong uncompressedSize,
+        byte[] payload,
+        bool stored,
+        byte indexOffsetShift = 0
+    )
+    {
+        const uint blockSize = 2048u;
+        const uint dataOffset = 24 + 2 * 4;
+
+        var firstEntry = dataOffset >> indexOffsetShift;
+        if (stored && version != 2)
+            firstEntry |= 0x80000000u;
+
+        var path = Path.Combine(_tempDir, $"custom_{Guid.NewGuid():N}.cso");
+        using var ms = new MemoryStream();
+        ms.Write(BitConverter.GetBytes(CsoHeader.MagicValue));
+        ms.Write(BitConverter.GetBytes(24u));
+        ms.Write(BitConverter.GetBytes(uncompressedSize));
+        ms.Write(BitConverter.GetBytes(blockSize));
+        ms.WriteByte(version);
+        ms.WriteByte(indexOffsetShift);
+        ms.Write(new byte[2]);
+        ms.Write(BitConverter.GetBytes(firstEntry));
+        ms.Write(BitConverter.GetBytes((dataOffset + (uint)payload.Length) >> indexOffsetShift));
+        ms.Write(payload);
+        File.WriteAllBytes(path, ms.ToArray());
+        return path;
+    }
+
+    /// <summary>Compresses bytes as a raw deflate stream flushed with Z_SYNC_FLUSH (no BFINAL).</summary>
+    /// <param name="raw">Bytes to compress.</param>
+    /// <returns>The raw deflate bytes.</returns>
+    private static byte[] SyncFlushedDeflate(byte[] raw)
+    {
+        using var output = new MemoryStream();
+        var deflater = new Deflater(9, true);
+        deflater.SetInput(raw);
+        var buffer = new byte[4096];
+        while (!deflater.IsNeedingInput)
+        {
+            var count = deflater.Deflate(buffer);
+            if (count == 0) break;
+            output.Write(buffer, 0, count);
+        }
+
+        deflater.Flush();
+        while (true)
+        {
+            var count = deflater.Deflate(buffer);
+            if (count == 0) break;
+            output.Write(buffer, 0, count);
+        }
+
+        return output.ToArray();
     }
 
     /// <summary>Compresses <paramref name="raw" /> as an LZ4 block.</summary>

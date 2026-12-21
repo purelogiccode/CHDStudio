@@ -580,4 +580,54 @@ public class GameFileParserTests : IDisposable
             await GameFileParser.CueDeclaresTracksAsync(cuePath, CancellationToken.None)
         );
     }
+
+    [Fact]
+    public async Task GetCueStructureProblemAsyncReturnsNullForValidCue()
+    {
+        var cuePath = Path.Join(_tempDir, "valid.cue");
+        await File.WriteAllTextAsync(
+            cuePath,
+            "FILE \"game.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"
+        );
+
+        Assert.Null(
+            await GameFileParser.GetCueStructureProblemAsync(cuePath, CancellationToken.None)
+        );
+    }
+
+    [Fact]
+    public async Task GetCueStructureProblemAsyncReportsTrackBeforeFile()
+    {
+        var cuePath = Path.Join(_tempDir, "track-first.cue");
+        await File.WriteAllTextAsync(
+            cuePath,
+            "  TRACK 01 MODE2/2352\r\nFILE \"game.bin\" BINARY\r\n    INDEX 01 00:00:00\r\n"
+        );
+
+        var problem = await GameFileParser.GetCueStructureProblemAsync(
+            cuePath,
+            CancellationToken.None
+        );
+
+        Assert.NotNull(problem);
+        Assert.Contains("no preceding FILE line", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetCueStructureProblemAsyncReportsTracksWithoutAnyFile()
+    {
+        var cuePath = Path.Join(_tempDir, "no-file.cue");
+        await File.WriteAllTextAsync(
+            cuePath,
+            "  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"
+        );
+
+        var problem = await GameFileParser.GetCueStructureProblemAsync(
+            cuePath,
+            CancellationToken.None
+        );
+
+        Assert.NotNull(problem);
+        Assert.Contains("no preceding FILE line", problem, StringComparison.Ordinal);
+    }
 }

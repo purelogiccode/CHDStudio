@@ -141,6 +141,52 @@ internal static class GameFileParser
     }
 
     /// <summary>
+    ///     Checks a CUE sheet's line structure for a TRACK entry with no preceding FILE line.
+    ///     CHDSharp's cue parser requires the FILE line first; without it a track has an empty
+    ///     file name and the encoder cannot resolve its length, so the app rejects the malformed
+    ///     descriptor up front with an actionable correction.
+    /// </summary>
+    /// <param name="cuePath">Path of the .cue descriptor.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>A user-facing reason when malformed, or null when every TRACK follows a FILE line.</returns>
+    internal static async Task<string?> GetCueStructureProblemAsync(
+        string cuePath,
+        CancellationToken token
+    )
+    {
+        var (lines, _, _) = await ReadLinesWithDetectedEncodingAsync(cuePath, token)
+            .ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+
+        var sawFile = false;
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0) continue;
+
+            if (
+                trimmed.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)
+                && TryGetFileNameFromFileLine(trimmed, out var fileName)
+                && !string.IsNullOrWhiteSpace(fileName)
+            )
+            {
+                sawFile = true;
+                continue;
+            }
+
+            if (
+                !sawFile
+                && trimmed.StartsWith("TRACK ", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                return $"the cue has a TRACK entry ('{trimmed}') with no preceding FILE line; put the FILE line above the first TRACK and try again";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     ///     Extracts referenced file paths from a GDI (Dreamcast GD-ROM) file.
     /// </summary>
     /// <param name="gdiPath">Path to the GDI file to parse.</param>

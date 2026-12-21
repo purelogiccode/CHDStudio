@@ -81,6 +81,15 @@ internal class BugReportService
         // A cue/toc without TRACK entries is a malformed user descriptor: chdman would read zero
         // tracks and loop forever, so the app skips it with an actionable message.
         "declares no TRACK entries",
+        // A cue whose TRACK entry appears before any FILE line cannot resolve its track file;
+        // the app rejects the malformed descriptor up front (and the built-in encoder reports the
+        // same condition for callers that reach it directly).
+        "with no preceding FILE line",
+        "TRACK command without a preceding FILE",
+        // A zero-byte image is a failed or incomplete download, not an encoder defect; the app
+        // rejects it before either encoder can write an empty/corrupt CHD.
+        "is empty (0 bytes)",
+        "Input image contains no data",
         // An Alcohol descriptor without its data file (incomplete set, renamed file).
         "the .mdf data file was not found",
         "MP3 audio track could not be decoded",

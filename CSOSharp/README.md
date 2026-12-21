@@ -482,6 +482,13 @@ dotnet test CHDStudio.Tests/CHDStudio.Tests.csproj -c Release --filter "FullyQua
 
 ## Version history
 
+### 1.2.0
+
+- Deflate blocks are inflated with a bounded raw/zlib inflater (SharpZipLib with a .NET zlib fallback) that stops as soon as the expected block size has been produced. Trailing alignment padding, blocks padded to a full block size, and streams flushed with `Z_SYNC_FLUSH` (no BFINAL marker) no longer fail with `DecompressionError`; malformed or short blocks still fail.
+- CSO v1 files with a version byte of 0 are accepted as v1 (the format allows 0 or 1), and `CsoHeader.IsV1` now reports both.
+- Index offsets shifted by `IndexOffsetShift` may include alignment padding in the span between entries; validation accounts for the alignment and stored blocks read only the bytes needed for the block.
+- Adds the `SharpZipLib` dependency for the reference-compatible inflater. No public API signatures changed.
+
 ### 1.1.0
 
 - Adds first-class **ZSO** support: `ZISO` headers are accepted with CSO v1 stored-flag semantics and LZ4 compression for every compressed block. `CsoHeader` gained `ZisoMagicValue` and `IsZso`; `IsV1`/`IsV2` now exclude ZSO and `CsoFile.IsLz4` covers CSO v2 and ZSO.

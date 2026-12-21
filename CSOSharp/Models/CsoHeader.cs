@@ -69,9 +69,9 @@ public readonly struct CsoHeader
     public bool IsZso => Magic == ZisoMagicValue;
 
     /// <summary>
-    ///     Whether this is a plain CSO v1 file using deflate/zlib compression.
+    ///     Whether this is a plain CSO v1 file using deflate/zlib compression (version 0 or 1).
     /// </summary>
-    public bool IsV1 => Version == 1 && !IsZso;
+    public bool IsV1 => (Version == 0 || Version == 1) && !IsZso;
 
     /// <summary>
     ///     Whether this is a CSO v2 file using LZ4/deflate block selection.

@@ -6,8 +6,8 @@
         <LangVersion>15.0</LangVersion>
         <NeutralLanguage>en</NeutralLanguage>
         <Company>PureLogicCode.com</Company>
-        <AssemblyVersion>1.1.0</AssemblyVersion>
-        <FileVersion>1.1.0</FileVersion>
+        <AssemblyVersion>1.2.0</AssemblyVersion>
+        <FileVersion>1.2.0</FileVersion>
         <DebugType>embedded</DebugType>
         <DebugSymbols>true</DebugSymbols>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -16,7 +16,7 @@
         <!-- NuGet Package Metadata -->
         <IsPackable>true</IsPackable>
         <PackageId>CSOSharp</PackageId>
-        <Version>1.1.0</Version>
+        <Version>1.2.0</Version>
         <Authors>PureLogicCode.com</Authors>
         <Title>CSOSharp</Title>
         <Description>A managed C# library for reading and extracting CSO/CISO and ZSO/ZISO (Compressed ISO) files. Supports CSO v1 (deflate/zlib), CSO v2 and ZSO (LZ4) formats. Ideal for extracting ISO disc images from compressed CSO/CISO/ZSO containers.</Description>
@@ -37,6 +37,7 @@
 
     <ItemGroup>
         <PackageReference Include="K4os.Compression.LZ4" Version="1.3.10" />
+        <PackageReference Include="SharpZipLib" Version="1.4.2" />
         <PackageReference Include="Meziantou.Analyzer" Version="3.0.359">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>

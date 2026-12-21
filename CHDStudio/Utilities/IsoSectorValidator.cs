@@ -17,6 +17,27 @@ internal static class IsoSectorValidator
     internal static readonly long[] StandardSectorSizes = [2048, 2352, 2336, 2324, 2448, 2368];
 
     /// <summary>
+    ///     Returns a user-facing message when <paramref name="imagePath" /> is an existing zero-byte
+    ///     file, or null when it has data or its size cannot be read. A 0-byte image is a failed or
+    ///     incomplete download and must be rejected before either encoder writes an empty/corrupt CHD.
+    /// </summary>
+    /// <param name="imagePath">Path of the input file to check.</param>
+    /// <returns>The problem message, or null when the file is non-empty or unavailable.</returns>
+    internal static string? GetEmptyImageProblem(string imagePath)
+    {
+        try
+        {
+            if (new FileInfo(imagePath).Length != 0) return null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        return "is empty (0 bytes) and cannot be converted. Re-download or copy the complete file and try again.";
+    }
+
+    /// <summary>
     ///     Returns a user-facing warning when <paramref name="imagePath" /> has a size that is not
     ///     divisible by any standard sector size, or null when it is aligned (or unknown).
     ///     Text descriptor files (.cue/.gdi/.toc) must not be validated — their size is irrelevant.

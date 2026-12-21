@@ -2,6 +2,8 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using CSOSharp.Models;
+using ICSharpCode.SharpZipLib;
+using ICSharpCode.SharpZipLib.Zip.Compression;
 using K4os.Compression.LZ4;
 
 namespace CSOSharp;
@@ -177,8 +179,15 @@ public sealed class CsoFile : IDisposable
         if (blockSize == 0 || blockSize > 0x40000 || blockSize % 16 != 0)
             return CsoError.InvalidBlockSize;
 
-        if (version != 1 && version != 2)
+        if (magic == CsoHeader.ZisoMagicValue)
+        {
+            if (version != 1) return CsoError.UnsupportedVersion;
+        }
+        else if (version > 2)
+        {
+            // CSO v1 writers use version 0 or 1; version 2 is the LZ4/deflate variant.
             return CsoError.UnsupportedVersion;
+        }
 
         if (
             uncompressedSize > long.MaxValue
@@ -287,7 +296,12 @@ public sealed class CsoFile : IDisposable
 
             var compressedSpan = nextRawOffset - rawOffset;
             var blockSize = (int)Header.BlockSize;
-            if (compressedSpan > blockSize) return CsoError.CorruptIndex;
+
+            // Index offsets are aligned to 1 << IndexOffsetShift, so the span between two
+            // entries may include up to that alignment's padding bytes on top of the block data.
+            var alignmentPadding = Math.Min((1UL << Header.IndexOffsetShift) - 1, (ulong)blockSize);
+            var maxSpan = (ulong)blockSize + alignmentPadding;
+            if ((ulong)compressedSpan > maxSpan) return CsoError.CorruptIndex;
 
             var compressedSize = (int)compressedSpan;
             if (compressedSize > 0 && rawOffset + compressedSize > _stream.Length)
@@ -300,6 +314,11 @@ public sealed class CsoFile : IDisposable
                 return CsoError.None;
             }
 
+            var expectedSize = (int)Math.Min(
+                Header.BlockSize,
+                Header.UncompressedSize - (ulong)blockIndex * Header.BlockSize
+            );
+
             _stream.Seek(rawOffset, SeekOrigin.Begin);
 
             // CSO v1 and ZSO mark a stored block with the high index bit. CSO v2 marks a block
@@ -311,7 +330,7 @@ public sealed class CsoFile : IDisposable
 
             if (isStored)
             {
-                var toRead = Math.Min(blockSize, compressedSize);
+                var toRead = Math.Min(expectedSize, compressedSize);
                 _stream.ReadExactly(buffer, offset, toRead);
                 if (toRead < blockSize) Array.Clear(buffer, offset + toRead, blockSize - toRead);
 
@@ -319,10 +338,6 @@ public sealed class CsoFile : IDisposable
                 return CsoError.None;
             }
 
-            var expectedSize = (int)Math.Min(
-                Header.BlockSize,
-                Header.UncompressedSize - (ulong)blockIndex * Header.BlockSize
-            );
             return Header.IsZso || (Header.IsV2 && (currentEntry & 0x80000000) != 0)
                 ? DecompressLz4Block(compressedSize, buffer, offset, expectedSize, out bytesRead)
                 : DecompressDeflateBlock(
@@ -373,55 +388,248 @@ public sealed class CsoFile : IDisposable
             if (actuallyRead != compressedSize)
                 return CsoError.IoError;
 
-            var dataOffset = 0;
-            if (actuallyRead >= 2)
-            {
-                var cmf = compressedBuffer[0];
-                var flg = compressedBuffer[1];
-                if ((cmf & 0x0F) == 8 && cmf >> 4 <= 7 && ((cmf << 8) + flg) % 31 == 0)
-                    dataOffset = 2;
-            }
-
-            using var compressedStream = new MemoryStream(
+            return TryInflateBlock(
                 compressedBuffer,
-                dataOffset,
-                actuallyRead - dataOffset
-            );
-            using var deflateStream = new DeflateStream(
-                compressedStream,
-                CompressionMode.Decompress,
-                false
-            );
-
-            var blockSize = (int)Header.BlockSize;
-            var totalRead = 0;
-            while (totalRead < blockSize)
-            {
-                var read = deflateStream.Read(
-                    buffer,
-                    offset + totalRead,
-                    blockSize - totalRead
-                );
-                if (read == 0)
-                    break;
-
-                totalRead += read;
-            }
-
-            if (totalRead < expectedSize)
-                return CsoError.DecompressionError;
-
-            bytesRead = totalRead;
-            return CsoError.None;
-        }
-        catch (InvalidDataException)
-        {
-            return CsoError.DecompressionError;
+                actuallyRead,
+                buffer,
+                offset,
+                expectedSize,
+                out bytesRead
+            )
+                ? CsoError.None
+                : CsoError.DecompressionError;
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(compressedBuffer);
         }
+    }
+
+    /// <summary>
+    ///     Inflates a deflate block as raw deflate or as a zlib-wrapped stream. Trailing alignment
+    ///     padding, streams flushed without BFINAL, and blocks padded to a full block size are
+    ///     accepted because inflation stops as soon as the expected block size has been produced.
+    /// </summary>
+    /// <param name="compressed">The buffer holding the compressed block.</param>
+    /// <param name="compressedLength">The number of valid bytes in <paramref name="compressed" />.</param>
+    /// <param name="output">The buffer that receives the decompressed data.</param>
+    /// <param name="offset">The byte offset in <paramref name="output" /> at which to begin writing.</param>
+    /// <param name="expectedLength">The number of bytes this block must produce.</param>
+    /// <param name="size">The number of bytes written when inflation succeeds.</param>
+    /// <returns><see langword="true" /> when the block inflated to the expected length.</returns>
+    private static bool TryInflateBlock(
+        byte[] compressed,
+        int compressedLength,
+        byte[] output,
+        int offset,
+        int expectedLength,
+        out int size
+    )
+    {
+        if (
+            TrySharpZipInflater(
+                compressed,
+                compressedLength,
+                output,
+                offset,
+                expectedLength,
+                noHeader: true,
+                out size
+            )
+        )
+            return true;
+
+        if (
+            TrySharpZipInflater(
+                compressed,
+                compressedLength,
+                output,
+                offset,
+                expectedLength,
+                noHeader: false,
+                out size
+            )
+        )
+            return true;
+
+        if (
+            TrySystemInflater(
+                compressed,
+                compressedLength,
+                output,
+                offset,
+                expectedLength,
+                noHeader: true,
+                out size
+            )
+        )
+            return true;
+
+        if (
+            TrySystemInflater(
+                compressed,
+                compressedLength,
+                output,
+                offset,
+                expectedLength,
+                noHeader: false,
+                out size
+            )
+        )
+            return true;
+
+        size = 0;
+        return false;
+    }
+
+    /// <summary>
+    ///     Runs SharpZipLib's inflater over a block, converting malformed-data failures into a
+    ///     failed attempt so the other wrappers can be tried.
+    /// </summary>
+    /// <param name="compressed">The buffer holding the compressed block.</param>
+    /// <param name="compressedLength">The number of valid bytes in <paramref name="compressed" />.</param>
+    /// <param name="output">The buffer that receives the decompressed data.</param>
+    /// <param name="offset">The byte offset in <paramref name="output" /> at which to begin writing.</param>
+    /// <param name="expectedLength">The number of bytes this block must produce.</param>
+    /// <param name="noHeader">True for raw deflate, false for a zlib-wrapped stream.</param>
+    /// <param name="size">The number of bytes written when inflation succeeds.</param>
+    /// <returns><see langword="true" /> when the block inflated to the expected length.</returns>
+    private static bool TrySharpZipInflater(
+        byte[] compressed,
+        int compressedLength,
+        byte[] output,
+        int offset,
+        int expectedLength,
+        bool noHeader,
+        out int size
+    )
+    {
+        try
+        {
+            size = InflateWithSharpZip(
+                compressed,
+                compressedLength,
+                output,
+                offset,
+                expectedLength,
+                noHeader
+            );
+            return true;
+        }
+        catch (Exception ex) when (ex is SharpZipBaseException or InvalidDataException)
+        {
+            size = 0;
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Inflates a block with SharpZipLib's raw inflater, bounded to the expected output length.
+    ///     The stream wrapper is deliberately not used: it rejects a stream whose final block never
+    ///     sets BFINAL, while the raw inflater stops cleanly once the block is complete.
+    /// </summary>
+    /// <param name="compressed">The buffer holding the compressed block.</param>
+    /// <param name="compressedLength">The number of valid bytes in <paramref name="compressed" />.</param>
+    /// <param name="output">The buffer that receives the decompressed data.</param>
+    /// <param name="offset">The byte offset in <paramref name="output" /> at which to begin writing.</param>
+    /// <param name="expectedLength">The number of bytes this block must produce.</param>
+    /// <param name="noHeader">True for raw deflate, false for a zlib-wrapped stream.</param>
+    /// <returns>The number of bytes written to <paramref name="output" />.</returns>
+    private static int InflateWithSharpZip(
+        byte[] compressed,
+        int compressedLength,
+        byte[] output,
+        int offset,
+        int expectedLength,
+        bool noHeader
+    )
+    {
+        var inflater = new Inflater(noHeader);
+        inflater.SetInput(compressed, 0, compressedLength);
+
+        var written = 0;
+        try
+        {
+            while (written < expectedLength)
+            {
+                var read = inflater.Inflate(output, offset + written, expectedLength - written);
+                if (read == 0)
+                    break;
+
+                written += read;
+            }
+
+            if (written == expectedLength)
+                return written;
+
+            if (inflater.IsNeedingDictionary)
+                throw new InvalidDataException("the deflate stream needs a preset dictionary.");
+
+            throw new InvalidDataException(
+                $"the deflate stream produced only {written:N0} of {expectedLength:N0} bytes."
+            );
+        }
+        catch (IndexOutOfRangeException ex)
+        {
+            throw new InvalidDataException($"the deflate stream is malformed ({ex.Message}).", ex);
+        }
+    }
+
+    /// <summary>
+    ///     Inflates a block with the .NET zlib implementation as a fallback for streams that
+    ///     SharpZipLib rejects. Inflation stops once the expected block size has been produced,
+    ///     so trailing padding or a missing BFINAL marker does not fail a complete block.
+    /// </summary>
+    /// <param name="compressed">The buffer holding the compressed block.</param>
+    /// <param name="compressedLength">The number of valid bytes in <paramref name="compressed" />.</param>
+    /// <param name="output">The buffer that receives the decompressed data.</param>
+    /// <param name="offset">The byte offset in <paramref name="output" /> at which to begin writing.</param>
+    /// <param name="expectedLength">The number of bytes this block must produce.</param>
+    /// <param name="noHeader">True for raw deflate, false for a zlib-wrapped stream.</param>
+    /// <param name="size">The number of bytes written when inflation succeeds.</param>
+    /// <returns><see langword="true" /> when the block inflated to the expected length.</returns>
+    private static bool TrySystemInflater(
+        byte[] compressed,
+        int compressedLength,
+        byte[] output,
+        int offset,
+        int expectedLength,
+        bool noHeader,
+        out int size
+    )
+    {
+        size = 0;
+        var written = 0;
+        try
+        {
+            using var input = new MemoryStream(compressed, 0, compressedLength, writable: false);
+            using Stream inflater = noHeader
+                ? new DeflateStream(input, CompressionMode.Decompress)
+                : new ZLibStream(input, CompressionMode.Decompress);
+
+            while (written < expectedLength)
+            {
+                var read = inflater.Read(output, offset + written, expectedLength - written);
+                if (read == 0)
+                    break;
+
+                written += read;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            // The runtime's zlib-backed stream needs a clean end-of-stream marker and throws when
+            // the writer never finished the stream (Z_SYNC_FLUSH). Everything produced up to the
+            // throw is valid, so a block that already reached its expected size is still good.
+            if (written < expectedLength)
+                return false;
+        }
+
+        if (written != expectedLength)
+            return false;
+
+        size = written;
+        return true;
     }
 
     /// <summary>

@@ -7871,9 +7871,43 @@ internal partial class MainWindow : Window, IDisposable
             inputFile = companionCue;
         }
 
+        var originalInputFile = inputFile;
+        var emptyInputProblem = IsoSectorValidator.GetEmptyImageProblem(inputFile);
+        if (emptyInputProblem is not null)
+        {
+            LogError($" {Path.GetFileName(originalInputFile)} {emptyInputProblem}");
+            return false;
+        }
+
         var isCueDescriptor =
             inputFile.EndsWith(FileExtensions.Cue, StringComparison.OrdinalIgnoreCase)
             || inputFile.EndsWith(FileExtensions.Toc, StringComparison.OrdinalIgnoreCase);
+
+        if (
+            Path.GetExtension(inputFile).Equals(FileExtensions.Cue, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            string? cueStructureProblem;
+            try
+            {
+                cueStructureProblem = await GameFileParser.GetCueStructureProblemAsync(
+                    inputFile,
+                    token
+                );
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                cueStructureProblem = null;
+            }
+
+            if (cueStructureProblem is not null)
+            {
+                LogError(
+                    $" {Path.GetFileName(originalInputFile)} cannot be converted: {cueStructureProblem}."
+                );
+                return false;
+            }
+        }
 
         if (inputFile.EndsWith(FileExtensions.Gdi, StringComparison.OrdinalIgnoreCase))
         {
@@ -7982,7 +8016,6 @@ internal partial class MainWindow : Window, IDisposable
         string? asciiTempDir = null;
         string? asciiInputFile = null;
         string? asciiOutputFile = null;
-        var originalInputFile = inputFile;
         var originalOutputFile = outputFile;
         var diagnosticInputFile = sourceInputFile ?? inputFile;
         uint? chdSharpHunkOverride = pspHunk ? 2048u : null;
@@ -9065,6 +9098,26 @@ internal partial class MainWindow : Window, IDisposable
                 {
                     LogMessage(
                         "       The cue's REM SESSION/LEAD-OUT values conflict with its INDEX positions. Remove or correct those REM lines (or use a verified cue) and try again."
+                    );
+                }
+                else if (
+                    ex.Message.Contains(
+                        "TRACK command without a preceding FILE",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                {
+                    LogMessage(
+                        "       The cue has a TRACK entry before any FILE line. Put the FILE line above the first TRACK and try again."
+                    );
+                }
+                else if (
+                    ex.Message.Contains("Input image contains no data", StringComparison.OrdinalIgnoreCase)
+                    || ex.Message.Contains("is empty (0 bytes)", StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    LogMessage(
+                        "       The source file is empty (0 bytes). Re-download or copy the complete file and try again."
                     );
                 }
                 else if (

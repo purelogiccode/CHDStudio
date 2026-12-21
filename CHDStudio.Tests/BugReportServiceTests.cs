@@ -547,6 +547,16 @@ public class BugReportServiceTests
     [InlineData(
         "CHDSharp encoding failed: CD image contains no data (the track files are empty or shorter than one CD sector) [encoder diagnostics: encoder=CHDSharp 1.7.7; command=createcd]"
     )]
+    // A zero-byte image is an incomplete download and is rejected before encoding.
+    [InlineData(
+        " X-Men Legends II - Rise of Apocalypse (USA).iso is empty (0 bytes) and cannot be converted. Re-download or copy the complete file and try again."
+    )]
+    [InlineData("CHDSharp encoding failed: Input image contains no data (0 bytes)")]
+    // A cue with a TRACK entry before any FILE line is malformed user data.
+    [InlineData(
+        " broken.cue cannot be converted: the cue has a TRACK entry ('TRACK 01 MODE2/2352') with no preceding FILE line; put the FILE line above the first TRACK and try again."
+    )]
+    [InlineData("CHDSharp encoding failed: TRACK command without a preceding FILE command: TRACK 01 MODE2/2352")]
     public void IsExcludedFromBugReport_KnownPatterns_ReturnsTrue(string message)
     {
         Assert.True(BugReportService.IsExcludedFromBugReport(message));

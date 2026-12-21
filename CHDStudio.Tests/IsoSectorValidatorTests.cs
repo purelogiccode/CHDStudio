@@ -127,6 +127,34 @@ public class IsoSectorValidatorTests : IDisposable
     }
 
     [Fact]
+    public void EmptyImageReturnsEmptyFileProblem()
+    {
+        var path = CreateFile("empty.iso", 0);
+
+        var problem = IsoSectorValidator.GetEmptyImageProblem(path);
+
+        Assert.NotNull(problem);
+        Assert.Contains("is empty (0 bytes)", problem, StringComparison.Ordinal);
+        Assert.Contains("Re-download", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NonEmptyImageReturnsNoEmptyFileProblem()
+    {
+        var path = CreateFile("game.iso", 2048);
+
+        Assert.Null(IsoSectorValidator.GetEmptyImageProblem(path));
+    }
+
+    [Fact]
+    public void MissingImageReturnsNoEmptyFileProblem()
+    {
+        Assert.Null(
+            IsoSectorValidator.GetEmptyImageProblem(Path.Combine(_tempDir, "missing.iso"))
+        );
+    }
+
+    [Fact]
     public void MissingFileReturnsNoWarning()
     {
         var warning = IsoSectorValidator.GetSectorSizeWarning(
