@@ -148,7 +148,7 @@ public class App : Application
                 // Previous instance terminated abnormally; we now own the mutex
                 acquired = true;
             }
-            catch (Exception ex) when (ex is not AbandonedMutexException)
+            catch (SystemException ex) when (ex is not AbandonedMutexException)
             {
                 mutex.Dispose();
                 throw;
@@ -325,12 +325,12 @@ public class App : Application
             var baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
 
             foreach (
-                var filePath in dllFilesToDelete.Select(dllFile =>
-                    Path.Join(baseDirectory, dllFile)
-                )
+                var filePath in dllFilesToDelete
+                    .Select(dllFile => Path.Join(baseDirectory, dllFile))
+                    .Where(File.Exists)
             )
             {
-                if (File.Exists(filePath)) File.Delete(filePath);
+                File.Delete(filePath);
             }
         }
         catch (Exception ex)
