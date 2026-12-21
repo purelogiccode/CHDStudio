@@ -1364,7 +1364,7 @@ internal sealed class UpdateInstallerService
                 or System.Security.SecurityException
             )
         {
-            Logger.Debug(ex, "Could not delete temporary update file {Path}.", path);
+            Logger.Debug(ex, "Could not delete a temporary update file.");
         }
     }
 
@@ -1384,7 +1384,7 @@ internal sealed class UpdateInstallerService
                 or System.Security.SecurityException
             )
         {
-            Logger.Debug(ex, "Could not delete temporary update directory {Path}.", path);
+            Logger.Debug(ex, "Could not delete temporary update directory.");
         }
     }
 }
