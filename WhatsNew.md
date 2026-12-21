@@ -5,6 +5,20 @@ nav_order: 16
 
 # What's New
 
+## 3.22.1 (2026-12-21)
+
+### Dependency and maintenance fixes
+
+*   **CHDSharp 1.7.9.** Updated the bundled CHDSharp library from 1.7.8 to 1.7.9. This robustness release hardens reader and encoder validation (SELF chains, V3 SHA-1, truncated headers, metadata parsing, unit validation, GDI/TOC/CUE/NRG parsing, FLAC/AVHuff bounds, GD-ROM copy byte swapping and metadata ordering) and fixes CLI input handling; public API and normal encoder output are unchanged.
+*   **CodeQL clean.** Resolved all 23 new code-scanning findings (generic catch clauses, one complex condition, and `Path.Combine` calls that could drop earlier arguments), restoring zero open CodeQL alerts.
+*   **Release tooling.** The macOS release bundle job now targets the `macos-26` GitHub-hosted runner, and the docs home page test count was refreshed.
+
+### Tests and verification
+
+*   **Test suite:** 1,591 tests pass (1,562 unit, including 33 headless UI tests, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** zero open CodeQL alerts; CodeQL and Code Quality run on the release commit.
+
 ## 3.22.0 (2026-12-21)
 
 ### Automatic updates

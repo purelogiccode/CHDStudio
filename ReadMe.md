@@ -191,7 +191,7 @@ Generated cue sheets reference the disc image where it already lies rather than 
 3.  **Important** (Windows): ensure the tool `.exe` files (including ARM64 variants) remain in the same directory as `CHDStudio.exe`. On Linux and macOS, keep `7zz` next to the app inside the `CHDStudio` folder; nothing else is required because the CHDSharp encoder is built in.
 4.  Launch the application.
 
-Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.22.0_win-x64.zip`, `release_3.22.0_win-x64-setup.exe`, `release_3.22.0_linux-x64.tar.gz` or `release_3.22.0_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`-setup.exe`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
+Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.22.1_win-x64.zip`, `release_3.22.1_win-x64-setup.exe`, `release_3.22.1_linux-x64.tar.gz` or `release_3.22.1_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`-setup.exe`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
 
 Every release bundle (including both Windows setup executables) is built by GitHub Actions and gets a signed build-provenance attestation. Verify a download with the GitHub CLI:
 
