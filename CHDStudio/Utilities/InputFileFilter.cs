@@ -69,16 +69,24 @@ internal static class InputFileFilter
                 .ToList();
             if (dataFiles.Count == 0) continue;
 
-            // Descriptor text is only read when a base-name match did not already settle it.
-            var descriptorText = new Dictionary<string, string>(PathComparer);
+            var descriptorReferences = new Dictionary<string, HashSet<string>>(PathComparer);
 
             foreach (var dataFile in dataFiles)
             {
                 token.ThrowIfCancellationRequested();
 
                 var dataBaseName = Path.GetFileNameWithoutExtension(dataFile);
+                var dataExtension = Path.GetExtension(dataFile);
+                var fullDataPath = Path.GetFullPath(dataFile);
+
+                // CloneCD never names its .img: the matching base name is the only link between
+                // descriptor and data. Other descriptors must actually reference the data file;
+                // an unrelated same-named image (e.g. game.mds beside game.iso) is a separate disc.
                 var byName = descriptors.FirstOrDefault(d =>
-                    string.Equals(
+                    Path.GetExtension(d)
+                        .Equals(FileExtensions.Ccd, StringComparison.OrdinalIgnoreCase)
+                    && dataExtension.Equals(FileExtensions.Img, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(
                         Path.GetFileNameWithoutExtension(d),
                         dataBaseName,
                         StringComparison.OrdinalIgnoreCase
@@ -91,33 +99,35 @@ internal static class InputFileFilter
                 }
 
                 // Split-track sets name their bins differently from the cue ("Game (Track 02).bin"),
-                // so fall back to looking the data file up inside each descriptor's text. A plain
-                // case-insensitive contains covers cue FILE lines, gdi track lines and toc DATAFILE
-                // lines without needing a parser per format, and still cannot match across folders.
-                var dataFileName = Path.GetFileName(dataFile);
+                // so ask the parser which full paths each descriptor really references. Substring
+                // matching would let comments or names like "Game (Track 01).bin.bak" suppress a
+                // different file.
                 foreach (var descriptor in descriptors)
                 {
-                    // A .ccd never names its .img, so there is nothing to look up.
                     if (
                         Path.GetExtension(descriptor)
-                        .Equals(FileExtensions.Ccd, StringComparison.OrdinalIgnoreCase)
+                            .Equals(FileExtensions.Ccd, StringComparison.OrdinalIgnoreCase)
                     )
                     {
                         continue;
                     }
 
-                    if (!descriptorText.TryGetValue(descriptor, out var text))
+                    if (!descriptorReferences.TryGetValue(descriptor, out var references))
                     {
-                        text = await ReadDescriptorTextAsync(descriptor, token)
+                        references = await ReadDescriptorReferencesAsync(descriptor, token)
                             .ConfigureAwait(false);
-                        descriptorText[descriptor] = text;
+                        descriptorReferences[descriptor] = references;
                     }
 
-                    if (text.Contains(dataFileName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        suppressions.Add(new Suppression(dataFile, descriptor, false));
-                        break;
-                    }
+                    if (!references.Contains(fullDataPath)) continue;
+
+                    var matchedByName = string.Equals(
+                        Path.GetFileNameWithoutExtension(descriptor),
+                        dataBaseName,
+                        StringComparison.OrdinalIgnoreCase
+                    );
+                    suppressions.Add(new Suppression(dataFile, descriptor, matchedByName));
+                    break;
                 }
             }
         }
@@ -345,27 +355,57 @@ internal static class InputFileFilter
     }
 
     /// <summary>
-    ///     Reads a descriptor's text, returning an empty string when it cannot be read.
+    ///     Returns the full paths the descriptor actually references, or an empty set when it
+    ///     cannot be parsed. An unreadable descriptor suppresses nothing.
     /// </summary>
-    /// <param name="descriptorPath">Path of the descriptor to read.</param>
+    /// <param name="descriptorPath">Path of the descriptor to parse.</param>
     /// <param name="token">Cancellation token.</param>
-    /// <returns>The descriptor text, or an empty string.</returns>
-    private static async Task<string> ReadDescriptorTextAsync(
+    /// <returns>The referenced full paths, using host path comparison rules.</returns>
+    private static async Task<HashSet<string>> ReadDescriptorReferencesAsync(
         string descriptorPath,
         CancellationToken token
     )
     {
         try
         {
-            var (lines, _, _) = await GameFileParser
-                .ReadLinesWithDetectedEncodingAsync(descriptorPath, token)
-                .ConfigureAwait(false);
-            return string.Join('\n', lines);
+            var extension = Path.GetExtension(descriptorPath);
+            List<string> files;
+            if (extension.Equals(FileExtensions.Cue, StringComparison.OrdinalIgnoreCase))
+            {
+                files = await GameFileParser
+                    .GetReferencedFilesFromCueAsync(descriptorPath, static _ => { }, token)
+                    .ConfigureAwait(false);
+            }
+            else if (extension.Equals(FileExtensions.Gdi, StringComparison.OrdinalIgnoreCase))
+            {
+                files = await GameFileParser
+                    .GetReferencedFilesFromGdiAsync(descriptorPath, static _ => { }, token)
+                    .ConfigureAwait(false);
+            }
+            else if (extension.Equals(FileExtensions.Toc, StringComparison.OrdinalIgnoreCase))
+            {
+                files = await GameFileParser
+                    .GetReferencedFilesFromTocAsync(descriptorPath, static _ => { }, token)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                return new HashSet<string>(PathComparer);
+            }
+
+            return new HashSet<string>(
+                files.Select(Path.GetFullPath),
+                PathComparer
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception)
         {
             // An unreadable descriptor simply covers nothing; the data file stays in the batch.
-            return string.Empty;
+            return new HashSet<string>(PathComparer);
         }
     }
 

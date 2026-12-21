@@ -171,7 +171,12 @@ public static partial class MdsParser
         for (var session = 0; session < sessionCount; session++)
         {
             var sessionBase = sessionBlockOffset + (long)session * SessionBlockSize;
-            if (sessionBase < 0 || sessionBase + SessionBlockSize > bytes.Length) break;
+            if (sessionBase < 0 || sessionBase + SessionBlockSize > bytes.Length)
+            {
+                throw new InvalidDataException(
+                    $"The MDS descriptor declares {sessionCount} sessions but its session table is truncated; the file is corrupt or incomplete."
+                );
+            }
 
             var trackCount = bytes[sessionBase + SessionTrackCountOffset];
             var trackBlockOffset = (long)
@@ -182,7 +187,12 @@ public static partial class MdsParser
             for (var track = 0; track < trackCount; track++)
             {
                 var trackBase = trackBlockOffset + (long)track * TrackBlockSize;
-                if (trackBase < 0 || trackBase + TrackBlockSize > bytes.Length) break;
+                if (trackBase < 0 || trackBase + TrackBlockSize > bytes.Length)
+                {
+                    throw new InvalidDataException(
+                        $"The MDS descriptor declares {trackCount} tracks in session {session + 1} but its track table is truncated; the file is corrupt or incomplete."
+                    );
+                }
 
                 var point = bytes[trackBase + TrackPointOffset];
 
@@ -421,7 +431,8 @@ public static partial class MdsParser
     internal static string? ResolveDeclaredFile(string mdsPath, string declaredName)
     {
         var directory = Path.GetDirectoryName(mdsPath);
-        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+        if (string.IsNullOrEmpty(directory)) directory = ".";
+        if (!Directory.Exists(directory)) return null;
 
         var declared = declaredName.Trim().Trim('"');
         if (string.IsNullOrWhiteSpace(declared)) return null;
@@ -558,7 +569,8 @@ public static partial class MdsParser
     private static string? FindDataFile(string mdsPath)
     {
         var directory = Path.GetDirectoryName(mdsPath);
-        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+        if (string.IsNullOrEmpty(directory)) directory = ".";
+        if (!Directory.Exists(directory)) return null;
 
         var baseName = Path.GetFileNameWithoutExtension(mdsPath);
 

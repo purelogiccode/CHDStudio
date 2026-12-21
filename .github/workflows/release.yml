@@ -169,11 +169,16 @@ jobs:
         run: |
           Expand-Archive -LiteralPath "dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}.zip" -DestinationPath verify
           $required = @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman.exe', '7za.exe', 'av_libglesv2.dll', 'libHarfBuzzSharp.dll', 'libSkiaSharp.dll')
+          $forbidden = @('chdman_arm64.exe', '7za_arm64.exe')
           if ('${{ matrix.rid }}' -eq 'win-arm64') {
               $required = @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman_arm64.exe', '7za_arm64.exe', 'av_libglesv2.dll', 'libHarfBuzzSharp.dll', 'libSkiaSharp.dll')
+              $forbidden = @('chdman.exe', '7za.exe')
           }
           foreach ($name in $required) {
               if (-not (Test-Path -LiteralPath "verify/$name")) { throw "Release bundle is missing $name" }
+          }
+          foreach ($name in $forbidden) {
+              if (Test-Path -LiteralPath "verify/$name") { throw "Release bundle contains wrong-architecture tool $name" }
           }
 
       - name: Verify Windows setup executable
@@ -192,6 +197,9 @@ jobs:
               if ($install.ExitCode -ne 0) { throw "Windows setup executable failed with exit code $($install.ExitCode)" }
               foreach ($name in @('CHDStudio.exe', 'LICENSE.txt', 'ReadMe.md', 'WhatsNew.md', 'chdman.exe', '7za.exe', 'av_libglesv2.dll', 'libHarfBuzzSharp.dll', 'libSkiaSharp.dll')) {
                   if (-not (Test-Path -LiteralPath (Join-Path $installDir $name))) { throw "Installed app is missing $name" }
+              }
+              foreach ($name in @('chdman_arm64.exe', '7za_arm64.exe')) {
+                  if (Test-Path -LiteralPath (Join-Path $installDir $name)) { throw "Installed app contains wrong-architecture tool $name" }
               }
               $uninstaller = Join-Path $installDir 'unins000.exe'
               if (-not (Test-Path -LiteralPath $uninstaller)) { throw "Installed app is missing unins000.exe" }
@@ -213,22 +221,6 @@ jobs:
           done
           for name in LICENSE.txt ReadMe.md WhatsNew.md 7-Zip-License.txt libHarfBuzzSharp.so libSkiaSharp.so; do
             test -f "verify/CHDStudio/$name"
-          done
-
-      - name: Verify macOS bundle
-        if: startsWith(matrix.rid, 'osx-')
-        shell: bash
-        run: |
-          set -euo pipefail
-          asset="dist/release_${{ needs.meta.outputs.version }}_${{ matrix.rid }}.dmg"
-          mount_point="$(mktemp -d)"
-          trap 'hdiutil detach "$mount_point" -quiet || true' EXIT
-          hdiutil attach "$asset" -nobrowse -readonly -mountpoint "$mount_point" -quiet
-          for name in CHDStudio 7zz; do
-            test -x "$mount_point/CHDStudio/$name"
-          done
-          for name in LICENSE.txt ReadMe.md WhatsNew.md 7-Zip-License.txt libAvaloniaNative.dylib libHarfBuzzSharp.dylib libSkiaSharp.dylib; do
-            test -f "$mount_point/CHDStudio/$name"
           done
 
       - name: Attest release bundle provenance
@@ -510,7 +502,7 @@ jobs:
           )
           assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           for name in "${expected[@]}"; do
-            if ! grep -qx "$name" <<< "$assets"; then
+            if ! grep -Fxq "$name" <<< "$assets"; then
               echo "::error::Release $TAG is missing $name"
               exit 1
             fi

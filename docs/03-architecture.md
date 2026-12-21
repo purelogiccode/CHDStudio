@@ -34,6 +34,9 @@ CSharp_CHDStudio.sln
 │   │   ├── LegacyCleanupService.cs        → removes legacy files/folders
 │   │   ├── ScreenshotService.cs           → window screenshot capture (RenderTargetBitmap)
 │   │   ├── StatsService.cs                → anonymous usage stats
+│   │   └── UpdateHttpClient.cs            - strict-TLS HttpClient for update checks/downloads
+│   │   └── UpdateInstallerService.cs     - staged update download, digest check, restart helper
+│   │   └── UpdatePackageSelector.cs      - maps platform to release asset
 │   │   └── UpdateService.cs               → GitHub update checks
 │   └── Utilities/
 │       ├── BinCueGenerator.cs             → auto-cue generation for bin-only archives

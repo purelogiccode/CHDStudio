@@ -152,6 +152,40 @@ public class InputFileFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task UnrelatedImageSharingADescriptorBaseNameIsKept()
+    {
+        var ccd = CreateFile("Game.ccd", "[CloneCD]\r\nVersion=3\r\n");
+        var iso = CreateFile("Game.iso");
+
+        var remaining = await InputFileFilter.RemoveCompanionDataFilesAsync(
+            [ccd, iso],
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.Equal([ccd, iso], remaining);
+    }
+
+    [Fact]
+    public async Task DescriptorSubstringMatchDoesNotSuppressADifferentFile()
+    {
+        var cue = CreateFile(
+            "Game.cue",
+            "FILE \"barfoo.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n"
+        );
+        var foo = CreateFile("foo.bin");
+        var barfoo = CreateFile("barfoo.bin");
+
+        var remaining = await InputFileFilter.RemoveCompanionDataFilesAsync(
+            [cue, foo, barfoo],
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.Equal([cue, foo], remaining);
+    }
+
+    [Fact]
     public async Task ExtensionMatchingIsCaseInsensitive()
     {
         var ccd = CreateFile("SAIYUKI.CCD", "[CloneCD]\r\n");

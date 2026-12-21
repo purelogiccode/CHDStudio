@@ -101,7 +101,7 @@ internal sealed class UpdateInstallerService
             Path.GetTempPath(),
             "CHDStudio_Update_" + Guid.NewGuid().ToString("N")
         );
-        Directory.CreateDirectory(updateDirectory);
+        CreatePrivateDirectory(updateDirectory);
 
         try
         {
@@ -182,9 +182,15 @@ internal sealed class UpdateInstallerService
                     progress?.Report(
                         new UpdateInstallProgress(UpdateInstallStage.Extracting, 0, 0)
                     );
-                    var appImagePath = ReplaceAppImage(assetPath, cancellationToken);
+                    var appImagePath = GetRunningAppImagePath();
                     var appImageDirectory =
                         Path.GetDirectoryName(appImagePath) ?? _applicationDirectory;
+                    var stagedReplacement = StageAppImageReplacement(
+                        appImagePath,
+                        appImageDirectory,
+                        assetPath,
+                        cancellationToken
+                    );
                     progress?.Report(
                         new UpdateInstallProgress(UpdateInstallStage.Ready, 0, 0)
                     );
@@ -193,7 +199,8 @@ internal sealed class UpdateInstallerService
                         Plan = plan,
                         UpdateDirectory = updateDirectory,
                         LaunchPath = appImagePath,
-                        TargetDirectory = appImageDirectory
+                        TargetDirectory = appImageDirectory,
+                        StagedReplacementPath = stagedReplacement
                     };
                 }
 
@@ -304,9 +311,8 @@ internal sealed class UpdateInstallerService
         var expectedDigest = ParseExpectedSha256Digest(asset.Digest);
         if (expectedDigest is null)
         {
-            Logger.Debug(
-                "Release asset {AssetName} has no SHA-256 digest; relying on the HTTPS download.",
-                asset.Name
+            throw new InvalidDataException(
+                "The release asset does not include a SHA-256 digest; automatic update was refused."
             );
         }
 
@@ -426,10 +432,7 @@ internal sealed class UpdateInstallerService
                     new UpdateInstallProgress(UpdateInstallStage.Verifying, received, totalBytes)
                 );
                 var actualHash = sha256.GetHashAndReset();
-                if (
-                    expectedDigest is not null
-                    && !CryptographicOperations.FixedTimeEquals(actualHash, expectedDigest)
-                )
+                if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedDigest))
                 {
                     throw new InvalidDataException(
                         "The downloaded update failed SHA-256 verification and was discarded."
@@ -474,7 +477,7 @@ internal sealed class UpdateInstallerService
                 ScheduleWindowsPortableHelper(prepared, logPath);
                 break;
             case UpdateInstallKind.LinuxAppImage:
-                SchedulePosixRestartHelper(prepared, logPath);
+                SchedulePosixAppImageHelper(prepared, logPath);
                 break;
             case UpdateInstallKind.LinuxTarGz:
             case UpdateInstallKind.MacDmg:
@@ -487,12 +490,16 @@ internal sealed class UpdateInstallerService
         }
     }
 
-    /// <summary>Deletes the temporary directory created for a prepared update.</summary>
+    /// <summary>Deletes the temporary directory and staged replacement for a prepared update.</summary>
     /// <param name="prepared">The prepared update to clean up.</param>
     internal static void CleanupPreparedUpdate(PreparedUpdate prepared)
     {
         ArgumentNullException.ThrowIfNull(prepared);
         TryDeleteDirectory(prepared.UpdateDirectory);
+        if (!string.IsNullOrWhiteSpace(prepared.StagedReplacementPath))
+        {
+            TryDeleteFile(prepared.StagedReplacementPath);
+        }
     }
 
     /// <summary>
@@ -535,6 +542,18 @@ internal sealed class UpdateInstallerService
             AppContext.BaseDirectory,
             OperatingSystem.IsWindows() ? "CHDStudio.exe" : "CHDStudio"
         );
+    }
+
+    /// <summary>
+    ///     Gets a working directory outside the temporary update folder so the helper can delete
+    ///     that folder after installing and restarting the app.
+    /// </summary>
+    /// <param name="prepared">The prepared update.</param>
+    /// <returns>A persistent directory for the helper process.</returns>
+    private static string GetHelperWorkingDirectory(PreparedUpdate prepared)
+    {
+        var launchDirectory = Path.GetDirectoryName(prepared.LaunchPath);
+        return string.IsNullOrEmpty(launchDirectory) ? Path.GetTempPath() : launchDirectory;
     }
 
     /// <summary>Parses and validates a GitHub SHA-256 asset digest.</summary>
@@ -636,14 +655,9 @@ internal sealed class UpdateInstallerService
         );
     }
 
-    /// <summary>
-    ///     Replaces the running AppImage with the downloaded file. Linux permits atomically
-    ///     renaming a new file over a running executable.
-    /// </summary>
-    /// <param name="assetPath">The verified downloaded AppImage path.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The updated AppImage path.</returns>
-    private string ReplaceAppImage(string assetPath, CancellationToken cancellationToken)
+    /// <summary>Gets the running AppImage path, validating that it still exists.</summary>
+    /// <returns>The full path of the running AppImage.</returns>
+    private string GetRunningAppImagePath()
     {
         var appImagePath = _appImagePath;
         if (string.IsNullOrWhiteSpace(appImagePath) || !File.Exists(appImagePath))
@@ -653,26 +667,44 @@ internal sealed class UpdateInstallerService
             );
         }
 
-        var directory = Path.GetDirectoryName(appImagePath);
-        if (string.IsNullOrEmpty(directory))
+        if (string.IsNullOrEmpty(Path.GetDirectoryName(appImagePath)))
         {
             throw new InvalidOperationException(
                 "The running AppImage has no parent directory."
             );
         }
 
-        var temporaryPath = Path.Join(
-            directory,
+        return appImagePath;
+    }
+
+    /// <summary>
+    ///     Stages the verified AppImage replacement next to the target file so the detached helper
+    ///     can atomically move it into place after the current process exits.
+    /// </summary>
+    /// <param name="appImagePath">Path of the running AppImage.</param>
+    /// <param name="appImageDirectory">Directory containing the running AppImage.</param>
+    /// <param name="assetPath">The verified downloaded AppImage path.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The adjacent staged replacement path.</returns>
+    private static string StageAppImageReplacement(
+        string appImagePath,
+        string appImageDirectory,
+        string assetPath,
+        CancellationToken cancellationToken
+    )
+    {
+        var stagedPath = Path.Join(
+            appImageDirectory,
             "." + Path.GetFileName(appImagePath) + "." + Guid.NewGuid().ToString("N") + ".update"
         );
         try
         {
-            File.Copy(assetPath, temporaryPath, overwrite: true);
+            File.Copy(assetPath, stagedPath, overwrite: true);
             if (!OperatingSystem.IsWindows())
             {
                 var mode = File.GetUnixFileMode(appImagePath);
                 File.SetUnixFileMode(
-                    temporaryPath,
+                    stagedPath,
                     mode
                         | UnixFileMode.UserExecute
                         | UnixFileMode.GroupExecute
@@ -681,12 +713,11 @@ internal sealed class UpdateInstallerService
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporaryPath, appImagePath, overwrite: true);
-            return appImagePath;
+            return stagedPath;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            TryDeleteFile(temporaryPath);
+            TryDeleteFile(stagedPath);
             throw;
         }
     }
@@ -917,7 +948,7 @@ internal sealed class UpdateInstallerService
         }
     }
 
-    /// <summary>Writes a temporary helper script file.</summary>
+    /// <summary>Creates a temporary helper script owned and readable only by the current user.</summary>
     /// <param name="extension">The file extension, including the dot.</param>
     /// <param name="content">The script content.</param>
     /// <returns>The temporary script path.</returns>
@@ -927,8 +958,38 @@ internal sealed class UpdateInstallerService
             Path.GetTempPath(),
             "chdstudio-update-" + Guid.NewGuid().ToString("N") + extension
         );
-        File.WriteAllText(scriptPath, content, new UTF8Encoding(false));
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode =
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        }
+
+        using var stream = new FileStream(scriptPath, options);
+        using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+        writer.Write(content);
         return scriptPath;
+    }
+
+    /// <summary>Creates a private temporary directory (0700 on Unix) or a normal directory on Windows.</summary>
+    /// <param name="path">Directory path to create.</param>
+    private static void CreatePrivateDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(path);
+            return;
+        }
+
+        Directory.CreateDirectory(
+            path,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+        );
     }
 
     /// <summary>Schedules the Windows setup helper script.</summary>
@@ -1004,7 +1065,7 @@ internal sealed class UpdateInstallerService
         var scriptPath = WriteTempScript(".ps1", script);
         try
         {
-            var startInfo = CreatePowerShellStartInfo(scriptPath, prepared.UpdateDirectory);
+            var startInfo = CreatePowerShellStartInfo(scriptPath, GetHelperWorkingDirectory(prepared));
             AddPowerShellArgument(startInfo, "-WaitPid", Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
             AddPowerShellArgument(startInfo, "-InstallerPath", installerPath);
             AddPowerShellArgument(startInfo, "-InstallDirectory", prepared.TargetDirectory);
@@ -1113,7 +1174,7 @@ internal sealed class UpdateInstallerService
         var scriptPath = WriteTempScript(".ps1", script);
         try
         {
-            var startInfo = CreatePowerShellStartInfo(scriptPath, prepared.UpdateDirectory);
+            var startInfo = CreatePowerShellStartInfo(scriptPath, GetHelperWorkingDirectory(prepared));
             AddPowerShellArgument(startInfo, "-WaitPid", Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
             AddPowerShellArgument(startInfo, "-SourceDirectory", stagingDirectory);
             AddPowerShellArgument(startInfo, "-TargetDirectory", prepared.TargetDirectory);
@@ -1131,10 +1192,13 @@ internal sealed class UpdateInstallerService
         }
     }
 
-    /// <summary>Schedules a POSIX helper that restarts a replaced AppImage.</summary>
+    /// <summary>
+    ///     Schedules a POSIX helper that atomically moves a staged AppImage replacement into place
+    ///     after the current process exits, then restarts the AppImage.
+    /// </summary>
     /// <param name="prepared">The prepared update.</param>
     /// <param name="logPath">The helper log path.</param>
-    private static void SchedulePosixRestartHelper(PreparedUpdate prepared, string logPath)
+    private static void SchedulePosixAppImageHelper(PreparedUpdate prepared, string logPath)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -1143,17 +1207,27 @@ internal sealed class UpdateInstallerService
             );
         }
 
+        var stagedReplacement =
+            prepared.StagedReplacementPath
+            ?? throw new InvalidOperationException("The AppImage replacement path is missing.");
         const string script = """
             #!/bin/sh
             pid="$1"
-            launch_path="$2"
-            log_path="$3"
-            update_dir="$4"
+            staged_path="$2"
+            launch_path="$3"
+            log_path="$4"
+            update_dir="$5"
 
             while kill -0 "$pid" 2>/dev/null; do
                 sleep 0.2
             done
 
+            if [ -f "$staged_path" ] && mv -f "$staged_path" "$launch_path" 2>/dev/null; then
+                chmod 755 "$launch_path" 2>/dev/null || true
+            else
+                printf '%s\n' "Could not replace the AppImage at $launch_path" >> "$log_path" 2>/dev/null
+                rm -f "$staged_path" 2>/dev/null || true
+            fi
             if [ -x "$launch_path" ]; then
                 nohup "$launch_path" >/dev/null 2>&1 &
             else
@@ -1173,6 +1247,7 @@ internal sealed class UpdateInstallerService
                 scriptPath,
                 prepared.TargetDirectory,
                 Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
+                stagedReplacement,
                 prepared.LaunchPath,
                 logPath,
                 prepared.UpdateDirectory
@@ -1202,6 +1277,7 @@ internal sealed class UpdateInstallerService
             ?? throw new InvalidOperationException("The POSIX update staging directory is missing.");
         const string script = """
             #!/bin/sh
+            umask 077
             pid="$1"
             source_dir="$2"
             target_dir="$3"
@@ -1213,51 +1289,80 @@ internal sealed class UpdateInstallerService
                 sleep 0.2
             done
 
-            backup_dir="${TMPDIR:-/tmp}/chdstudio-update-backup-$$"
-            backup_ok=0
-            if mkdir -p "$backup_dir" 2>/dev/null; then
-                backup_ok=1
-            fi
+            backup_dir=""
+            rollback_failed=0
             failed=0
-            for source in "$source_dir"/* "$source_dir"/.[!.]* "$source_dir"/..?*; do
-                [ -f "$source" ] || continue
-                name=$(basename "$source")
-                destination="$target_dir/$name"
-                if [ -f "$destination" ]; then
-                    if [ "$backup_ok" -ne 1 ] || ! cp -p "$destination" "$backup_dir/$name" 2>/dev/null; then
-                        printf '%s\n' "Update backup failed for $name" >> "$log_path" 2>/dev/null
+            backup_dir=$(mktemp -d "${TMPDIR:-/tmp}/chdstudio-update-backup.XXXXXX" 2>/dev/null) || backup_dir=""
+            if [ -z "$backup_dir" ] || [ ! -d "$backup_dir" ]; then
+                printf '%s\n' "Update backup directory could not be created" >> "$log_path" 2>/dev/null
+                failed=1
+            else
+                added_dir="$backup_dir/.added"
+                if ! mkdir "$added_dir" 2>/dev/null; then
+                    printf '%s\n' "Update backup directory is not usable" >> "$log_path" 2>/dev/null
+                    failed=1
+                fi
+            fi
+            if [ "$failed" -eq 0 ]; then
+                for source in "$source_dir"/* "$source_dir"/.[!.]* "$source_dir"/..?*; do
+                    [ -f "$source" ] || continue
+                    name=$(basename "$source")
+                    destination="$target_dir/$name"
+                    if [ -f "$destination" ]; then
+                        if ! cp -p "$destination" "$backup_dir/$name" 2>/dev/null; then
+                            printf '%s\n' "Update backup failed for $name" >> "$log_path" 2>/dev/null
+                            failed=1
+                            break
+                        fi
+                    else
+                        if ! : > "$added_dir/$name" 2>/dev/null; then
+                            printf '%s\n' "Update tracking failed for $name" >> "$log_path" 2>/dev/null
+                            failed=1
+                            break
+                        fi
+                    fi
+                    temporary_destination="$target_dir/.$name.update.$$"
+                    if cp -p "$source" "$temporary_destination" 2>/dev/null && mv -f "$temporary_destination" "$destination" 2>/dev/null; then
+                        :
+                    else
+                        rm -f "$temporary_destination" 2>/dev/null || true
+                        printf '%s\n' "Update copy failed for $name" >> "$log_path" 2>/dev/null
                         failed=1
                         break
                     fi
-                fi
-                temporary_destination="$target_dir/.$name.update.$$"
-                if cp -p "$source" "$temporary_destination" 2>/dev/null && mv -f "$temporary_destination" "$destination" 2>/dev/null; then
-                    :
-                else
-                    rm -f "$temporary_destination" 2>/dev/null || true
-                    printf '%s\n' "Update copy failed for $name" >> "$log_path" 2>/dev/null
-                    failed=1
-                    break
-                fi
-            done
-            if [ "$failed" -ne 0 ] && [ "$backup_ok" -eq 1 ]; then
-                for backup in "$backup_dir"/* "$backup_dir"/.[!.]* "$backup_dir"/..?*; do
-                    [ -f "$backup" ] || continue
-                    name=$(basename "$backup")
-                    cp -p "$backup" "$target_dir/$name" 2>/dev/null || true
                 done
             fi
-            if [ "$backup_ok" -eq 1 ]; then
+            if [ "$failed" -ne 0 ]; then
+                if [ -n "$backup_dir" ] && [ -d "$backup_dir" ]; then
+                    if [ -d "$backup_dir/.added" ]; then
+                        for marker in "$backup_dir/.added"/* "$backup_dir/.added"/.[!.]* "$backup_dir/.added"/..?*; do
+                            [ -f "$marker" ] || continue
+                            name=$(basename "$marker")
+                            rm -f "$target_dir/$name" 2>/dev/null || rollback_failed=1
+                        done
+                    fi
+                    for backup in "$backup_dir"/* "$backup_dir"/.[!.]* "$backup_dir"/..?*; do
+                        [ -f "$backup" ] || continue
+                        name=$(basename "$backup")
+                        cp -p "$backup" "$target_dir/$name" 2>/dev/null || rollback_failed=1
+                    done
+                fi
+            fi
+            if [ -n "$backup_dir" ] && [ -d "$backup_dir" ]; then
                 rm -rf "$backup_dir" 2>/dev/null || true
             fi
-            chmod 755 "$target_dir/CHDStudio" 2>/dev/null || true
-            if [ -f "$target_dir/7zz" ]; then
-                chmod 755 "$target_dir/7zz" 2>/dev/null || true
-            fi
-            if [ -x "$launch_path" ]; then
-                nohup "$launch_path" >/dev/null 2>&1 &
+            if [ "$failed" -eq 0 ] || [ "$rollback_failed" -eq 0 ]; then
+                chmod 755 "$target_dir/CHDStudio" 2>/dev/null || true
+                if [ -f "$target_dir/7zz" ]; then
+                    chmod 755 "$target_dir/7zz" 2>/dev/null || true
+                fi
+                if [ -x "$launch_path" ]; then
+                    nohup "$launch_path" >/dev/null 2>&1 &
+                else
+                    printf '%s\n' "Updated executable is missing or not executable: $launch_path" >> "$log_path" 2>/dev/null
+                fi
             else
-                printf '%s\n' "Updated executable is missing or not executable: $launch_path" >> "$log_path" 2>/dev/null
+                printf '%s\n' "Update failed and rollback was incomplete; not restarting the application" >> "$log_path" 2>/dev/null
             fi
             if [ -n "$update_dir" ] && [ -d "$update_dir" ]; then
                 rm -rf "$update_dir" 2>/dev/null || true

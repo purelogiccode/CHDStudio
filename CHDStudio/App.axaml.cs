@@ -289,9 +289,22 @@ public class App : Application
             AppConfig.ApplicationName,
             "logs"
         );
-        Directory.CreateDirectory(logDir);
+        var fileLoggingAvailable = true;
+        try
+        {
+            Directory.CreateDirectory(logDir);
+        }
+        catch (Exception ex)
+            when (ex is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException
+            )
+        {
+            fileLoggingAvailable = false;
+        }
 
-        Log.Logger = new LoggerConfiguration()
+        var loggerConfiguration = new LoggerConfiguration()
             .MinimumLevel.Debug()
             .Enrich.FromLogContext()
             .Enrich.WithProperty("Application", AppConfig.ApplicationName)
@@ -299,8 +312,11 @@ public class App : Application
                 "Version",
                 Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.0.0"
             )
-            .WriteTo.Debug(LogEventLevel.Debug, formatProvider: CultureInfo.InvariantCulture)
-            .WriteTo.File(
+            .WriteTo.Debug(LogEventLevel.Debug, formatProvider: CultureInfo.InvariantCulture);
+
+        if (fileLoggingAvailable)
+        {
+            loggerConfiguration.WriteTo.File(
                 Path.Join(logDir, "CHDStudio-.log"),
                 LogEventLevel.Debug,
                 "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}",
@@ -308,7 +324,10 @@ public class App : Application
                 rollingInterval: RollingInterval.Day,
                 rollOnFileSizeLimit: true,
                 retainedFileCountLimit: 7
-            )
+            );
+        }
+
+        Log.Logger = loggerConfiguration
             .WriteTo.Sink(new BugReportApiSink(_bugReportService!))
             .CreateLogger();
 
@@ -375,6 +394,7 @@ public class App : Application
         Log.CloseAndFlush();
 
         AppHttpClient.Dispose();
+        UpdateHttpClient.Dispose();
 
         _bugReportService = null;
         SharedBugReportService = null;

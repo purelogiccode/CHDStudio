@@ -44,6 +44,9 @@ internal partial class MainWindow : Window, IDisposable
     // Temp Directory Prefix
     private const string TempDirPrefix = "CHDStudio_Temp_";
 
+    // Downloaded updates are staged under the system temp folder by UpdateInstallerService.
+    private const string UpdateTempDirPrefix = "CHDStudio_Update_";
+
     // Extension used while a CHD is still being written. chdman ignores the output extension, and
     // keeping it off ".chd" means a leftover staging file is never mistaken for a finished CHD by
     // the verification and extraction tabs.
@@ -117,6 +120,7 @@ internal partial class MainWindow : Window, IDisposable
     private readonly UpdateService _updateService;
     private readonly ObservableCollection<FileItem> _verificationFiles = new();
     private CancellationTokenSource _cts;
+    private readonly CancellationTokenSource _updateCancellation = new();
     private volatile int _failedCount;
     private readonly bool _uiInitialized;
 
@@ -264,7 +268,7 @@ internal partial class MainWindow : Window, IDisposable
         };
         _updateInstallerService = new UpdateInstallerService(
             AppConfig.ApplicationName,
-            AppHttpClient.Client
+            UpdateHttpClient.Client
         );
         _archiveService = new ArchiveService(sevenZipExePath, isSevenZipAvailable);
 
@@ -319,6 +323,8 @@ internal partial class MainWindow : Window, IDisposable
     /// </summary>
     public void Dispose()
     {
+        _updateCancellation.Cancel();
+
         lock (_ctsLock)
         {
             _cts.Cancel();
@@ -672,27 +678,31 @@ internal partial class MainWindow : Window, IDisposable
                 {
                     try
                     {
-                        var directories = Directory.GetDirectories(basePath, $"{TempDirPrefix}*");
-                        foreach (var dir in directories)
+                        string[] tempPrefixes = [TempDirPrefix, UpdateTempDirPrefix];
+                        foreach (var prefix in tempPrefixes)
                         {
-                            try
+                            var directories = Directory.GetDirectories(basePath, $"{prefix}*");
+                            foreach (var dir in directories)
                             {
-                                // Only remove directories old enough to be orphaned. A conversion
-                                // that started while this cleanup was pending uses a fresh
-                                // directory, and unlinking it on Unix would make the encoder
-                                // finish against a file that no longer has a name.
-                                if (!IsStaleTempDirectory(dir, utcNow, LeftoverTempMinimumAge))
-                                    continue;
+                                try
+                                {
+                                    // Only remove directories old enough to be orphaned. A conversion
+                                    // that started while this cleanup was pending uses a fresh
+                                    // directory, and unlinking it on Unix would make the encoder
+                                    // finish against a file that no longer has a name.
+                                    if (!IsStaleTempDirectory(dir, utcNow, LeftoverTempMinimumAge))
+                                        continue;
 
-                                Directory.Delete(dir, true);
-                                PathUtils.TryDeleteEmptyTempParent(dir);
-                            }
-                            catch (Exception ex)
-                                when (ex is IOException or UnauthorizedAccessException
-                                    or ArgumentException or NotSupportedException
-                                )
-                            {
-                                /* ignore */
+                                    Directory.Delete(dir, true);
+                                    PathUtils.TryDeleteEmptyTempParent(dir);
+                                }
+                                catch (Exception ex)
+                                    when (ex is IOException or UnauthorizedAccessException
+                                        or ArgumentException or NotSupportedException
+                                    )
+                                {
+                                    /* ignore */
+                                }
                             }
                         }
 
@@ -1112,6 +1122,8 @@ internal partial class MainWindow : Window, IDisposable
     /// </summary>
     private void Window_Closing(object? sender, WindowClosingEventArgs e)
     {
+        _updateCancellation.Cancel();
+
         // Check if any operation is currently running using thread-safe Interlocked check
         var isOperationRunning = Interlocked.CompareExchange(ref _operationRunningState, 0, 0) != 0;
 
@@ -2581,6 +2593,23 @@ internal partial class MainWindow : Window, IDisposable
                 return;
             }
 
+            if (createDelta && !string.IsNullOrWhiteSpace(parentPath))
+            {
+                var collidingFile = selectedFiles.FirstOrDefault(file =>
+                    PathsEqual(
+                        ComputeOutputChdPath(file, inputFolder, outputFolder),
+                        parentPath
+                    )
+                );
+                if (collidingFile is not null)
+                {
+                    ShowError(
+                        $"The output CHD for '{Path.GetFileName(collidingFile)}' would overwrite the selected parent CHD:\n\n{parentPath}\n\nChoose a different output folder."
+                    );
+                    return;
+                }
+            }
+
             var pspHunk = PspHunkSizeCheckBox.IsChecked == true;
             if (createDelta && pspHunk)
             {
@@ -2859,6 +2888,8 @@ internal partial class MainWindow : Window, IDisposable
     /// <summary>Requests cancellation of the running operation.</summary>
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
+        _updateCancellation.Cancel();
+
         lock (_ctsLock)
         {
             _cts.Cancel();
@@ -3092,8 +3123,9 @@ internal partial class MainWindow : Window, IDisposable
         // The built-in CHDSharp encoder is always available, so a batch can never be refused for a
         // missing encoder. On Windows chdman is the primary encoder and is probed once up front: an
         // executable the OS cannot start must fail here with one actionable message, not once per
-        // file. A chdman that launches but crashes the CPU-compatibility probe is a different case —
+        // file. A chdman that launches but crashes the CPU-compatibility probe is a different case -
         // the built-in encoder takes over per file.
+        _chdmanUnusableThisBatch = false;
         if (OperatingSystem.IsWindows() && File.Exists(chdmanPath))
         {
             if (!await ValidateExecutableAccessAsync(chdmanPath, "chdman.exe"))
@@ -3101,6 +3133,7 @@ internal partial class MainWindow : Window, IDisposable
 
             if (!await ValidateChdmanCompatibilityAsync(chdmanPath, token))
             {
+                _chdmanUnusableThisBatch = true;
                 LogWarning(
                     " Continuing without chdman: the built-in CHDSharp encoder takes over whenever chdman fails."
                 );
@@ -3180,8 +3213,6 @@ internal partial class MainWindow : Window, IDisposable
         {
             _batchOutputPaths.Clear();
         }
-
-        _chdmanUnusableThisBatch = false;
 
         _totalFilesProcessed = filesToConvert.Length;
         UpdateStatsDisplay();
@@ -3653,6 +3684,33 @@ internal partial class MainWindow : Window, IDisposable
         try
         {
             token.ThrowIfCancellationRequested();
+
+            // A numbered split archive set (.zip.001, .7z.001, renamed .rar.001) is one archive:
+            // extract it once, convert every disc it contains, and delete all volumes together.
+            if (inputFile.EndsWith(FileExtensions.SplitFirstNumbered, StringComparison.OrdinalIgnoreCase))
+            {
+                var splitArchiveVolumes = SplitImageJoiner.TryGetVolumeSet(inputFile);
+                if (
+                    splitArchiveVolumes is not null
+                    && DiscImageSignature.IsArchive(DiscImageSignature.Detect(inputFile))
+                )
+                {
+                    return await ProcessArchiveFileForConversionAsync(
+                        inputFile,
+                        inputFolder,
+                        outputFolder,
+                        tempDirs,
+                        token,
+                        chdmanPath,
+                        cores,
+                        forceCd,
+                        forceDvd,
+                        timeoutMinutes,
+                        deleteOriginal,
+                        splitArchiveVolumes
+                    );
+                }
+            }
 
             var outputChd = ComputeOutputChdPath(inputFile, inputFolder, outputFolder);
 
@@ -4745,6 +4803,23 @@ internal partial class MainWindow : Window, IDisposable
         return Path.Combine(targetDir, PathUtils.SanitizeFileName(chdBase) + FileExtensions.Chd);
     }
 
+    /// <summary>Returns whether two file paths refer to the same location after normalization.</summary>
+    /// <param name="first">First path.</param>
+    /// <param name="second">Second path.</param>
+    /// <returns>True when both paths normalize to the same location.</returns>
+    private static bool PathsEqual(string first, string second)
+    {
+        var comparison =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        return string.Equals(
+            Path.GetFullPath(first),
+            Path.GetFullPath(second),
+            comparison
+        );
+    }
+
     /// <summary>
     ///     Returns the longest staging path a destination can produce. The real staging name adds
     ///     an eight-character GUID and the <c>.chdtmp</c> suffix to the destination's base name;
@@ -4975,6 +5050,9 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="forceDvd">Whether to force the createdvd verb.</param>
     /// <param name="timeoutMinutes">Per-file timeout in minutes, or null for none.</param>
     /// <param name="deleteOriginal">Whether to delete the archive after all conversions succeed.</param>
+    /// <param name="volumeSet">
+    ///     Volumes of a numbered split archive set, first volume first, or null for a single archive.
+    /// </param>
     /// <returns>True when every extracted image was converted successfully.</returns>
     private async Task<bool> ProcessArchiveFileForConversionAsync(
         string inputFile,
@@ -4987,7 +5065,8 @@ internal partial class MainWindow : Window, IDisposable
         bool forceCd,
         bool forceDvd,
         int? timeoutMinutes,
-        bool deleteOriginal
+        bool deleteOriginal,
+        IReadOnlyList<string>? volumeSet = null
     )
     {
         long archiveSize = 0;
@@ -5000,37 +5079,85 @@ internal partial class MainWindow : Window, IDisposable
             /* ignored */
         }
 
+        var totalSourceSize =
+            volumeSet is { Count: > 0 }
+                ? SplitImageJoiner.GetTotalBytes(volumeSet)
+                : archiveSize;
         var tempDir = PathUtils.GetBestTempDirectory(
             inputFile,
             outputFolder,
             TempDirPrefix,
-            archiveSize
+            totalSourceSize
         );
         tempDirs.Add(tempDir);
         var archiveProgress = new ArchiveProgressLogger(LogMessage, "Extracting");
-        var result = await _archiveService.ExtractArchiveAsync(
-            inputFile,
-            tempDir,
-            LogMessage,
-            token,
-            progress: archiveProgress
-        );
-        if (!result.Success)
+        IReadOnlyList<string> extractedFilePaths;
+        if (volumeSet is null)
         {
-            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            var result = await _archiveService.ExtractArchiveAsync(
+                inputFile,
+                tempDir,
+                LogMessage,
+                token,
+                progress: archiveProgress
+            );
+            if (!result.Success)
             {
-                if (
-                    result.ErrorMessage.Contains(
-                        "the bundled 7-Zip extractor",
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-                    LogWarning($" {result.ErrorMessage}");
-                else
-                    LogError($" {result.ErrorMessage}");
+                LogArchiveExtractionError(result.ErrorMessage);
+                return false;
             }
 
-            return false;
+            extractedFilePaths = result.FilePaths;
+        }
+        else
+        {
+            var firstKind = DiscImageSignature.Detect(inputFile);
+            if (firstKind is DiscImageKind.Rar)
+            {
+                var result = await _archiveService.ExtractArchiveAsync(
+                    inputFile,
+                    tempDir,
+                    LogMessage,
+                    token,
+                    totalSourceSize,
+                    archiveProgress
+                );
+                if (!result.Success)
+                {
+                    LogArchiveExtractionError(result.ErrorMessage);
+                    return false;
+                }
+
+                extractedFilePaths = result.FilePaths;
+            }
+            else
+            {
+                var extraction = await _archiveService.ExtractSplitArchiveWith7ZaAsync(
+                    inputFile,
+                    tempDir,
+                    LogMessage,
+                    token,
+                    totalSourceSize
+                );
+                if (!extraction.Success)
+                {
+                    LogArchiveExtractionError(extraction.ErrorMessage);
+                    return false;
+                }
+
+                var collected = await ArchiveService.CollectExtractedPrimaryFilesAsync(
+                    tempDir,
+                    LogMessage,
+                    token
+                );
+                if (!collected.Success)
+                {
+                    LogArchiveExtractionError(collected.ErrorMessage);
+                    return false;
+                }
+
+                extractedFilePaths = collected.FilePaths;
+            }
         }
 
         var allSucceeded = true;
@@ -5039,14 +5166,15 @@ internal partial class MainWindow : Window, IDisposable
         // set inside an archive converts once, through its descriptor, instead of once per file with
         // both attempts aimed at the same output name.
         var filesToConvert = await InputFileFilter.RemoveCompanionDataFilesAsync(
-            result.FilePaths,
+            extractedFilePaths,
             LogMessage,
             token
         );
 
-        foreach (var extractedFile in filesToConvert)
+        foreach (var extractedSource in filesToConvert)
         {
             token.ThrowIfCancellationRequested();
+            var extractedFile = extractedSource;
             var extractedFileOutputChd = ComputeOutputChdPathForExtractedFile(
                 extractedFile,
                 tempDir,
@@ -5066,11 +5194,41 @@ internal partial class MainWindow : Window, IDisposable
                 );
             }
 
+            // Raw 2352-byte CD images extracted from an archive need the same generated cue a loose
+            // one gets; without it chdman selects createdvd/createhd from the extension and either
+            // fails on sector size or writes a corrupt CHD for aligned data.
+            var extractedExt = Path.GetExtension(extractedFile).ToLowerInvariant();
+            if (
+                extractedExt
+                    is not (
+                        FileExtensions.Cue
+                        or FileExtensions.Gdi
+                        or FileExtensions.Toc
+                        or FileExtensions.Ccd
+                        or FileExtensions.Mds
+                        or FileExtensions.Mdx
+                        or FileExtensions.Isz
+                        or FileExtensions.Pbp
+                    )
+            )
+            {
+                var stagedCue = await TryStageCueForRawImageAsync(
+                    extractedFile,
+                    Path.GetFileName(extractedFile),
+                    tempDirs,
+                    token
+                );
+                if (stagedCue is not null)
+                {
+                    extractedFile = stagedCue;
+                    extractedExt = Path.GetExtension(stagedCue).ToLowerInvariant();
+                }
+            }
+
             // Archive extractions skip the regular dependency validation, so a cue whose bins are
             // missing (incomplete download, separate bin archive, CRC-skipped entries) would
             // otherwise fail deep inside chdman with a cryptic "couldn't find bin file" error.
             // Detect that up front and skip with a clear warning.
-            var extractedExt = Path.GetExtension(extractedFile).ToLowerInvariant();
             if (extractedExt is FileExtensions.Cue or FileExtensions.Gdi or FileExtensions.Toc)
             {
                 try
@@ -5211,9 +5369,50 @@ internal partial class MainWindow : Window, IDisposable
         }
 
         if (allSucceeded && deleteOriginal)
-            await TryDeleteFileAsync(inputFile, "original archive", token);
+        {
+            IReadOnlyList<string> filesToDelete;
+            if (volumeSet is { Count: > 0 })
+            {
+                filesToDelete = volumeSet;
+            }
+            else if (inputFile.EndsWith(FileExtensions.Rar, StringComparison.OrdinalIgnoreCase))
+            {
+                var rarVolumes = RarVolumeSet.GetVolumePaths(inputFile);
+                filesToDelete = rarVolumes.Count > 1 ? rarVolumes : [inputFile];
+            }
+            else
+            {
+                filesToDelete = [inputFile];
+            }
+
+            foreach (var fileToDelete in filesToDelete)
+            {
+                await TryDeleteFileAsync(
+                    fileToDelete,
+                    filesToDelete.Count > 1 ? "original archive volume" : "original archive",
+                    token
+                );
+            }
+        }
 
         return allSucceeded;
+    }
+
+    /// <summary>Logs an archive extraction failure, keeping missing-tool guidance informational.</summary>
+    /// <param name="errorMessage">Failure message returned by the extraction service.</param>
+    private void LogArchiveExtractionError(string? errorMessage)
+    {
+        if (string.IsNullOrWhiteSpace(errorMessage)) return;
+
+        if (
+            errorMessage.Contains(
+                "the bundled 7-Zip extractor",
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            LogWarning($" {errorMessage}");
+        else
+            LogError($" {errorMessage}");
     }
 
     /// <summary>
@@ -6558,6 +6757,20 @@ internal partial class MainWindow : Window, IDisposable
 
         ext = ext.ToLowerInvariant();
 
+        // A raw image described by a sibling cue must be retried through that cue. Copying only
+        // the .img/.bin into temp would drop the descriptor and let the retry treat it as a bare
+        // HDD/DVD image, which can succeed and then delete the original set.
+        if (ext is FileExtensions.Bin or FileExtensions.Img)
+        {
+            var companionCue = Path.ChangeExtension(inputFile, FileExtensions.Cue);
+            if (File.Exists(companionCue))
+            {
+                inputFile = companionCue;
+                originalName = Path.GetFileName(companionCue);
+                ext = FileExtensions.Cue;
+            }
+        }
+
         try
         {
             List<string> filesToCopy;
@@ -6862,6 +7075,13 @@ internal partial class MainWindow : Window, IDisposable
         {
             token.ThrowIfCancellationRequested();
 
+            if (!File.Exists(file))
+            {
+                LogWarning($" File no longer exists; skipping: {Path.GetFileName(file)}");
+                processed++;
+                continue;
+            }
+
             // Show current file in text, but bar shows 'processed' (completed) count
             UpdateProgressDisplay(
                 processed,
@@ -6990,11 +7210,30 @@ internal partial class MainWindow : Window, IDisposable
                 destFile = Path.Join(targetFolder, Path.GetFileName(sourceFile));
             }
 
+            // Verification must not silently replace a previously verified CHD in the success or
+            // failed folder. Keep both copies and give the new arrival a free name instead.
+            if (File.Exists(destFile))
+            {
+                var directory = Path.GetDirectoryName(destFile) ?? targetFolder;
+                var baseName = Path.GetFileNameWithoutExtension(destFile);
+                var extension = Path.GetExtension(destFile);
+                for (var suffix = 1; ; suffix++)
+                {
+                    var candidate = Path.Join(directory, $"{baseName} ({suffix}){extension}");
+                    if (File.Exists(candidate)) continue;
+                    destFile = candidate;
+                    break;
+                }
+
+                LogMessage(
+                    $" Destination already exists; moving {Path.GetFileName(sourceFile)} to {Path.GetFileName(destFile)} instead."
+                );
+            }
+
             // The file may still be held open (antivirus, file indexer) right after verification,
-            // so retry transient lock failures before giving up. Overwrite atomically so a failed
-            // move never leaves the existing destination deleted.
+            // so retry transient lock failures before giving up.
             var moved = await RetryingFileOperations
-                .TryMoveAsync(sourceFile, destFile, token, overwrite: true)
+                .TryMoveAsync(sourceFile, destFile, token)
                 .ConfigureAwait(false);
             if (!moved || !File.Exists(destFile))
             {
@@ -7004,6 +7243,10 @@ internal partial class MainWindow : Window, IDisposable
             }
 
             return destFile;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -7136,14 +7379,16 @@ internal partial class MainWindow : Window, IDisposable
                     if (err != ChdError.Chderrnone || chd == null)
                     {
                         // CHDSharp logs the header/map reason at Warning level; without it the
-                        // message carries only the bare error code.
+                        // message carries only the bare error code. Throw into the outer handler so
+                        // chdman still gets its chance to extract a CHD variant CHDSharp cannot open.
                         var openDetail = ChdSharpLoggerFactory.TakeLastWarning();
                         var openReason = string.IsNullOrWhiteSpace(openDetail)
                             ? err.GetMessage()
                             : $"{err.GetMessage()} ({openDetail})";
 
-                        LogError($" Failed to open '{Path.GetFileName(chdFile)}': {openReason}");
-                        return false;
+                        throw new InvalidDataException(
+                            $"Failed to open '{Path.GetFileName(chdFile)}': {openReason}"
+                        );
                     }
 
                     await using (chd)
@@ -7225,6 +7470,17 @@ internal partial class MainWindow : Window, IDisposable
                         {
                             // A folder the extraction could not create says nothing about the CHD,
                             // so keep the actionable filesystem message free of header noise.
+                            throw;
+                        }
+                        catch (Exception ex)
+                            when (
+                                (ex is IOException && ex is not InvalidDataException)
+                                || ex is UnauthorizedAccessException
+                            )
+                        {
+                            // A disk-full, locked or permission failure while writing the output
+                            // is an environment condition; keep its original type so the outer
+                            // handler does not misclassify it as a CHDSharp decode failure.
                             throw;
                         }
                         catch (Exception ex)
@@ -7461,6 +7717,9 @@ internal partial class MainWindow : Window, IDisposable
         }
 
         var allMoved = false;
+        var destinationCreated = false;
+        var destinationDir = targetDir;
+        var movedDestinations = new List<string>();
         try
         {
             token.ThrowIfCancellationRequested();
@@ -7504,10 +7763,11 @@ internal partial class MainWindow : Window, IDisposable
             // of them would clash the whole set goes into a subfolder of its own name instead: the
             // descriptor's FILE entries are relative and the tracks travel with it, so the set stays
             // valid without rewriting anything.
-            var destinationDir = targetDir;
+            destinationDir = targetDir;
             if (extractedFiles.Any(f => File.Exists(Path.Combine(targetDir, Path.GetFileName(f)))))
             {
                 destinationDir = PathUtils.ReserveFreeSubdirectory(targetDir, baseFileName);
+                destinationCreated = true;
                 if (!PathUtils.TryCreateDirectory(destinationDir, out var destinationDirError))
                 {
                     throw new OutputDirectoryUnavailableException(
@@ -7543,13 +7803,14 @@ internal partial class MainWindow : Window, IDisposable
                 var moved = await RetryingFileOperations
                     .TryMoveAsync(srcPath, destPath, token)
                     .ConfigureAwait(false);
-                if (!moved)
+                if (!moved || !File.Exists(destPath))
                 {
                     throw new IOException(
                         $"Failed to move extracted file '{srcPath}' to '{destPath}'."
                     );
                 }
 
+                movedDestinations.Add(destPath);
                 LogMessage($" Extracted: {Path.GetFileName(destPath)}");
             }
 
@@ -7557,6 +7818,36 @@ internal partial class MainWindow : Window, IDisposable
         }
         finally
         {
+            if (!allMoved)
+            {
+                // Roll back files already moved into the destination so a failed multi-track
+                // extraction does not leave a partial set that looks like a complete disc.
+                foreach (var movedDestination in movedDestinations)
+                {
+                    try
+                    {
+                        if (File.Exists(movedDestination)) File.Delete(movedDestination);
+                    }
+                    catch
+                    {
+                        /* best effort */
+                    }
+                }
+
+                if (destinationCreated)
+                {
+                    try
+                    {
+                        if (Directory.Exists(destinationDir) && !Directory.EnumerateFileSystemEntries(destinationDir).Any())
+                            Directory.Delete(destinationDir);
+                    }
+                    catch
+                    {
+                        /* best effort */
+                    }
+                }
+            }
+
             if (allMoved)
             {
                 try
@@ -7856,6 +8147,18 @@ internal partial class MainWindow : Window, IDisposable
         string? sourceInputFile = null
     )
     {
+        if (
+            _createDeltaChd
+            && !string.IsNullOrWhiteSpace(_conversionParentPath)
+            && PathsEqual(outputFile, _conversionParentPath)
+        )
+        {
+            LogError(
+                $" Refusing to convert '{Path.GetFileName(inputFile)}': output '{outputFile}' would overwrite the selected parent CHD. Choose a different output folder."
+            );
+            return false;
+        }
+
         // An .img or .bin sitting next to a .cue of the same name is the data half of a cue/bin
         // pair. The cue is the only file that carries the track layout, so hand chdman the cue:
         // passing the raw image instead selects createhd or a bare createcd and fails ("Data size
@@ -8157,6 +8460,16 @@ internal partial class MainWindow : Window, IDisposable
         // Computed here, after cue work-dir preparation above, so an input that was already staged
         // into a safe work directory is not flagged again.
         var pathNeedsAscii = !PathUtils.IsChdmanSafePath(inputFile);
+        if (
+            inputFile.EndsWith(FileExtensions.Gdi, StringComparison.OrdinalIgnoreCase)
+            && pathNeedsAscii
+        )
+        {
+            // Staging only the .gdi would leave its referenced track files behind at the
+            // original Unicode path. Keep the descriptor in place so the built-in encoder can
+            // still open the original set after chdman declines the unsafe path.
+            pathNeedsAscii = false;
+        }
 
         // The staging name chdman actually opens is longer than the destination name (a GUID
         // plus .chdtmp), so a destination just under MAX_PATH can still push the staging path
@@ -9993,6 +10306,17 @@ internal partial class MainWindow : Window, IDisposable
             return false;
         }
 
+        if (
+            string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
+            && string.Equals(outputExt, FileExtensions.Gdi, StringComparison.Ordinal)
+        )
+        {
+            LogWarning(
+                " chdman cannot produce a GDI descriptor; the built-in CHDSharp reader is required for GDI extraction."
+            );
+            return false;
+        }
+
         // Laserdisc CHDs have no CD/DVD/HDD metadata, so the selected extract command
         // (extractcd/dvd/hd) cannot handle them. Try the user's format first, then — when
         // the CHD is A/V — extractld (AVI, MAME 0.285+) and extractraw (raw dump).
@@ -10044,12 +10368,33 @@ internal partial class MainWindow : Window, IDisposable
                         .ConfigureAwait(false)
                 )
                 {
+                    var expectedOutputs = new List<string> { outputPath };
+                    if (string.Equals(command, "extractcd", StringComparison.Ordinal))
+                    {
+                        expectedOutputs.Add(Path.ChangeExtension(outputPath, FileExtensions.Bin));
+                    }
+
+                    if (
+                        expectedOutputs.Any(static output =>
+                            !File.Exists(output) || new FileInfo(output).Length == 0
+                        )
+                    )
+                    {
+                        LogWarning(
+                            $" chdman exited successfully but did not produce all expected files for {Path.GetFileName(chdFile)}; treating the attempt as failed."
+                        );
+                        foreach (var expectedOutput in expectedOutputs)
+                        {
+                            TryBestEffortDelete(expectedOutput);
+                        }
+
+                        continue;
+                    }
+
                     if (string.Equals(command, "extractcd", StringComparison.Ordinal))
                     {
                         LogMessage(
-                            string.Equals(outputExt, FileExtensions.Gdi, StringComparison.Ordinal)
-                                ? $" Extracted: {Path.GetFileName(outputPath)} and {Path.GetFileName(Path.ChangeExtension(outputPath, FileExtensions.Bin))} (chdman fallback writes CUE/BIN; the GDI descriptor requires the built-in reader)"
-                                : $" Extracted: {Path.GetFileName(outputPath)} and {Path.GetFileName(Path.ChangeExtension(outputPath, FileExtensions.Bin))}"
+                            $" Extracted: {Path.GetFileName(outputPath)} and {Path.GetFileName(Path.ChangeExtension(outputPath, FileExtensions.Bin))}"
                         );
                     }
                     else
@@ -10219,7 +10564,11 @@ internal partial class MainWindow : Window, IDisposable
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             await process.WaitForExitAsync(token).ConfigureAwait(false);
+            // WaitForExitAsync only waits for the process itself; the parameterless overload also
+            // waits for the asynchronous output handlers to drain before the buffers are read.
+            process.WaitForExit();
 
+            var capturedOutput = errorBuffer.ToString().TrimEnd();
             if (process.ExitCode == 0)
                 return true;
 
@@ -10227,7 +10576,7 @@ internal partial class MainWindow : Window, IDisposable
                 "chdman {Command} failed (exit {ExitCode}): {Output}",
                 args.Split(' ')[0],
                 process.ExitCode,
-                errorBuffer.ToString().TrimEnd()
+                capturedOutput
             );
             return false;
 
@@ -11346,13 +11695,24 @@ internal partial class MainWindow : Window, IDisposable
         KillProcessesByName(ChdmanProcessNames);
     }
 
-    /// <summary>Kills every running process whose name is in <paramref name="processNames" />.</summary>
+    /// <summary>
+    ///     Kills running processes with one of <paramref name="processNames" /> only when their
+    ///     executable lives in this application's own directory. This cleans up leftovers from
+    ///     this app without touching unrelated chdman/7-Zip processes elsewhere on the machine.
+    /// </summary>
     /// <param name="processNames">Process names without extension.</param>
     private static void KillProcessesByName(string[] processNames)
     {
         try
         {
             var currentPid = Environment.ProcessId;
+            var comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            var applicationDirectory =
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory))
+                + Path.DirectorySeparatorChar;
+
             foreach (var processName in processNames)
             {
                 try
@@ -11361,11 +11721,20 @@ internal partial class MainWindow : Window, IDisposable
                     {
                         try
                         {
-                            if (process.Id != currentPid)
+                            if (process.Id == currentPid) continue;
+
+                            var executablePath = process.MainModule?.FileName;
+                            if (
+                                string.IsNullOrWhiteSpace(executablePath)
+                                || !Path.GetFullPath(executablePath)
+                                    .StartsWith(applicationDirectory, comparison)
+                            )
                             {
-                                process.Kill(true);
-                                process.WaitForExit(3000);
+                                continue;
                             }
+
+                            process.Kill(true);
+                            process.WaitForExit(3000);
                         }
                         catch
                         {
@@ -11738,8 +12107,26 @@ internal partial class MainWindow : Window, IDisposable
 
         if (result != MessageBoxResult.Yes) return;
 
+        if (Interlocked.CompareExchange(ref _operationRunningState, 0, 0) != 0)
+        {
+            await MessageBox.ShowAsync(
+                this,
+                "Another operation is currently running. Finish or cancel it before installing the update.",
+                "Update Unavailable",
+                MessageBoxButton.Ok,
+                MessageBoxImage.Information
+            );
+            return;
+        }
+
+        PreparedUpdate? prepared = null;
+        var scheduled = false;
+        var operationAcquired = false;
         try
         {
+            SetControlsState(false);
+            operationAcquired = true;
+
             var sizeText =
                 plan.Asset.Size > 0
                     ? $" ({ChdExplorerItem.FormatSize((ulong)plan.Asset.Size)})"
@@ -11748,10 +12135,10 @@ internal partial class MainWindow : Window, IDisposable
             UpdateStatusBarMessage("Downloading update...");
 
             var progress = new Progress<UpdateInstallProgress>(UpdateInstallProgressChanged);
-            var prepared = await _updateInstallerService.PrepareUpdateAsync(
+            prepared = await _updateInstallerService.PrepareUpdateAsync(
                 plan,
                 progress,
-                GetCancellationToken()
+                _updateCancellation.Token
             );
 
             UpdateStatusBarMessage("Update ready; restarting...");
@@ -11759,12 +12146,22 @@ internal partial class MainWindow : Window, IDisposable
                 $"Update {remoteVersionString} is ready; restarting {AppConfig.ApplicationName} to install it."
             );
             _updateInstallerService.ScheduleInstallAndRestart(prepared);
+            scheduled = true;
+            SetControlsState(true);
+            operationAcquired = false;
             Close();
         }
         catch (OperationCanceledException)
         {
+            CleanupUnusedPreparedUpdate(prepared, scheduled);
+            if (operationAcquired) SetControlsState(true);
             LogMessage("Update cancelled.");
             UpdateStatusBarMessage("Update cancelled");
+            if (_pendingClose)
+            {
+                _pendingClose = false;
+                Close();
+            }
         }
         catch (Exception ex)
             when (ex is HttpRequestException
@@ -11774,20 +12171,51 @@ internal partial class MainWindow : Window, IDisposable
                 or UnauthorizedAccessException
                 or InvalidOperationException
                 or PlatformNotSupportedException
+                or NotSupportedException
+                or ArgumentException
                 or Win32Exception
                 or SecurityException
             )
         {
+            CleanupUnusedPreparedUpdate(prepared, scheduled);
+            if (operationAcquired) SetControlsState(true);
             LogMessage($"Update failed: {ex.Message}");
             Log.Debug(ex, "Automatic update failed.");
             UpdateStatusBarMessage("Update failed");
+            if (_pendingClose)
+            {
+                _pendingClose = false;
+                Close();
+                return;
+            }
+
             await ShowUpdateFailureAsync(release, ex.Message);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            CleanupUnusedPreparedUpdate(prepared, scheduled);
+            if (operationAcquired) SetControlsState(true);
             LogError($"Update failed: {ex.Message}", ex);
             UpdateStatusBarMessage("Update failed");
+            if (_pendingClose)
+            {
+                _pendingClose = false;
+                Close();
+                return;
+            }
+
             await ShowUpdateFailureAsync(release, ex.Message);
+        }
+    }
+
+    /// <summary>Deletes a prepared update when the restart helper was never started.</summary>
+    /// <param name="prepared">The prepared update, or null when preparation did not complete.</param>
+    /// <param name="scheduled">Whether the restart helper was scheduled successfully.</param>
+    private static void CleanupUnusedPreparedUpdate(PreparedUpdate? prepared, bool scheduled)
+    {
+        if (!scheduled && prepared is not null)
+        {
+            UpdateInstallerService.CleanupPreparedUpdate(prepared);
         }
     }
 

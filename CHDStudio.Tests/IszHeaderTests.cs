@@ -237,6 +237,48 @@ public class IszHeaderTests
         );
     }
 
+    [Fact]
+    public void HeaderWithUnsupportedDeclaredSizeIsRefused()
+    {
+        var bytes = BuildValid();
+        bytes[4] = 50;
+
+        var header = IszHeader.TryRead(bytes);
+
+        Assert.NotNull(header);
+        Assert.Contains(
+            "length",
+            header.GetUnusableReason() ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase
+        );
+    }
+
+    [Fact]
+    public void HeaderWithDataOffsetInsideHeaderIsRefused()
+    {
+        var header = IszHeader.TryRead(BuildValid(dataOffset: 40));
+
+        Assert.NotNull(header);
+        Assert.Contains(
+            "chunk data",
+            header.GetUnusableReason() ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase
+        );
+    }
+
+    [Fact]
+    public void HeaderWithChunkTableInsideHeaderIsRefused()
+    {
+        var header = IszHeader.TryRead(BuildValid(chunkTableOffset: 32));
+
+        Assert.NotNull(header);
+        Assert.Contains(
+            "chunk table",
+            header.GetUnusableReason() ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase
+        );
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(5)]
@@ -262,7 +304,8 @@ public class IszHeaderTests
         uint chunkTableOffset = 48,
         uint segmentTableOffset = 0,
         int segmentNumber = 0,
-        int version = 1
+        int version = 1,
+        uint dataOffset = 96
     )
     {
         return IszImageBuilder.BuildHeader(
@@ -276,7 +319,7 @@ public class IszHeaderTests
             segmentNumber,
             chunkTableOffset,
             segmentTableOffset,
-            96,
+            dataOffset,
             IszImageBuilder.DefaultVolumeSerial,
             version: version
         );

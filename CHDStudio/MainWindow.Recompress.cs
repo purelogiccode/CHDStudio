@@ -395,18 +395,33 @@ internal partial class MainWindow
         }
 
         var destination = Path.Join(outputDirectory, Path.GetFileName(sourcePath));
-        if (
-            string.Equals(
-                Path.GetFullPath(destination),
-                Path.GetFullPath(sourcePath),
-                StringComparison.OrdinalIgnoreCase
-            )
-        )
+        if (PathsEqual(destination, sourcePath))
         {
-            destination = Path.Join(
+            var baseDestination = Path.Join(
                 outputDirectory,
                 Path.GetFileNameWithoutExtension(sourcePath) + ".recompressed.chd"
             );
+            destination = baseDestination;
+            for (
+                var suffix = 1;
+                File.Exists(destination) || PathsEqual(destination, sourcePath);
+                suffix++
+            )
+            {
+                destination = Path.Join(
+                    outputDirectory,
+                    Path.GetFileNameWithoutExtension(sourcePath)
+                        + $".recompressed ({suffix}).chd"
+                );
+            }
+        }
+
+        if (File.Exists(destination))
+        {
+            LogError(
+                $" Recompression destination already exists: '{destination}'. Choose a different output folder or remove/rename the existing file."
+            );
+            return false;
         }
 
         var staging = Path.Join(
@@ -557,7 +572,7 @@ internal partial class MainWindow
 
             LogMessage($" Recompressed: {Path.GetFileName(destination)}");
 
-            if (deleteOriginal && !string.Equals(destination, sourcePath, StringComparison.OrdinalIgnoreCase))
+            if (deleteOriginal && !PathsEqual(destination, sourcePath))
                 await TryDeleteFileAsync(sourcePath, "original CHD", token);
 
             return true;
@@ -623,7 +638,8 @@ internal partial class MainWindow
     )
     {
         if (
-            !_isChdmanAvailable
+            !OperatingSystem.IsWindows()
+            || !_isChdmanAvailable
             || string.IsNullOrEmpty(_chdmanExePath)
             || !File.Exists(_chdmanExePath)
         )

@@ -392,12 +392,9 @@ internal class BugReportService
         );
         var baseMessage = diagnosticsStart >= 0 ? message[..diagnosticsStart] : message;
 
-        foreach (var pattern in ExcludedMessagePatterns)
-        {
-            if (baseMessage.Contains(pattern, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
+        // Reportable CHDSharp defects (including recovered ones) must always reach the bug API,
+        // even when an interpolated input path or file name happens to contain an excluded word
+        // such as "disk space" or "drive (".
         var isReportableChdSharpDefect =
             baseMessage.Contains("failed verification (", StringComparison.OrdinalIgnoreCase)
             || baseMessage.Contains(
@@ -412,13 +409,18 @@ internal class BugReportService
                 "CHDSharp output could not be validated",
                 StringComparison.OrdinalIgnoreCase
             );
-        if (!isReportableChdSharpDefect)
+        if (isReportableChdSharpDefect) return false;
+
+        foreach (var pattern in ExcludedMessagePatterns)
         {
-            foreach (var pattern in ChdDataErrorPatterns)
-            {
-                if (baseMessage.Contains(pattern, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
+            if (baseMessage.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        foreach (var pattern in ChdDataErrorPatterns)
+        {
+            if (baseMessage.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+                return true;
         }
 
         return false;

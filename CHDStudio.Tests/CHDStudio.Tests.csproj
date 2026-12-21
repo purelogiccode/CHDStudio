@@ -6,8 +6,8 @@
         <Nullable>enable</Nullable>
         <IsPackable>false</IsPackable>
         <Company>PureLogicCode.com</Company>
-        <AssemblyVersion>3.21.4</AssemblyVersion>
-        <FileVersion>3.21.4</FileVersion>
+        <AssemblyVersion>3.22.0</AssemblyVersion>
+        <FileVersion>3.22.0</FileVersion>
         <NeutralLanguage>en</NeutralLanguage>
     </PropertyGroup>
 

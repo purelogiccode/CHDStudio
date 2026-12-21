@@ -277,11 +277,12 @@ public static class CcdParser
     /// <param name="extension">Companion extension, including the leading dot.</param>
     private static string? ResolveCompanionFile(string ccdFilePath, string extension)
     {
-        var basePath = Path.ChangeExtension(ccdFilePath, null);
+        var fullPath = Path.GetFullPath(ccdFilePath);
+        var basePath = Path.ChangeExtension(fullPath, null);
         var candidate = basePath + extension;
         if (File.Exists(candidate)) return candidate;
 
-        var directory = Path.GetDirectoryName(ccdFilePath);
+        var directory = Path.GetDirectoryName(fullPath);
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
 
         var expectedName = Path.GetFileName(candidate);
@@ -385,8 +386,14 @@ public static class CcdParser
                 foreach (var index in track.Indexes.Keys.ToArray())
                 {
                     var adjusted = track.Indexes[index] + offset;
-                    if (adjusted >= 0 && adjusted <= int.MaxValue)
-                        track.Indexes[index] = (int)adjusted;
+                    if (adjusted < 0 || adjusted > int.MaxValue)
+                    {
+                        throw new InvalidDataException(
+                            $"Track {track.Number} INDEX {index:00} overflows after applying the session offset."
+                        );
+                    }
+
+                    track.Indexes[index] = (int)adjusted;
                 }
             }
         }

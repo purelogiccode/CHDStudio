@@ -50,9 +50,10 @@ Everything the application persists lives under the per-user AppData folder:
 Temp directories use the **system temp folder** by default; a folder at a drive root is only created when the system temp path is unsafe to hand to chdman (non-ASCII or near MAX_PATH) or its volume cannot hold the operation:
 
 - Pattern: `CHDStudio_Temp_<guid>` under the system temp folder, or `{drive}\CHDStudio_Temp\` as the fallback (`PathUtils.GetBestTempDirectory`, see [Utilities Reference](08-utilities-reference.md#81-pathutils)).
+- Downloaded automatic updates are staged separately in `CHDStudio_Update_<guid>` under the system temp folder (private permissions on Unix) and removed after a successful install or when preparation fails/cancels.
 - Raw CD images that need a generated cue are staged in `{drive}\CHDStudio_Temp\` on the image's own volume, because chdman resolves a cue's `FILE` entry relative to the cue's directory.
 - Used for: archive extraction, CSO decompression, PBP/CCD cue generation, retry-via-temp-copy fallback, and cue work directories.
-- **Cleanup**: temp dirs are deleted after each file is processed; an emptied `CHDStudio_Temp` folder is removed with them, and at startup leftover `CHDStudio_Temp_*` folders older than one hour (plus stale Explorer extractions older than a day) are removed (`CleanupLeftoverTempDirectories`, `MainWindow.axaml.cs`). Fresh folders are kept so an in-flight conversion's output is never unlinked.
+- **Cleanup**: temp dirs are deleted after each file is processed; an emptied `CHDStudio_Temp` folder is removed with them, and at startup leftover `CHDStudio_Temp_*` and stale `CHDStudio_Update_*` folders older than one hour (plus stale Explorer extractions older than a day) are removed (`CleanupLeftoverTempDirectories`, `MainWindow.axaml.cs`). Fresh folders are kept so an in-flight conversion's output is never unlinked.
 
 ## 12.6 What Lives Next to the Executable
 
@@ -75,7 +76,7 @@ Legacy leftovers (`logs` and `Resources` folders; `maxcso.exe`, `psxpackager.exe
 | `https://www.purelogiccode.com/api/samples` | Diagnostic sample uploads: create ticket, request presigned part URLs, complete/abort (POST, `X-API-KEY` header); file parts go directly to private Cloudflare R2 storage |
 | `https://www.purelogiccode.com/ApplicationStats/stats` | Anonymous usage stats (POST, Bearer token) |
 | `https://www.purelogiccode.com/api/donations/verify` | Donation recognition (POST, `X-API-KEY` header and the saved email) |
-| `https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest` | Update checks (GET, User-Agent) |
-| `https://github.com/purelogiccode/CHDStudio/releases/download/...` | Automatic update downloads after user approval (GET, User-Agent; SHA-256 verified against the release asset digest) |
+| `https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest` | Update checks (GET, User-Agent, strict-TLS `UpdateHttpClient`) |
+| `https://github.com/purelogiccode/CHDStudio/releases/download/...` | Automatic update downloads after user approval (GET, User-Agent, strict TLS; SHA-256 digest required and verified against the release asset) |
 
-All HTTP traffic goes through the shared `AppHttpClient` singleton (TLS 1.2/1.3, see [Services Reference](07-services-reference.md#71-apphttpclient)).
+Bug reports, stats and donation verification go through the shared `AppHttpClient` singleton; update checks and downloads go through the dedicated strict-TLS `UpdateHttpClient` (see [Services Reference](07-services-reference.md#71-apphttpclient)).

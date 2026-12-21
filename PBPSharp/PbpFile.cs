@@ -236,14 +236,16 @@ public sealed class PbpFile : IDisposable
             return PbpError.InvalidHeader;
 
         var version = BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[4..8]);
-        var sfoOffset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[8..12]);
-        var icon0Offset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[12..16]);
-        var icon1Offset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[16..20]);
-        var pic0Offset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[20..24]);
-        var pic1Offset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[24..28]);
-        var snd0Offset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[28..32]);
-        var dataPspOffset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[32..36]);
-        var dataPsarOffset = BinaryPrimitives.ReadInt32LittleEndian(headerBytes[36..40]);
+        // PBP offset fields are unsigned 32-bit values. Keep the int properties for API
+        // compatibility and widen via (uint) wherever an offset is used for seeking.
+        var sfoOffset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[8..12]));
+        var icon0Offset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[12..16]));
+        var icon1Offset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[16..20]));
+        var pic0Offset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[20..24]));
+        var pic1Offset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[24..28]));
+        var snd0Offset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[28..32]));
+        var dataPspOffset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[32..36]));
+        var dataPsarOffset = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[36..40]));
 
         header = new PbpHeader(
             version,
@@ -277,7 +279,8 @@ public sealed class PbpFile : IDisposable
 
         try
         {
-            stream.Seek(header.SfoOffset, SeekOrigin.Begin);
+            var sfoOffset = (long)(uint)header.SfoOffset;
+            stream.Seek(sfoOffset, SeekOrigin.Begin);
             var sfoBuffer = new byte[4];
 
             sfoData.Magic = ReadUInt32(stream, sfoBuffer);
@@ -295,18 +298,16 @@ public sealed class PbpFile : IDisposable
             var entryCount = ReadUInt32(stream, sfoBuffer);
 
             var entries = new List<SfoEntry>();
+            sfoData.Entries = entries;
             var dataTableSize = 0UL;
             var sfoRegionEnd = stream.Length;
-            var psarOffset = (long)header.DataPsarOffset;
-            if (
-                psarOffset > header.SfoOffset
-                && psarOffset < stream.Length
-            )
+            var psarOffset = (long)(uint)header.DataPsarOffset;
+            if (psarOffset > sfoOffset && psarOffset < stream.Length)
                 sfoRegionEnd = psarOffset;
             for (var i = 0; i < entryCount; i++)
             {
                 var dirBuffer = new byte[16];
-                stream.Seek(header.SfoOffset + 20 + i * 16, SeekOrigin.Begin);
+                stream.Seek(sfoOffset + 20 + i * 16, SeekOrigin.Begin);
                 stream.ReadExactly(dirBuffer, 0, 16);
 
                 // Layout: KeyOffset(2) + Format(2) + Length(4) + MaxLength(4) + DataOffset(4)
@@ -324,10 +325,10 @@ public sealed class PbpFile : IDisposable
                 if (entryEnd > dataTableSize)
                     dataTableSize = entryEnd;
 
-                stream.Seek(header.SfoOffset + sfoData.KeyTableOffset + keyOffset, SeekOrigin.Begin);
+                stream.Seek(sfoOffset + sfoData.KeyTableOffset + keyOffset, SeekOrigin.Begin);
                 entry.Key = ReadNullTerminatedString(stream, 128);
 
-                stream.Seek(header.SfoOffset + sfoData.DataTableOffset + dataOffset, SeekOrigin.Begin);
+                stream.Seek(sfoOffset + sfoData.DataTableOffset + dataOffset, SeekOrigin.Begin);
                 switch (entry.Format)
                 {
                     case 0x0204:
@@ -351,7 +352,6 @@ public sealed class PbpFile : IDisposable
                 entries.Add(entry);
             }
 
-            sfoData.Entries = entries;
             var sfoSize = sfoData.DataTableOffset + dataTableSize;
             sfoData.Size = sfoSize >= uint.MaxValue ? uint.MaxValue : Convert.ToUInt32(sfoSize);
         }
@@ -386,9 +386,8 @@ public sealed class PbpFile : IDisposable
         // Disc positions and the ISO data area are 32-bit fields, but a multi-gigabyte PBP can
         // place a later disc beyond 2 GB. Every offset is widened to long before arithmetic so
         // the sign bit of the on-disk int32 cannot turn a valid offset into a negative Seek.
-        var psarOffset = (long)header.DataPsarOffset;
+        var psarOffset = (long)(uint)header.DataPsarOffset;
         var streamLength = GetStreamLengthOrMax(stream);
-        if (psarOffset < 0) return PbpError.InvalidPsarHeader;
         if (psarOffset > streamLength - 16) return PbpError.TruncatedPsar;
 
         stream.Seek(psarOffset, SeekOrigin.Begin);
@@ -447,6 +446,9 @@ public sealed class PbpFile : IDisposable
 
                 discs.Add(new PbpDiscInfo(stream, discOffset, i + 1));
             }
+
+            if (discs.Count == 0)
+                return PbpError.InvalidPsarHeader;
         }
 
         return PbpError.None;

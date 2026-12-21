@@ -93,20 +93,31 @@ public static class IszDecoder
     {
         if (segmentIndex <= 0) return firstSegmentPath;
 
-        if (TryGetPartScheme(firstSegmentPath, out var prefix, out var digits))
+        if (
+            TryGetPartScheme(
+                firstSegmentPath,
+                out var prefix,
+                out var digits,
+                out var partExtension
+            )
+        )
         {
             var number = (segmentIndex + 1).ToString(
                 "D" + digits.ToString(CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture
             );
 
-            return prefix + ".part" + number + IszExtension;
+            return prefix + number + partExtension;
         }
 
         var extension = Path.GetExtension(firstSegmentPath);
         var stem = firstSegmentPath[..^extension.Length];
+        var marker = extension.Length >= 2 && char.IsUpper(extension[1]) ? 'I' : 'i';
 
-        return stem + ".i" + segmentIndex.ToString("00", CultureInfo.InvariantCulture);
+        return stem
+            + "."
+            + marker
+            + segmentIndex.ToString("00", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -159,6 +170,18 @@ public static class IszDecoder
                 ? null
                 : await ReadChunkTableAsync(first, header, token).ConfigureAwait(false);
 
+            if (
+                IsSamePath(destinationPath, iszPath)
+                || segments
+                    .Select((_, index) => GetSegmentPath(iszPath, index))
+                    .Any(segmentPath => IsSamePath(destinationPath, segmentPath))
+            )
+            {
+                return IszDecodeResult.Failed(
+                    "the output ISO path must be different from the input ISZ file and its segment files."
+                );
+            }
+
             var (built, regionFailure) = BuildRegions(iszPath, header, segments, first.Length);
             if (regionFailure is not null) return IszDecodeResult.Failed(regionFailure);
 
@@ -182,6 +205,12 @@ public static class IszDecoder
             );
         }
 
+        var outputState = new OutputFileState();
+        void DeleteOutputIfWritten()
+        {
+            if (outputState.Written) TryDeleteFile(destinationPath);
+        }
+
         try
         {
             var crc = header.UncompressedCrc is null ? null : new IszCrc32();
@@ -191,6 +220,7 @@ public static class IszDecoder
                     chunkTable,
                     regions,
                     destinationPath,
+                    outputState,
                     crc,
                     onLog,
                     token
@@ -200,7 +230,7 @@ public static class IszDecoder
 
             if (written != expected)
             {
-                TryDeleteFile(destinationPath);
+                DeleteOutputIfWritten();
 
                 return IszDecodeResult.Failed(
                     $"the ISZ decompressed to {written.ToString("N0", CultureInfo.InvariantCulture)} bytes but its header declares {expected.ToString("N0", CultureInfo.InvariantCulture)}. The file is truncated or a segment is missing, so the partial image has been deleted."
@@ -212,7 +242,7 @@ public static class IszDecoder
                 var actualCrc = crc!.Finish;
                 if (actualCrc != declaredCrc)
                 {
-                    TryDeleteFile(destinationPath);
+                    DeleteOutputIfWritten();
 
                     return IszDecodeResult.Failed(
                         $"the restored image does not match the checksum the ISZ header declares (expected {declaredCrc.ToString("X8", CultureInfo.InvariantCulture)}, computed {actualCrc.ToString("X8", CultureInfo.InvariantCulture)}), so the image is damaged and has been deleted."
@@ -224,12 +254,12 @@ public static class IszDecoder
         }
         catch (OperationCanceledException)
         {
-            TryDeleteFile(destinationPath);
+            DeleteOutputIfWritten();
             throw;
         }
         catch (InvalidDataException ex)
         {
-            TryDeleteFile(destinationPath);
+            DeleteOutputIfWritten();
 
             return IszDecodeResult.Failed(
                 $"the compressed data inside the ISZ is damaged: {ex.Message}"
@@ -237,10 +267,29 @@ public static class IszDecoder
         }
         catch (Exception ex)
         {
-            TryDeleteFile(destinationPath);
+            DeleteOutputIfWritten();
 
             return IszDecodeResult.Failed($"the ISZ could not be decompressed: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    ///     Compares two paths as fully normalized file locations.
+    /// </summary>
+    /// <param name="first">The first path.</param>
+    /// <param name="second">The second path.</param>
+    /// <returns>True when both paths resolve to the same location.</returns>
+    private static bool IsSamePath(string first, string second)
+    {
+        var comparison =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        return string.Equals(
+            Path.GetFullPath(first),
+            Path.GetFullPath(second),
+            comparison
+        );
     }
 
     /// <summary>
@@ -270,16 +319,24 @@ public static class IszDecoder
     ///     segment uses another name, which is then treated as the specification's ".isz" scheme.
     /// </summary>
     /// <param name="firstSegmentPath">Path of the first segment.</param>
-    /// <param name="prefix">The name before ".part", including its folder.</param>
+    /// <param name="prefix">The name before the part number, including its folder and the original case of ".part".</param>
     /// <param name="digits">Digits the writer used for the part number, 2 or 3.</param>
-    private static bool TryGetPartScheme(string firstSegmentPath, out string prefix, out int digits)
+    /// <param name="extension">The original extension, preserving its case.</param>
+    private static bool TryGetPartScheme(
+        string firstSegmentPath,
+        out string prefix,
+        out int digits,
+        out string extension
+    )
     {
         prefix = string.Empty;
         digits = 0;
+        extension = string.Empty;
 
         var name = Path.GetFileName(firstSegmentPath);
         if (!name.EndsWith(IszExtension, StringComparison.OrdinalIgnoreCase)) return false;
 
+        extension = name[^IszExtension.Length..];
         var beforeExtension = name[..^IszExtension.Length];
         var dot = beforeExtension.LastIndexOf('.');
         if (dot <= 0) return false;
@@ -293,7 +350,7 @@ public static class IszDecoder
         digits = number.Length;
 
         var folder = firstSegmentPath[..^name.Length];
-        prefix = folder + beforeExtension[..dot];
+        prefix = folder + beforeExtension[..^number.Length];
 
         return true;
     }
@@ -337,6 +394,19 @@ public static class IszDecoder
             );
 
             if (segment.IsTerminator) return segments;
+
+            if (
+                segment.Size < 0
+                || segment.ChunkCount < 0
+                || segment.FirstChunkNumber < 0
+                || segment.ChunkOffset < 0
+                || segment.LeftSize < 0
+            )
+            {
+                throw new InvalidDataException(
+                    "the segment table contains a negative size, count or offset"
+                );
+            }
 
             if (segments.Count >= MaxSegments)
             {
@@ -415,8 +485,56 @@ public static class IszDecoder
             );
         }
 
+        long minDataOffset = header.HeaderSize;
+        if (header.ChunkTableOffset != 0)
+        {
+            var chunkTableEnd =
+                header.ChunkTableOffset + header.ChunkCount * header.PointerLength;
+            if (chunkTableEnd > firstSegmentLength)
+            {
+                return ([], "the ISZ chunk table extends past the end of the file, so it is truncated.");
+            }
+
+            minDataOffset = Math.Max(minDataOffset, chunkTableEnd);
+        }
+
+        if (header.IsSegmented)
+        {
+            var segmentTableEnd =
+                header.SegmentTableOffset
+                + (long)(segments.Count + 1) * IszSegment.EntryLength;
+            if (segmentTableEnd > firstSegmentLength)
+            {
+                return ([], "the ISZ segment table extends past the end of the file, so it is truncated.");
+            }
+
+            var chunkTableEnd =
+                header.ChunkTableOffset == 0
+                    ? 0
+                    : header.ChunkTableOffset
+                        + header.ChunkCount * header.PointerLength;
+            if (
+                header.ChunkTableOffset != 0
+                && header.SegmentTableOffset < chunkTableEnd
+                && header.ChunkTableOffset < segmentTableEnd
+            )
+            {
+                return ([], "the ISZ chunk table overlaps the segment table, so the header is damaged.");
+            }
+
+            minDataOffset = Math.Max(minDataOffset, segmentTableEnd);
+        }
+
         if (segments.Count == 0)
         {
+            if (header.DataOffset < minDataOffset)
+            {
+                return (
+                    [],
+                    $"the ISZ header points to chunk data at offset {header.DataOffset.ToString(CultureInfo.InvariantCulture)}, overlapping the header or tables (data must start at or after {minDataOffset.ToString(CultureInfo.InvariantCulture)}). The file header is damaged."
+                );
+            }
+
             if (header.DataOffset > firstSegmentLength)
                 return ([], "the ISZ header points past the end of the file, so it is truncated.");
 
@@ -433,11 +551,29 @@ public static class IszDecoder
         }
 
         var regions = new List<DataRegion>(segments.Count);
+        long expectedFirstChunk = 0;
 
         for (var index = 0; index < segments.Count; index++)
         {
             var segment = segments[index];
             var path = GetSegmentPath(iszPath, index);
+
+            if (segment.FirstChunkNumber != expectedFirstChunk)
+            {
+                return (
+                    [],
+                    $"segment {Path.GetFileName(path)} starts at chunk {segment.FirstChunkNumber.ToString("N0", CultureInfo.InvariantCulture)}, but the previous segment ends before chunk {expectedFirstChunk.ToString("N0", CultureInfo.InvariantCulture)}."
+                );
+            }
+
+            expectedFirstChunk += segment.ChunkCount;
+            if (expectedFirstChunk > int.MaxValue)
+            {
+                return (
+                    [],
+                    "the segment table declares more chunks than the ISZ chunk numbering can represent."
+                );
+            }
 
             long actualLength;
             try
@@ -460,7 +596,7 @@ public static class IszDecoder
 
             if (index > 0)
             {
-                var mismatch = VerifySegmentBelongs(path, header);
+                var mismatch = VerifySegmentBelongs(path, header, index);
                 if (mismatch is not null) return ([], mismatch);
             }
 
@@ -474,25 +610,65 @@ public static class IszDecoder
             // the boundary: the previous entry's left_size bytes, which both reference readers place
             // immediately before the offset this segment's chunk data starts at. Reading from that
             // offset alone would skip the tail and leave the image short by exactly its length.
-            var start =
-                index == 0
-                    ? segment.ChunkOffset == 0
-                        ? header.DataOffset
-                        : segment.ChunkOffset
-                    : (long)segment.ChunkOffset - segments[index - 1].LeftSize;
+            long start;
+            if (index == 0)
+            {
+                start = segment.ChunkOffset == 0 ? header.DataOffset : segment.ChunkOffset;
+            }
+            else
+            {
+                if (segment.ChunkOffset < segments[index - 1].LeftSize)
+                {
+                    return (
+                        [],
+                        $"segment {Path.GetFileName(path)} starts before its straddling chunk tail, so the segment table is corrupt."
+                    );
+                }
 
-            if (start < 0) start = 0;
+                start = (long)segment.ChunkOffset - segments[index - 1].LeftSize;
+            }
+
+            if (index == 0)
+            {
+                if (start < minDataOffset)
+                {
+                    return (
+                        [],
+                        $"segment {Path.GetFileName(path)} places chunk data at offset {start.ToString(CultureInfo.InvariantCulture)}, overlapping the header or tables (data must start at or after {minDataOffset.ToString(CultureInfo.InvariantCulture)})."
+                    );
+                }
+            }
+            else if (start < header.HeaderSize)
+            {
+                return (
+                    [],
+                    $"segment {Path.GetFileName(path)} places chunk data at offset {start.ToString(CultureInfo.InvariantCulture)}, inside the {header.HeaderSize.ToString(CultureInfo.InvariantCulture)}-byte header."
+                );
+            }
+
             if (start < usableLength) regions.Add(new DataRegion(path, start, usableLength - start));
+        }
+
+        if (header.ChunkTableOffset != 0 && expectedFirstChunk != header.ChunkCount)
+        {
+            return (
+                [],
+                $"the segment table assigns {expectedFirstChunk.ToString("N0", CultureInfo.InvariantCulture)} chunks, but the header declares {header.ChunkCount.ToString("N0", CultureInfo.InvariantCulture)}."
+            );
         }
 
         return (regions, null);
     }
 
     /// <summary>
-    ///     Confirms a later segment carries the same volume serial number as the first, which is the
-    ///     only thing distinguishing the right ".i01" from one belonging to another image.
+    ///     Confirms a later segment carries the same volume serial number as the first and the
+    ///     expected segment number, which distinguish the right ".i01" from another image.
     /// </summary>
-    private static string? VerifySegmentBelongs(string segmentPath, IszHeader header)
+    private static string? VerifySegmentBelongs(
+        string segmentPath,
+        IszHeader header,
+        int expectedSegmentNumber
+    )
     {
         try
         {
@@ -518,6 +694,12 @@ public static class IszDecoder
                     $"segment {Path.GetFileName(segmentPath)} belongs to a different ISZ image (volume serial number does not match). Collect the segments of one image together and try again.";
             }
 
+            if (segmentHeader.SegmentNumber != expectedSegmentNumber)
+            {
+                return
+                    $"segment {Path.GetFileName(segmentPath)} declares segment number {segmentHeader.SegmentNumber.ToString(CultureInfo.InvariantCulture)}, but segment {expectedSegmentNumber.ToString(CultureInfo.InvariantCulture)} was expected.";
+            }
+
             return null;
         }
         catch (Exception ex)
@@ -537,6 +719,7 @@ public static class IszDecoder
         byte[]? chunkTable,
         List<DataRegion> regions,
         string destinationPath,
+        OutputFileState outputState,
         IszCrc32? crc,
         Action<string> onLog,
         CancellationToken token
@@ -559,6 +742,7 @@ public static class IszDecoder
             FileBufferBytes,
             true
         );
+        outputState.Written = true;
 
         long written = 0;
         var nextProgressPercent = ProgressStepPercent;
@@ -574,6 +758,26 @@ public static class IszDecoder
             {
                 throw new InvalidDataException(
                     $"chunk {index.ToString("N0", CultureInfo.InvariantCulture)} declares {storedLength.ToString("N0", CultureInfo.InvariantCulture)} stored bytes, more than the {chunkSize.ToString("N0", CultureInfo.InvariantCulture)}-byte chunk size allows"
+                );
+            }
+
+            var isFinalChunk = IsFinalChunk(
+                index,
+                chunkCount,
+                written,
+                chunkSize,
+                expected
+            );
+            if (
+                !isFinalChunk
+                && (
+                    (type == IszChunkType.Zero && storedLength != 0 && storedLength != chunkSize)
+                    || (type == IszChunkType.Stored && storedLength != chunkSize)
+                )
+            )
+            {
+                throw new InvalidDataException(
+                    $"chunk {index.ToString("N0", CultureInfo.InvariantCulture)} is not the final chunk but declares only {storedLength.ToString("N0", CultureInfo.InvariantCulture)} of its {chunkSize.ToString("N0", CultureInfo.InvariantCulture)} bytes"
                 );
             }
 
@@ -607,7 +811,7 @@ public static class IszDecoder
                             storedLength,
                             plain,
                             index,
-                            IsFinalChunk(index, chunkCount, written, chunkSize, expected),
+                            isFinalChunk,
                             token
                         )
                         .ConfigureAwait(false),
@@ -616,7 +820,7 @@ public static class IszDecoder
                             storedLength,
                             plain,
                             index,
-                            IsFinalChunk(index, chunkCount, written, chunkSize, expected),
+                            isFinalChunk,
                             token
                         )
                         .ConfigureAwait(false)
@@ -830,6 +1034,13 @@ public static class IszDecoder
     /// <param name="Start">Offset the data starts at.</param>
     /// <param name="Length">Bytes of data in this file.</param>
     private sealed record DataRegion(string Path, long Start, long Length);
+
+    /// <summary>Tracks whether the decoder created the destination file, so cleanup never deletes another file.</summary>
+    private sealed class OutputFileState
+    {
+        /// <summary>Gets or sets a value indicating whether this decode opened the destination file.</summary>
+        public bool Written { get; set; }
+    }
 
     /// <summary>
     ///     Reads the chunk data as one continuous stream over a list of regions, so a chunk split

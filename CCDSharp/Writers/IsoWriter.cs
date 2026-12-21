@@ -24,6 +24,8 @@ public static class IsoWriter
         if (!File.Exists(imgFilePath))
             throw new FileNotFoundException("IMG data file not found.", imgFilePath);
 
+        EnsureDistinctPath(imgFilePath, isoFilePath);
+
         var totalBytes = new FileInfo(imgFilePath).Length;
         if (totalBytes % SectorConstants.RawSectorSize != 0)
         {
@@ -80,12 +82,21 @@ public static class IsoWriter
         if (disc.ImgFilePath == null || !File.Exists(disc.ImgFilePath))
             throw new FileNotFoundException("IMG data file not found.", disc.ImgFilePath);
 
+        EnsureDistinctPath(disc.ImgFilePath, isoFilePath);
+
         // Find the first data track
         var dataTrack = disc.Tracks.FirstOrDefault(t => !t.IsAudio);
         if (dataTrack == null)
         {
             throw new InvalidOperationException(
                 "No data track found in the disc image. ISO extraction requires a data track."
+            );
+        }
+
+        if (dataTrack.Index01Lba < 0)
+        {
+            throw new InvalidOperationException(
+                "The data track does not declare INDEX 01, so its ISO start sector is unknown."
             );
         }
 
@@ -99,7 +110,7 @@ public static class IsoWriter
 
         var fileSectors = imgLength / SectorConstants.RawSectorSize;
 
-        var startSector = dataTrack.Index01Lba > 0 ? dataTrack.Index01Lba : 0;
+        var startSector = (long)dataTrack.Index01Lba;
         var endSector = fileSectors;
         long? nextStart = null;
         foreach (var track in disc.Tracks.Where(track => !ReferenceEquals(track, dataTrack)))
@@ -118,7 +129,21 @@ public static class IsoWriter
 
         if (nextStart is not null) endSector = Math.Min(endSector, nextStart.Value);
 
-        var totalSectors = Math.Max(0, endSector - startSector);
+        if (startSector >= fileSectors)
+        {
+            throw new InvalidOperationException(
+                $"The data track starts at sector {startSector}, beyond the end of the .img file ({fileSectors} sectors)."
+            );
+        }
+
+        if (endSector <= startSector)
+        {
+            throw new InvalidOperationException(
+                $"The data track has no sectors to extract (start sector {startSector}, end sector {endSector})."
+            );
+        }
+
+        var totalSectors = endSector - startSector;
 
         using var input = new FileStream(
             disc.ImgFilePath,
@@ -128,10 +153,36 @@ public static class IsoWriter
         );
         using var output = new FileStream(isoFilePath, FileMode.Create, FileAccess.Write);
 
-        input.Seek((long)startSector * SectorConstants.RawSectorSize, SeekOrigin.Begin);
+        input.Seek(startSector * SectorConstants.RawSectorSize, SeekOrigin.Begin);
         WriteSectors(input, output, totalSectors, progress);
 
         return isoFilePath;
+    }
+
+    /// <summary>
+    ///     Rejects an output path that resolves to the source image, which would truncate or delete
+    ///     the input before it is read.
+    /// </summary>
+    /// <param name="sourcePath">The source input path.</param>
+    /// <param name="outputPath">The destination output path.</param>
+    private static void EnsureDistinctPath(string sourcePath, string outputPath)
+    {
+        var comparison =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        if (
+            string.Equals(
+                Path.GetFullPath(sourcePath),
+                Path.GetFullPath(outputPath),
+                comparison
+            )
+        )
+        {
+            throw new InvalidOperationException(
+                "The output ISO path must be different from the input IMG path."
+            );
+        }
     }
 
     /// <summary>

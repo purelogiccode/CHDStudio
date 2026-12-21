@@ -176,6 +176,18 @@ public sealed record IszHeader(
                 $"the ISZ header declares format version {Version.ToString(CultureInfo.InvariantCulture)}, and only version 1 is understood. The file header is damaged.";
         }
 
+        if (HeaderSize != Length && HeaderSize != ExtendedLength)
+        {
+            return
+                $"the ISZ header declares a length of {HeaderSize.ToString(CultureInfo.InvariantCulture)} bytes, and only {Length.ToString(CultureInfo.InvariantCulture)} or {ExtendedLength.ToString(CultureInfo.InvariantCulture)} bytes are understood. The file header is damaged.";
+        }
+
+        if (DataOffset < (uint)HeaderSize)
+        {
+            return
+                $"the ISZ header points to chunk data at offset {DataOffset.ToString(CultureInfo.InvariantCulture)}, inside its {HeaderSize.ToString(CultureInfo.InvariantCulture)}-byte header. The file header is damaged.";
+        }
+
         if (SegmentNumber != 0)
         {
             return
@@ -198,6 +210,12 @@ public sealed record IszHeader(
         // and the image is then a single uncompressed run. Its fields are only checked when present.
         if (ChunkTableOffset != 0)
         {
+            if (ChunkTableOffset < (uint)HeaderSize)
+            {
+                return
+                    $"the ISZ chunk table starts at offset {ChunkTableOffset.ToString(CultureInfo.InvariantCulture)}, inside the file header. The file header is damaged.";
+            }
+
             if (ChunkCount == 0)
             {
                 return
@@ -209,6 +227,12 @@ public sealed record IszHeader(
                 return
                     $"the ISZ chunk table uses {PointerLength.ToString(CultureInfo.InvariantCulture)}-byte entries, which this build cannot read.";
             }
+        }
+
+        if (IsSegmented && SegmentTableOffset < (uint)HeaderSize)
+        {
+            return
+                $"the ISZ segment table starts at offset {SegmentTableOffset.ToString(CultureInfo.InvariantCulture)}, inside the file header. The file header is damaged.";
         }
 
         return null;

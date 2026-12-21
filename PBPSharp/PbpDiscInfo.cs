@@ -278,15 +278,32 @@ public sealed class PbpDiscInfo
         var outBuffer = ArrayPool<byte>.Shared.Rent(16 * IsoBlockSize);
         try
         {
-            ReadBlock(1, outBuffer, out _);
-            return (uint)(
-                (
+            ReadBlockCore(1, outBuffer, out var bytesRead, allowShortFinalBlock: true);
+            if (bytesRead < 108)
+            {
+                PbpDiagnostics.SetDetailIfEmpty(
+                    $"block 1 of {_isoIndex.Count} (disc {Index}, id {DiscId}) produced only {bytesRead} byte(s); at least 108 are required to read the ISO sector count"
+                );
+                return 0;
+            }
+
+            var sectorCount =
+                (ulong)(
                     outBuffer[104]
                     | (outBuffer[105] << 8)
                     | (outBuffer[106] << 16)
                     | (outBuffer[107] << 24)
-                ) * IsoBlockSize
-            );
+                );
+            var size = sectorCount * IsoBlockSize;
+            if (size > uint.MaxValue)
+            {
+                PbpDiagnostics.SetDetailIfEmpty(
+                    $"block 1 of {_isoIndex.Count} (disc {Index}, id {DiscId}) declares {sectorCount:N0} ISO sectors, which overflows the supported image size"
+                );
+                return 0;
+            }
+
+            return (uint)size;
         }
         catch (ArgumentOutOfRangeException)
         {
@@ -315,6 +332,24 @@ public sealed class PbpDiscInfo
     /// <param name="buffer">Buffer to receive the decompressed data (must be at least 16 * IsoBlockSize bytes).</param>
     /// <param name="bytesRead">The number of bytes actually written to the buffer.</param>
     public void ReadBlock(int blockIndex, byte[] buffer, out int bytesRead)
+    {
+        ReadBlockCore(blockIndex, buffer, out bytesRead, allowShortFinalBlock: false);
+    }
+
+    /// <summary>
+    ///     Reads and decompresses one block, optionally permitting a short final block while probing
+    ///     the ISO size from block 1.
+    /// </summary>
+    /// <param name="blockIndex">Zero-based block index.</param>
+    /// <param name="buffer">Destination buffer.</param>
+    /// <param name="bytesRead">Bytes written to the buffer.</param>
+    /// <param name="allowShortFinalBlock">True to accept a short decompressed block during size probing.</param>
+    private void ReadBlockCore(
+        int blockIndex,
+        byte[] buffer,
+        out int bytesRead,
+        bool allowShortFinalBlock
+    )
     {
         if (blockIndex < 0 || blockIndex >= _isoIndex.Count)
             throw new ArgumentOutOfRangeException(nameof(blockIndex));
@@ -357,17 +392,26 @@ public sealed class PbpDiscInfo
 
         _stream.Seek(thisOffset, SeekOrigin.Begin);
 
-        // A full-size block, or any block explicitly flagged as stored/uncompressed, is
-        // copied verbatim; everything else is a deflate (raw, or zlib-wrapped) stream.
-        if (entry.Uncompressed || entry.Length == 16 * IsoBlockSize)
+        // A block explicitly flagged as stored/uncompressed is copied verbatim. Some writers
+        // store a full raw block without setting the bit; those are tried as compressed first
+        // and fall back to raw only when decompression fails.
+        if (entry.Uncompressed)
         {
             // A stored block is exactly one raw 16-sector block (writers pad the last block),
-            // so a zero or oversized length can only be a corrupt index. Accepting the zero
-            // would silently write no data and shift every later block in the image.
+            // so a zero or oversized length can only be a corrupt index. A non-final stored
+            // block must also carry its whole expected length instead of fabricating zeros.
             if (entry.Length is 0 or > 16 * IsoBlockSize)
             {
                 PbpDiagnostics.SetDetail(
                     $"stored block {blockIndex} of {_isoIndex.Count} (disc {Index}, id {DiscId}) declares {entry.Length} bytes; a stored block is 1 to {16 * IsoBlockSize} bytes"
+                );
+                throw new InvalidDataException("Invalid ISO block length in PSAR index.");
+            }
+
+            if (!allowShortFinalBlock && entry.Length < expectedLength)
+            {
+                PbpDiagnostics.SetDetail(
+                    $"stored block {blockIndex} of {_isoIndex.Count} (disc {Index}, id {DiscId}) declares {entry.Length} bytes but must contain {expectedLength}"
                 );
                 throw new InvalidDataException("Invalid ISO block length in PSAR index.");
             }
@@ -401,7 +445,25 @@ public sealed class PbpDiscInfo
                 }
                 try
                 {
-                    bytesRead = DecompressBlock(inBuffer, readLength, buffer, expectedLength);
+                    bytesRead = DecompressBlock(
+                        inBuffer,
+                        readLength,
+                        buffer,
+                        expectedLength,
+                        allowShortFinalBlock
+                    );
+                }
+                catch (Exception)
+                    when (
+                        entry.Length == 16 * IsoBlockSize
+                        && _stream.Length - thisOffset >= entry.Length
+                    )
+                {
+                    // A writer stored a full raw block without setting the stored flag. Try the
+                    // raw bytes before reporting the block as corrupt.
+                    _stream.Seek(thisOffset, SeekOrigin.Begin);
+                    _stream.ReadExactly(buffer, 0, entry.Length);
+                    bytesRead = entry.Length;
                 }
                 catch (Exception ex)
                 {
@@ -532,6 +594,13 @@ public sealed class PbpDiscInfo
 
                 progress?.Invoke(totalWritten);
             }
+
+            if (IsoSize > 0 && totalWritten != IsoSize)
+            {
+                throw new InvalidDataException(
+                    $"the indexed blocks produced {totalWritten:N0} bytes, but the ISO header declares {IsoSize:N0} bytes; the PBP is truncated or its index is corrupt."
+                );
+            }
         }
         finally
         {
@@ -556,6 +625,31 @@ public sealed class PbpDiscInfo
     {
         cuePath ??= Path.ChangeExtension(binPath, ".cue");
 
+        try
+        {
+            if (
+                IsSamePath(binPath, cuePath)
+                || (
+                    _stream is FileStream sourceFile
+                    && (IsSamePath(binPath, sourceFile.Name) || IsSamePath(cuePath, sourceFile.Name))
+                )
+            )
+            {
+                PbpDiagnostics.SetDetail(
+                    $"the output paths '{binPath}' and '{cuePath}' must be different from each other and from the input PBP file"
+                );
+                return PbpError.IoError;
+            }
+        }
+        catch (Exception ex)
+            when (ex is ArgumentException or NotSupportedException or PathTooLongException
+                or IOException or System.Security.SecurityException
+            )
+        {
+            PbpDiagnostics.SetDetail($"invalid output path: {ex.Message}");
+            return PbpError.IoError;
+        }
+
         var extractError = PbpError.None;
         try
         {
@@ -567,10 +661,18 @@ public sealed class PbpDiscInfo
             // The index points past the end of the file: the download is truncated or incomplete.
             extractError = PbpError.TruncatedPsar;
         }
+        catch (ArgumentOutOfRangeException)
+        {
+            // Corrupt index entry (block or length out of range).
+            extractError = PbpError.CorruptFile;
+        }
+        catch (NotSupportedException)
+        {
+            // A corrupt block inflated beyond the fixed output buffer capacity.
+            extractError = PbpError.CorruptFile;
+        }
         catch (Exception ex)
-            when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                or NotSupportedException
-            )
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             PbpDiagnostics.SetDetail(
                 $"I/O error while extracting disc {Index} to '{binPath}': {ex.Message}"
@@ -590,16 +692,6 @@ public sealed class PbpDiscInfo
         {
             // Corrupt deflate stream surfaced as a raw array error by the Inflater.
             extractError = PbpError.DecompressionError;
-        }
-        catch (NotSupportedException)
-        {
-            // A corrupt block inflated beyond the fixed output buffer capacity.
-            extractError = PbpError.CorruptFile;
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            // Corrupt index entry (block or length out of range).
-            extractError = PbpError.CorruptFile;
         }
         catch (OperationCanceledException)
         {
@@ -628,6 +720,23 @@ public sealed class PbpDiscInfo
         }
 
         return PbpError.None;
+    }
+
+    /// <summary>Returns true when two paths resolve to the same file location.</summary>
+    /// <param name="first">First path.</param>
+    /// <param name="second">Second path.</param>
+    /// <returns>True when both paths resolve to the same location.</returns>
+    private static bool IsSamePath(string first, string second)
+    {
+        var comparison =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        return string.Equals(
+            Path.GetFullPath(first),
+            Path.GetFullPath(second),
+            comparison
+        );
     }
 
     /// <summary>
@@ -665,6 +774,7 @@ public sealed class PbpDiscInfo
     /// <param name="output">The buffer that receives the decompressed data.</param>
     /// <param name="expectedLength">The number of bytes this block must produce (a full 16-sector
     /// block, or the shorter length of the final block).</param>
+    /// <param name="allowShortFinalBlock">True when probing the ISO size and a short block is allowed.</param>
     /// <returns>The number of bytes written to <paramref name="output" />.</returns>
     /// <exception cref="InvalidDataException">
     ///     Thrown when the block cannot be inflated as either raw deflate or a zlib stream.
@@ -673,7 +783,8 @@ public sealed class PbpDiscInfo
         byte[] compressed,
         int compressedLength,
         byte[] output,
-        int expectedLength
+        int expectedLength,
+        bool allowShortFinalBlock = false
     )
     {
         if (
@@ -683,6 +794,7 @@ public sealed class PbpDiscInfo
                 output,
                 expectedLength,
                 noHeader: true,
+                allowShortFinalBlock,
                 out var size,
                 out var rawFailure
             )
@@ -698,6 +810,7 @@ public sealed class PbpDiscInfo
                 output,
                 expectedLength,
                 noHeader: false,
+                allowShortFinalBlock,
                 out size,
                 out zlibFailure
             )
@@ -706,9 +819,18 @@ public sealed class PbpDiscInfo
 
         // Some valid streams trip SharpZipLib's inflater (its state machine is stricter than
         // zlib's) even though the data is complete. Retry with the .NET zlib implementation:
-        // it accepts a few stream shapes SharpZipLib rejects, and a block is only accepted when
-        // it produces exactly the expected output length.
-        if (TrySystemInflate(compressed, compressedLength, output, expectedLength, noHeader: true, out size))
+        // it accepts a few stream shapes SharpZipLib rejects, and a block is only
+        // accepted when it produces the expected output length.
+        if (
+            TrySystemInflate(
+                compressed,
+                compressedLength,
+                output,
+                expectedLength,
+                noHeader: true,
+                out size
+            )
+        )
             return size;
 
         if (
@@ -790,6 +912,7 @@ public sealed class PbpDiscInfo
     /// <param name="output">The buffer that receives the decompressed data.</param>
     /// <param name="expectedLength">The number of bytes this block must produce.</param>
     /// <param name="noHeader">True for raw deflate, false for a zlib-wrapped stream.</param>
+    /// <param name="allowShortFinalBlock">True when a short decompressed block is acceptable during probing.</param>
     /// <param name="size">The number of bytes written when inflation succeeds.</param>
     /// <param name="error">The failure message when inflation fails.</param>
     /// <returns><see langword="true" /> when the block inflated.</returns>
@@ -799,13 +922,21 @@ public sealed class PbpDiscInfo
         byte[] output,
         int expectedLength,
         bool noHeader,
+        bool allowShortFinalBlock,
         out int size,
         out string error
     )
     {
         try
         {
-            size = Inflate(compressed, compressedLength, output, expectedLength, noHeader);
+            size = Inflate(
+                compressed,
+                compressedLength,
+                output,
+                expectedLength,
+                noHeader,
+                allowShortFinalBlock
+            );
             error = string.Empty;
             return true;
         }
@@ -829,13 +960,15 @@ public sealed class PbpDiscInfo
     /// <param name="output">The buffer that receives the decompressed data.</param>
     /// <param name="expectedLength">The number of bytes this block must produce.</param>
     /// <param name="noHeader">True for raw deflate, false for a zlib-wrapped stream.</param>
+    /// <param name="allowShortFinalBlock">True when a short decompressed block is acceptable during probing.</param>
     /// <returns>The number of bytes written to <paramref name="output" />.</returns>
     private static int Inflate(
         byte[] compressed,
         int compressedLength,
         byte[] output,
         int expectedLength,
-        bool noHeader
+        bool noHeader,
+        bool allowShortFinalBlock = false
     )
     {
         var inflater = new Inflater(noHeader);
@@ -863,6 +996,9 @@ public sealed class PbpDiscInfo
 
             if (inflater.IsNeedingDictionary)
                 throw new InvalidDataException("the deflate stream needs a preset dictionary.");
+
+            if (allowShortFinalBlock && written > 0 && inflater.IsFinished)
+                return written;
 
             throw new InvalidDataException(
                 $"the deflate stream produced only {written:N0} of {expectedLength:N0} bytes."

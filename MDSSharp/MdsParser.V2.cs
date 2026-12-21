@@ -122,7 +122,12 @@ public static partial class MdsParser
         for (var session = 0; session < sessionCount; session++)
         {
             var sessionBase = sessionBlockOffset + (long)session * V2SessionBlockSize;
-            if (sessionBase < 0 || sessionBase + V2SessionBlockSize > bytes.Length) break;
+            if (sessionBase < 0 || sessionBase + V2SessionBlockSize > bytes.Length)
+            {
+                throw new InvalidDataException(
+                    $"The MDS v2 descriptor declares {sessionCount} sessions but its session table is truncated; the file is corrupt or incomplete."
+                );
+            }
 
             var trackCount = bytes[sessionBase + V2SessionTrackCountOffset];
             var trackBlockOffset = (long)
@@ -133,7 +138,12 @@ public static partial class MdsParser
             for (var track = 0; track < trackCount; track++)
             {
                 var trackBase = trackBlockOffset + (long)track * V2TrackBlockSize;
-                if (trackBase < 0 || trackBase + V2TrackBlockSize > bytes.Length) break;
+                if (trackBase < 0 || trackBase + V2TrackBlockSize > bytes.Length)
+                {
+                    throw new InvalidDataException(
+                        $"The MDS v2 descriptor declares {trackCount} tracks in session {session + 1} but its track table is truncated; the file is corrupt or incomplete."
+                    );
+                }
 
                 var modeByte = bytes[trackBase + V2TrackModeOffset];
                 var sectorType = (byte)(modeByte & V2SectorTypeMask);

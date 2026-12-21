@@ -422,6 +422,24 @@ public class MdsTests : IDisposable
     }
 
     [Fact]
+    public async Task StripReportsAMissingSourceInsteadOfThrowing()
+    {
+        var source = Path.Join(_tempDir, "missing.mdf");
+        var destination = Path.Join(_tempDir, "missing-stripped.bin");
+
+        var failure = await MdsInputPreparer.StripSubchannelAsync(
+            source,
+            destination,
+            2448,
+            CancellationToken.None
+        );
+
+        Assert.NotNull(failure);
+        Assert.Contains("could not be read", failure, StringComparison.Ordinal);
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
     public async Task TruncatedSubchannelImageIsRejectedWithTheDeclaredSectorSize()
     {
         // A single 2448-byte track whose file is short: the message must name the size and tell the

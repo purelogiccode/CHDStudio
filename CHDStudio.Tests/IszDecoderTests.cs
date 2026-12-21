@@ -852,6 +852,126 @@ public class IszDecoderTests : IDisposable
     }
 
     [Fact]
+    public void PartNamingPreservesOriginalExtensionAndPartCase()
+    {
+        var first = Path.Combine(_tempDir, "game.PART01.ISZ");
+
+        Assert.Equal(
+            Path.Combine(_tempDir, "game.PART02.ISZ"),
+            IszDecoder.GetSegmentPath(first, 1)
+        );
+        Assert.Equal(
+            Path.Combine(_tempDir, "game.I01"),
+            IszDecoder.GetSegmentPath(Path.Combine(_tempDir, "game.ISZ"), 1)
+        );
+    }
+
+    [Fact]
+    public async Task ChunkDataStartingInsideTheChunkTableIsRejected()
+    {
+        var image = BuildImage(8);
+        var iszPath = Path.Combine(_tempDir, "overlap.isz");
+        IszImageBuilder.WriteSingle(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiData
+        );
+        var bytes = await File.ReadAllBytesAsync(iszPath);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            bytes.AsSpan(43, 4),
+            IszImageBuilder.HeaderLength
+        );
+        await File.WriteAllBytesAsync(iszPath, bytes);
+
+        var outputPath = Path.Combine(_tempDir, "overlap.iso");
+        var result = await IszDecoder.DecodeAsync(
+            iszPath,
+            outputPath,
+            Log,
+            CancellationToken.None
+        );
+
+        Assert.False(result.Success);
+        Assert.Contains(
+            "overlap",
+            result.FailureReason ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.False(File.Exists(outputPath));
+    }
+
+    [Fact]
+    public async Task OutputPathMayNotAliasTheInputIsz()
+    {
+        var image = BuildImage(8);
+        var iszPath = Path.Combine(_tempDir, "alias.isz");
+        IszImageBuilder.WriteSingle(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiData
+        );
+        var original = await File.ReadAllBytesAsync(iszPath);
+
+        var result = await IszDecoder.DecodeAsync(
+            iszPath,
+            iszPath,
+            Log,
+            CancellationToken.None
+        );
+
+        Assert.False(result.Success);
+        Assert.Contains(
+            "different",
+            result.FailureReason ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.Equal(original, await File.ReadAllBytesAsync(iszPath));
+    }
+
+    [Fact]
+    public async Task ASegmentDeclaringTheWrongSegmentNumberIsRejected()
+    {
+        var image = BuildImage(8);
+        var iszPath = Path.Combine(_tempDir, "wrongsegment.isz");
+        IszImageBuilder.WriteSplit(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiData,
+            splitAfterBytes: 4096
+        );
+
+        var secondPath = IszImageBuilder.GetSecondSegmentPath(iszPath);
+        var second = await File.ReadAllBytesAsync(secondPath);
+        second[34] = 5;
+        await File.WriteAllBytesAsync(secondPath, second);
+
+        var outputPath = Path.Combine(_tempDir, "wrongsegment.iso");
+        var result = await IszDecoder.DecodeAsync(
+            iszPath,
+            outputPath,
+            Log,
+            CancellationToken.None
+        );
+
+        Assert.False(result.Success);
+        Assert.Contains(
+            "segment number",
+            result.FailureReason ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.False(File.Exists(outputPath));
+    }
+
+    [Fact]
     public async Task HeaderReadOnANonIszReturnsNull()
     {
         var path = Path.Combine(_tempDir, "plain.bin");

@@ -114,6 +114,8 @@ internal static class SelectedInputMover
                 // so those files stay put rather than being flattened next to the descriptor.
                 var inputDirectory = Path.GetDirectoryName(Path.GetFullPath(input))
                     ?? Path.GetFullPath(input);
+                var descriptorText = await ReadDescriptorTextAsync(input, token)
+                    .ConfigureAwait(false);
                 var relativeSources = new List<(string Source, string Relative)>();
                 foreach (var source in sources)
                 {
@@ -125,6 +127,18 @@ internal static class SelectedInputMover
                     {
                         log(
                             $" Note: '{Path.GetFileName(source)}' is referenced by an absolute path and stays in place."
+                        );
+                        continue;
+                    }
+
+                    if (
+                        descriptorText is not null
+                        && !PathComparer.Equals(source, input)
+                        && ReferencesAbsolutePath(descriptorText, source)
+                    )
+                    {
+                        log(
+                            $" Note: '{Path.GetFileName(source)}' is referenced by an absolute path in {Path.GetFileName(input)} and stays in place."
                         );
                         continue;
                     }
@@ -287,6 +301,73 @@ internal static class SelectedInputMover
             await RollbackAsync(completed, logError).ConfigureAwait(false);
             throw;
         }
+        catch (Exception)
+        {
+            // Any other failure after part of the set moved must be rolled back too.
+            await RollbackAsync(completed, logError).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     Reads descriptor text when the input is a text descriptor, so absolute references can
+    ///     be recognized and their targets left in place.
+    /// </summary>
+    /// <param name="input">Primary input path.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The descriptor text, or null for binary inputs or when it cannot be read.</returns>
+    private static async Task<string?> ReadDescriptorTextAsync(
+        string input,
+        CancellationToken token
+    )
+    {
+        var extension = Path.GetExtension(input);
+        if (
+            !extension.Equals(FileExtensions.Cue, StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(FileExtensions.Gdi, StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(FileExtensions.Toc, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return null;
+        }
+
+        try
+        {
+            return await File.ReadAllTextAsync(input, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Returns true when descriptor text mentions the full path of <paramref name="source" />.</summary>
+    /// <param name="descriptorText">Descriptor file content.</param>
+    /// <param name="source">Referenced file path.</param>
+    /// <returns>True when the absolute path appears in the descriptor text.</returns>
+    private static bool ReferencesAbsolutePath(string descriptorText, string source)
+    {
+        var fullPath = Path.GetFullPath(source);
+        if (
+            descriptorText.Contains(
+                fullPath,
+                OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal
+            )
+        )
+        {
+            return true;
+        }
+
+        if (!OperatingSystem.IsWindows()) return false;
+
+        var normalizedText = descriptorText.Replace('/', '\\');
+        return normalizedText.Contains(fullPath, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Puts the files moved so far back where they came from, newest first.</summary>
@@ -430,7 +511,13 @@ internal static class SelectedInputMover
         )
         {
             var descriptor = Path.ChangeExtension(input, FileExtensions.Mds);
-            if (File.Exists(descriptor)) companions.Add(descriptor);
+            if (File.Exists(descriptor))
+            {
+                companions.Add(descriptor);
+                companions.AddRange(
+                    await GetCompanionFilesAsync(descriptor, token).ConfigureAwait(false)
+                );
+            }
         }
         else if (
             extension.Equals(FileExtensions.Img, StringComparison.OrdinalIgnoreCase)
@@ -438,7 +525,13 @@ internal static class SelectedInputMover
         )
         {
             var descriptor = Path.ChangeExtension(input, FileExtensions.Ccd);
-            if (File.Exists(descriptor)) companions.Add(descriptor);
+            if (File.Exists(descriptor))
+            {
+                companions.Add(descriptor);
+                companions.AddRange(
+                    await GetCompanionFilesAsync(descriptor, token).ConfigureAwait(false)
+                );
+            }
         }
 
         // A fixed-size descriptor field can leave a NUL terminator on a referenced name; every

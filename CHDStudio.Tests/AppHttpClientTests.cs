@@ -3,6 +3,7 @@ using CHDStudio.Services;
 
 namespace CHDStudio.Tests;
 
+[Collection("AppHttpClient")]
 public class AppHttpClientTests
 {
     [Fact]
@@ -100,3 +101,10 @@ public class AppHttpClientTests
         for (var i = 1; i < 10; i++) Assert.Same(first, clients[i]);
     }
 }
+
+/// <summary>
+///     Keeps the shared <see cref="AppHttpClient" /> lifecycle tests isolated from other test
+///     classes that construct services using the shared client.
+/// </summary>
+[CollectionDefinition("AppHttpClient", DisableParallelization = true)]
+public class AppHttpClientCollection { }

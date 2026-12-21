@@ -15,7 +15,7 @@ namespace CHDStudio.Services;
 internal static class AppHttpClient
 {
     private static readonly Lock Lock = new();
-    private static readonly ILogger Logger = Log.ForContext(typeof(AppHttpClient));
+    private static ILogger Logger => Log.ForContext(typeof(AppHttpClient));
 
     /// <summary>
     ///     Gets the shared singleton <see cref="HttpClient" /> instance. Creates and configures it

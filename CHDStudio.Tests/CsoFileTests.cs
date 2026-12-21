@@ -600,6 +600,93 @@ public class CsoFileTests : IDisposable
         return path;
     }
 
+    [Fact]
+    public void OpenRejectsNonstandardHeaderSize()
+    {
+        var path = Path.Join(_tempDir, "badheadersize.cso");
+        using var ms = new MemoryStream();
+        ms.Write(BitConverter.GetBytes(CsoHeader.MagicValue));
+        ms.Write(BitConverter.GetBytes(25u));
+        ms.Write(BitConverter.GetBytes(2048UL));
+        ms.Write(BitConverter.GetBytes(2048u));
+        ms.WriteByte(1);
+        ms.WriteByte(0);
+        ms.Write(new byte[2]);
+        ms.Write(new byte[8]);
+        File.WriteAllBytes(path, ms.ToArray());
+
+        var error = CsoFile.Open(path, out var cso);
+
+        Assert.Equal(CsoError.InvalidHeader, error);
+        Assert.Null(cso);
+    }
+
+    [Fact]
+    public void ReadBlockRejectsStoredBlockShorterThanDeclared()
+    {
+        var path = WriteSingleBlockCso(1, 2048, new byte[100], stored: true);
+        Assert.Equal(CsoError.None, CsoFile.Open(path, out var cso));
+        Assert.NotNull(cso);
+
+        var buffer = new byte[2048];
+        Assert.Equal(CsoError.CorruptIndex, cso.ReadBlock(0, buffer, out var bytesRead));
+        Assert.Equal(0, bytesRead);
+        cso.Dispose();
+    }
+
+    [Fact]
+    public void ReadBlockAcceptsLz4BlockWithIndexAlignmentPadding()
+    {
+        var raw = new byte[2048];
+        for (var i = 0; i < raw.Length; i++) raw[i] = (byte)(i * 7 + 1);
+        var compressed = Lz4Compress(raw);
+        if (compressed.Length % 2 != 0)
+            compressed = [.. compressed, 0x00];
+
+        const uint blockSize = 2048u;
+        const int indexShift = 1;
+        const uint dataOffset = 24 + 2 * 4;
+        var path = Path.Join(_tempDir, $"lz4padded_{Guid.NewGuid():N}.zso");
+        using (var ms = new MemoryStream())
+        {
+            ms.Write(BitConverter.GetBytes(CsoHeader.ZisoMagicValue));
+            ms.Write(BitConverter.GetBytes(24u));
+            ms.Write(BitConverter.GetBytes((ulong)raw.Length));
+            ms.Write(BitConverter.GetBytes(blockSize));
+            ms.WriteByte(1);
+            ms.WriteByte(indexShift);
+            ms.Write(new byte[2]);
+            ms.Write(BitConverter.GetBytes(dataOffset >> indexShift));
+            ms.Write(BitConverter.GetBytes((dataOffset + (uint)compressed.Length) >> indexShift));
+            ms.Write(compressed);
+            File.WriteAllBytes(path, ms.ToArray());
+        }
+
+        Assert.Equal(CsoError.None, CsoFile.Open(path, out var cso));
+        Assert.NotNull(cso);
+
+        var buffer = new byte[2048];
+        Assert.Equal(CsoError.None, cso.ReadBlock(0, buffer, out var bytesRead));
+        Assert.Equal(2048, bytesRead);
+        Assert.Equal(raw, buffer);
+        cso.Dispose();
+    }
+
+    [Fact]
+    public void ExtractToIsoRejectsSourceAlias()
+    {
+        var path = CreateMinimalCsoFile(1);
+        Assert.Equal(CsoError.None, CsoFile.Open(path, out var cso));
+        Assert.NotNull(cso);
+        var originalLength = new FileInfo(path).Length;
+
+        var error = cso.ExtractToIso(path);
+
+        Assert.Equal(CsoError.IoError, error);
+        Assert.Equal(originalLength, new FileInfo(path).Length);
+        cso.Dispose();
+    }
+
     /// <summary>Writes a single-block CSO whose compressed payload has already been produced.</summary>
     /// <param name="version">CSO format version byte.</param>
     /// <param name="uncompressedSize">Declared uncompressed image size.</param>

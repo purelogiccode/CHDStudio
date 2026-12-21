@@ -20,8 +20,7 @@ internal static class Program
     {
         try
         {
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-            return 0;
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex) when (BugReportService.IsMissingNativeLibrary(ex))
         {

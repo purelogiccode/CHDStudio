@@ -20,12 +20,12 @@ All four values must match, and `WhatsNew.md` must contain a section whose
 heading starts with that exact version:
 
 ```markdown
-## 3.21.4 (2026-12-17)
+## 3.22.0 (2026-12-21)
 ```
 
 `scripts/ci/version.mjs` validates all of this locally and in CI. A release tag
 is `release_<version>` and must match the project version exactly, for example
-`release_3.21.4`.
+`release_3.22.0`.
 
 ## 14.2 Build the runtime bundles
 
@@ -56,7 +56,7 @@ matrix job per RID and a native Linux-extras job. For a local build, publish
 and package a RID with:
 
 ```powershell
-$version = "3.21.4"
+$version = "3.22.0"
 $rid = "win-x64"          # or linux-x64 / osx-arm64
 $tfm = "net11.0-windows"  # net11.0 for Linux/macOS
 
@@ -138,7 +138,7 @@ node scripts/ci/version.mjs
 jb inspectcode --output=InspectCode.log CSharp_CHDStudio.sln
 ```
 
-The full suite must pass (**1,526 tests**: 1,497 unit + 29 integration), and
+The full suite must pass (**1,591 tests**: 1,562 unit + 29 integration), and
 InspectCode must report **zero warnings and zero errors**. The remaining
 InspectCode notes are suggestions, not release blockers. For a Linux bundle,
 extract the `.tar.gz` and confirm `CHDStudio` and `7zz` are executable; for a
@@ -171,8 +171,8 @@ secret; without it the step reports that it skipped the sync.
 After the docs and version files are committed and pushed to `master`:
 
 ```powershell
-git tag release_3.21.4
-git push origin release_3.21.4
+git tag release_3.22.0
+git push origin release_3.22.0
 ```
 
 The `Release` workflow then:
@@ -204,11 +204,17 @@ maintenance pushes; remove the bypass if every change must go through a PR. See
 
 The application checks
 `https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest`, compares
-the release tag with its assembly version, and opens the release page when a
-newer version exists. Keep the tag format `release_<version>` and keep the
-asset names `release_<version>_<rid>.<ext>` (`.zip`, `.tar.gz`, `.dmg`,
-`.AppImage`, `.flatpak`) plus `release_<version>_win-<arch>-setup.exe`; they are
-part of the release contract.
+the release tag with its assembly version, and offers to download, SHA-256
+verify, install and restart for a newer version. `UpdatePackageSelector` maps
+the running platform and install style to the exact asset: Windows installed
+builds (`unins000.exe` present) use `release_<version>_win-<arch>-setup.exe`,
+portable Windows uses the `.zip`, Linux AppImage uses `.AppImage`, portable
+Linux uses `.tar.gz`, and macOS uses `.dmg`; Flatpak and unsupported platforms
+fall back to the release page. Keep the tag format `release_<version>`, keep
+the asset names `release_<version>_<rid>.<ext>` (`.zip`, `.tar.gz`, `.dmg`,
+`.AppImage`, `.flatpak`) plus `release_<version>_win-<arch>-setup.exe`, and keep
+GitHub's asset digests (`sha256:...`) populated: they are part of the release
+contract and are verified after download.
 
 ## 14.7 Post-release checks
 

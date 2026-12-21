@@ -309,7 +309,7 @@
                         Foreground="#8b949e"
                         Margin="0,0,0,4"
                         ToolTip.Tip="Uses NAudio for MP3 audio track decoding on Windows">
-                        <Run Text="Uses " /><Run Text="NAudio" FontWeight="Bold" /><Run Text=" (v3.3.0) for MP3 audio track decoding on Windows (Media Foundation)." />
+                        <Run Text="Uses " /><Run Text="NAudio" FontWeight="Bold" /><Run Text=" (v3.4.0) for MP3 audio track decoding on Windows (Media Foundation)." />
                     </TextBlock>
                     <Button
                         Classes="link"

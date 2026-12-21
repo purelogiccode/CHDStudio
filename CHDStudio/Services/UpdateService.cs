@@ -25,7 +25,7 @@ internal class UpdateService
     private static readonly TimeSpan UpdateCheckTimeout = TimeSpan.FromSeconds(30);
 
     internal UpdateService(string applicationName)
-        : this(applicationName, AppHttpClient.Client)
+        : this(applicationName, UpdateHttpClient.Client)
     {
     }
 
@@ -192,12 +192,14 @@ internal class UpdateService
 
             if (normalizedRemote > normalizedCurrent)
             {
+                // Set the availability status before the prompt so a failure status written by
+                // the prompt handler (for example "Update failed") is not overwritten afterwards.
+                onStatusUpdate($"Update available: v{remoteVersionString}");
+
                 if (ShowUpdatePromptAsync is { } showUpdatePrompt)
                 {
                     await showUpdatePrompt(latestRelease).ConfigureAwait(false);
                 }
-
-                onStatusUpdate($"Update available: v{remoteVersionString}");
             }
             else
             {

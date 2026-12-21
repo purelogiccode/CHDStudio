@@ -119,7 +119,7 @@ A file's extension is the least reliable thing about it. Every input is identifi
 *   **Avalonia Theming**: Modern dark-themed UI powered by [Avalonia](https://avaloniaui.net/) 12.2 with its Fluent theme, a static dark background, rounded corners, and a custom title bar.
 
 ### 🔄 Updates & Stability
-*   **Automatic Updates**: At startup CHD Studio checks GitHub releases and offers to download, SHA-256 verify, install and restart automatically. Windows installers and portable ZIPs, Linux AppImage and tar.gz builds, and macOS DMG builds update themselves; Flatpak and unsupported layouts open the release page.
+*   **Automatic Updates**: At startup CHD Studio checks GitHub releases over strict TLS and offers to download, verify GitHub's required SHA-256 asset digest, install and restart automatically. Windows installers and portable ZIPs, Linux AppImage and tar.gz builds, and macOS DMG builds update themselves; Flatpak and unsupported layouts open the release page.
 *   **Automated Bug Reporting**: Built-in error reporting system helps improve the application by automatically sending crash reports (no personal data collected). Known OS-level issues and user-data conditions (corrupt files, chdman's own failures, stats API rate limits, a missing bundled extractor or damaged AVI) are filtered out automatically, while genuine application defects — including CHDSharp/PBPSharp extraction failures (with debug details) — still reach the developer. Every CHDSharp encoder defect carries compact `[encoder diagnostics: ...]` context (command, input, geometry, codecs, chdman fallback, attempt failures and raw staged CHD header/map fields); recovered defects (compatible-codec or uncompressed retries) are still logged at Warning level and reported with diagnostics rather than downgraded to Information. After a reportable CHDSharp defect, the app asks once per affected input, while the source still exists, whether to upload an opt-in diagnostic sample for the library maintainer. By-design notices, such as skipping a duplicate output, are logged at information level and never leave the app. A safety timer prevents the report throttle from hanging indefinitely on network issues.
 
 ---
@@ -178,8 +178,9 @@ Generated cue sheets reference the disc image where it already lies rather than 
     * [MDSSharp](https://www.nuget.org/packages/MDSSharp) (v1.3.3) - Pure C# Alcohol 120% / Daemon Tools (.mds/.mdf/.mdx) parsing, v2 decryption and cue preparation
     * [ISZSharp](https://www.nuget.org/packages/ISZSharp) (v1.0.5) — Pure C# UltraISO ISZ decompression
     * [SharpCompress](https://github.com/adamhathcock/sharpcompress) (v0.50.12) - Archive extraction, and bzip2 decompression for ISZ images
-    * [NAudio](https://github.com/naudio/NAudio) (v3.3.0) - MP3 audio track decoding on Windows (Media Foundation); Linux and macOS use `ffmpeg` from `PATH`
-    * [Serilog](https://serilog.net/) (v4.4.2) — Structured diagnostic logging
+    * [NAudio](https://github.com/naudio/NAudio) (v3.4.0) - MP3 audio track decoding on Windows (Media Foundation); Linux and macOS use `ffmpeg` from `PATH`
+    * [VideoGameFileSystemParser](https://www.nuget.org/packages/VideoGameFileSystemParser) (v1.4.0) - Console file-system parser used by the CHD Explorer
+    * [Serilog](https://serilog.net/) (v4.4.2) - Structured diagnostic logging
 
 ---
 
@@ -190,7 +191,7 @@ Generated cue sheets reference the disc image where it already lies rather than 
 3.  **Important** (Windows): ensure the tool `.exe` files (including ARM64 variants) remain in the same directory as `CHDStudio.exe`. On Linux and macOS, keep `7zz` next to the app inside the `CHDStudio` folder; nothing else is required because the CHDSharp encoder is built in.
 4.  Launch the application.
 
-Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.21.4_win-x64.zip`, `release_3.21.4_win-x64-setup.exe`, `release_3.21.4_linux-x64.tar.gz` or `release_3.21.4_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`-setup.exe`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
+Each release bundle is named `release_<version>_<rid>.<ext>` (for example `release_3.22.0_win-x64.zip`, `release_3.22.0_win-x64-setup.exe`, `release_3.22.0_linux-x64.tar.gz` or `release_3.22.0_osx-arm64.dmg`) and contains the framework-dependent single-file app, the native Avalonia libraries, the matching `chdman`/7-Zip tools, and this `ReadMe.md`, `LICENSE.txt` and `WhatsNew.md`. The .NET 11 runtime is **not** embedded in the `.zip`/`-setup.exe`/`.tar.gz`/`.dmg` executables. The Linux `.AppImage` and `.flatpak` are self-contained and include the runtime.
 
 Every release bundle (including both Windows setup executables) is built by GitHub Actions and gets a signed build-provenance attestation. Verify a download with the GitHub CLI:
 

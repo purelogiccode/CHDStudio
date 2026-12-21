@@ -291,6 +291,36 @@ internal static class MdxCrypto
 
         var header = new byte[EncryptionHeaderSize];
         Array.Copy(descriptor, offset, header, 0, EncryptionHeaderSize);
+
+        // libMirage first attempts the password-less derivation even when the caller supplied a
+        // password: TAGES-style images decode automatically, and a user password is only needed
+        // for images that actually require one.
+        var keyData = TryDecipherDataHeader(header, password: null);
+        if (keyData is not null) return keyData;
+
+        if (password is not null)
+        {
+            Array.Copy(descriptor, offset, header, 0, EncryptionHeaderSize);
+            keyData = TryDecipherDataHeader(header, password);
+            if (keyData is not null) return keyData;
+        }
+
+        throw new InvalidDataException(
+            password is null
+                ? "the track data is encrypted and no password was supplied (or the image is corrupt)."
+                : "the track data is encrypted and the supplied password is wrong (or the image is corrupt)."
+        );
+    }
+
+    /// <summary>
+    ///     Attempts to decipher a track-data encryption header with one password candidate and
+    ///     validates the resulting magic, key size and key-data checksum.
+    /// </summary>
+    /// <param name="header">Encrypted 512-byte header; deciphered in place.</param>
+    /// <param name="password">Password candidate, or null for the password-less derivation.</param>
+    /// <returns>The decrypted key data, or null when this candidate does not validate.</returns>
+    private static byte[]? TryDecipherDataHeader(byte[] header, string? password)
+    {
         DecipherEncryptionHeader(header, mainHeader: false, password);
 
         var magic = BinaryPrimitives.ReadUInt32LittleEndian(
@@ -305,13 +335,7 @@ internal static class MdxCrypto
         var keyData = header.AsSpan(KeyDataOffset, KeyDataSize);
 
         if (magic != HeaderMagic || keySize != KeyDataSize || Crc32Standard(keyData) != keyDataChecksum)
-        {
-            throw new InvalidDataException(
-                password is null
-                    ? "the track data is encrypted and no password was supplied (or the image is corrupt)."
-                    : "the track data is encrypted and the supplied password is wrong (or the image is corrupt)."
-            );
-        }
+            return null;
 
         return keyData.ToArray();
     }

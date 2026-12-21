@@ -13,7 +13,7 @@ All classes live in `CHDStudio/Services/`. Namespaces are `CHDStudio.Services` u
 
 `internal static class AppHttpClient` (`AppHttpClient.cs:13`)
 
-Thread-safe singleton `HttpClient` used by BugReportService, StatsService, and UpdateService.
+Thread-safe singleton `HttpClient` used by BugReportService, StatsService and DonationService. Update checks and release-asset downloads use the separate strict `UpdateHttpClient` (see UpdateService below), which keeps the operating system's certificate hostname validation and never accepts a name mismatch.
 
 - `internal static HttpClient Client` — double-checked locking; builds a `SocketsHttpHandler` with:
   - TLS 1.2 + TLS 1.3 only (`EnabledSslProtocols`),
@@ -24,6 +24,8 @@ Thread-safe singleton `HttpClient` used by BugReportService, StatsService, and U
   - **name mismatch** (`RemoteCertificateNameMismatch`) → warn ("may be caused by a proxy or firewall intercepting the connection") and **accept**;
   - any other error (expired, revoked, chain) → warn and **reject**.
 - `internal static void Dispose()` — disposes client+handler; the next `Client` access rebuilds them. Called from `App_Exit`.
+
+`UpdateHttpClient` (`UpdateHttpClient.cs`) is a dedicated strict-TLS `HttpClient` for GitHub update checks and asset downloads. It keeps the operating system's certificate validation (including hostname matching), uses TLS 1.2/1.3 and `PooledConnectionLifetime = 10 minutes`, and is disposed with `AppHttpClient` from `App_Exit`. Update downloads additionally require and verify the release asset's GitHub SHA-256 digest; an asset without a digest is refused before any bytes are downloaded.
 
 ---
 
@@ -155,16 +157,16 @@ Checks GitHub for new releases at startup.
   1. GET `AppConfig.PrimaryGitHubApiLatestReleaseUrl` (`https://api.github.com/repos/purelogiccode/CHDStudio/releases/latest`) with a User-Agent. Rate limits (403/429) skip the check entirely because they are per-IP; other failures fall through to error handling.
   2. **403/429** → "GitHub API rate limit exceeded. Skipping update check." — no bug report.
   3. **5xx** → "Update check skipped: GitHub server error." — no bug report.
-  4. Deserialize `GitHubRelease` (`tag_name`, `html_url`, `name`, `body`, `prerelease`, `draft`).
+  4. Deserialize `GitHubRelease` (`tag_name`, `html_url`, `name`, `body`, `prerelease`, `draft`, `assets` including each asset's `name`, `browser_download_url`, `size`, and `digest`).
   5. Skip draft/prerelease/empty tags.
   6. Compare versions (`TryNormalizeVersions` — 4-part versions with `-1` parts normalized to 0; `ParseVersionFromTag` strips prefixes like `v`/`release`/`version` and leading non-digits).
-  7. Newer version -> Dispatcher message box offering automatic installation. `UpdatePackageSelector` selects the platform asset: the Windows setup executable when an Inno Setup `unins000.exe` is beside the app, the Windows portable ZIP otherwise, Linux AppImage when running from an AppImage, Linux `.tar.gz` otherwise, or the macOS `.dmg`; Flatpak and unsupported installations are offered the manual release page instead. On **Yes**, `UpdateInstallerService` downloads the asset from github.com over HTTPS, verifies GitHub's SHA-256 digest when supplied, stages it in a temporary folder, and starts a detached helper that waits for the app to exit, installs or overlays the payload, and restarts the app. Download, verification or installation failures are logged at information/debug level and show the release-page fallback rather than filing a bug report for network conditions.
+  7. Newer version -> Dispatcher message box offering automatic installation. `UpdatePackageSelector` selects the platform asset: the Windows setup executable when an Inno Setup `unins000.exe` is beside the app, the Windows portable ZIP otherwise, Linux AppImage when running from an AppImage, Linux `.tar.gz` otherwise, or the macOS `.dmg`; Flatpak and unsupported installations are offered the manual release page instead. On **Yes**, `UpdateInstallerService` downloads the asset from github.com over HTTPS, requires and verifies GitHub's SHA-256 asset digest, stages it in a temporary folder, and starts a detached helper that waits for the app to exit, installs or overlays the payload, and restarts the app. Download, verification or installation failures are logged at information/debug level and show the release-page fallback rather than filing a bug report for network conditions.
   8. Network/SSL errors → logged, no bug report. HTTP errors with a status code and generic exceptions → logged **and** reported via `onBugReport`.
 - `TryNormalizeVersions` / `ParseVersionFromTag` are `internal static` and heavily unit-tested.
 
 ### Update installer helpers
 
-`UpdateInstallerService` (`UpdateInstallerService.cs`) downloads and stages release assets and starts the platform helper script. `UpdatePackageSelector` (`UpdatePackageSelector.cs`) maps the detected `UpdatePlatformInfo` to the exact asset name (`release_<version>_<rid>...`) and validates that the download is an HTTPS URL on `github.com`. Prepared updates are staged under `CHDStudio_Update_<guid>` in the temp directory; Windows uses a PowerShell helper (`/VERYSILENT`, `/DIR`, and `/CURRENTUSER` for per-user installs), while Linux and macOS use a `/bin/sh` helper with backup/rollback for overlay updates. Linux AppImages are atomically replaced before the restart helper launches the new file. Helper failures are appended to `%LocalAppData%\CHDStudio\update.log` (or the platform equivalent).
+`UpdateInstallerService` (`UpdateInstallerService.cs`) downloads and stages release assets and starts the platform helper script. `UpdatePackageSelector` (`UpdatePackageSelector.cs`) maps the detected `UpdatePlatformInfo` to the exact asset name (`release_<version>_<rid>...`) and validates that the download is an HTTPS URL on `github.com`. Prepared updates are staged in private `%TEMP%\CHDStudio_Update_<guid>` folders (0700 on Unix) with private helper scripts, and stale update folders left by a crashed run are removed at startup. An update download is exclusive with batch operations and uses its own cancellation token, so Cancel or closing the window stops an in-flight download and cleans up the staged folder. Windows uses a PowerShell helper (`/VERYSILENT`, `/DIR`, and `/CURRENTUSER` for per-user installs), while Linux and macOS use a `/bin/sh` helper with a private `mktemp` backup directory and rollback (including files newly added by the update). Linux AppImages are staged next to the target and atomically moved into place after the app exits, then restarted. Helper failures are appended to `%LocalAppData%\CHDStudio\update.log` (or the platform equivalent).
 
 ---
 

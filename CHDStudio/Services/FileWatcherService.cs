@@ -81,9 +81,10 @@ internal sealed class FileWatcherService : IDisposable
         if (!Directory.Exists(folderPath))
             return;
 
+        FileSystemWatcher? watcher = null;
         try
         {
-            var watcher = new FileSystemWatcher(folderPath)
+            watcher = new FileSystemWatcher(folderPath)
             {
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
@@ -101,13 +102,20 @@ internal sealed class FileWatcherService : IDisposable
             WatchedFolder = folderPath;
             IsWatching = true;
         }
-        catch (ArgumentException)
+        catch (Exception ex)
+            when (ex is ArgumentException
+                or FileNotFoundException
+                or DirectoryNotFoundException
+                or IOException
+                or UnauthorizedAccessException
+                or System.Security.SecurityException
+                or NotSupportedException
+                or PlatformNotSupportedException
+            )
         {
-            // Path is invalid or on an unsupported drive (e.g., network with no share)
-        }
-        catch (FileNotFoundException)
-        {
-            // Drive disconnected during setup
+            watcher?.Dispose();
+            IsWatching = false;
+            WatchedFolder = null;
         }
     }
 
@@ -211,6 +219,8 @@ internal sealed class FileWatcherService : IDisposable
     /// <param name="e">Event data carrying the file path.</param>
     private void OnDeleted(object sender, FileSystemEventArgs e)
     {
+        if (!ReferenceEquals(sender, _watcher)) return;
+
         RecordEvent(e.FullPath, FileWatchEventType.Deleted, null);
     }
 
@@ -219,6 +229,8 @@ internal sealed class FileWatcherService : IDisposable
     /// <param name="e">Event data carrying the old and new paths.</param>
     private void OnRenamed(object sender, RenamedEventArgs e)
     {
+        if (!ReferenceEquals(sender, _watcher)) return;
+
         RecordEvent(e.OldFullPath, FileWatchEventType.RenamedFrom, e.Name);
         RecordEvent(e.FullPath, FileWatchEventType.RenamedTo, e.OldName);
     }
@@ -228,6 +240,8 @@ internal sealed class FileWatcherService : IDisposable
     /// <param name="e">Event data carrying the file path.</param>
     private void OnCreated(object sender, FileSystemEventArgs e)
     {
+        if (!ReferenceEquals(sender, _watcher)) return;
+
         RecordEvent(e.FullPath, FileWatchEventType.Created, null);
     }
 

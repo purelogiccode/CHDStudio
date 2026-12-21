@@ -109,7 +109,8 @@ internal static class SampleUploadService
                 ?? throw new SampleUploadException("The sample service returned an empty upload ticket.");
         }
 
-        if (ticket.PartSizeBytes is < 5 * 1024 * 1024 or > int.MaxValue)
+        const long maxPartSize = 64L * 1024 * 1024;
+        if (ticket.PartSizeBytes is < 5 * 1024 * 1024 || ticket.PartSizeBytes > maxPartSize)
         {
             await TryAbortAsync(baseUrl, ticket.Id, client).ConfigureAwait(false);
             throw new SampleUploadException("The sample service returned an unsupported part size.");
@@ -133,7 +134,9 @@ internal static class SampleUploadService
         }
 
         var parts = new List<PartETagDto>(partCount);
-        var buffer = ArrayPool<byte>.Shared.Rent(partSize);
+        var buffer = ArrayPool<byte>.Shared.Rent(
+            (int)Math.Min(partSize, fileInfo.Length)
+        );
         using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         try

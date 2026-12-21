@@ -5,6 +5,42 @@ nav_order: 16
 
 # What's New
 
+## 3.22.0 (2026-12-21)
+
+### Automatic updates
+
+*   **Automatic update downloads are hardened.** Update checks and asset downloads use a dedicated strict-TLS `UpdateHttpClient` that keeps the operating system's certificate hostname validation (the tolerant `AppHttpClient` remains for the other APIs). The GitHub release asset's `sha256:` digest is now required and verified before installing; an asset without a digest is refused. Prepared updates are staged in private temp folders with private helper scripts, AppImage replacements are staged next to the target and moved into place after exit, and POSIX overlay updates use a private `mktemp` backup directory that rolls back both replaced and newly added files.
+*   **Update cancellation and UI state are safe.** An update download owns its own cancellation source and disables the window's controls while running, so Cancel or closing the window stops preparation, cleans up the staged update, and restores the UI. A failure or cancellation can no longer overwrite the final status message, and stale `CHDStudio_Update_*` folders left by an interrupted run are removed at startup.
+*   **AppImage detection is stricter.** An AppImage is recognized only when `APPIMAGE` exists, `APPDIR` exists, and the running executable lives inside `APPDIR`, preventing a stray environment variable from selecting AppImage replacement mode.
+
+### Conversion and extraction fixes
+
+*   **Numbered split archives convert every disc and delete all volumes together.** `.zip.001`/`.7z.001`/renamed `.001` archive sets are extracted once, every supported disc inside is converted with its own output name, proper dependency validation and raw-CD cue staging, and all volumes are deleted only after every conversion succeeds. Multi-part `.rar` sets likewise delete all of their volumes only after success.
+*   **Archived raw CD images are staged through a generated cue.** Raw 2352-byte `.bin`/`.img` images extracted from archives now get the same raw-CD detection and cue staging as loose files, instead of being handed to `createdvd`/`createhd` by extension.
+*   **Temp-copy retry preserves the companion cue.** When a direct conversion of a `.bin`/`.img` with a sibling `.cue` fails, the retry copies and converts the cue set instead of copying only the bare image and risking a bogus HDD/DVD CHD that would then delete the original.
+*   **GDI paths with non-ASCII or overlong names are no longer broken by partial staging.** The `.gdi` descriptor is left in place so the built-in CHDSharp encoder can still read the complete original track set after `chdman` declines the unsafe path, rather than copying only the descriptor to temp.
+*   **Solid failures and partial track extraction are safer.** Track extraction rolls back files already moved when a later track fails or is cancelled, checks that each move really produced its destination, preserves I/O error types for disk-full/permission diagnostics instead of wrapping them as decoder failures, and the verification batch skips files that disappeared after the scan. Moving verified files no longer silently overwrites an existing success/failed copy; it chooses a free suffixed name instead, and cancellation propagates instead of being logged as a bug.
+*   **Delta and recompression output safety.** Delta conversion refuses an output path that would overwrite the selected parent CHD, and recompression detects destination collisions (including same-file output folders) before writing or deleting the source.
+*   **Raw companion filtering is exact.** `InputFileFilter` now suppresses a data file only when a CloneCD `.ccd` shares its image name or when a cue/gdi/toc parser confirms the exact full path is referenced; same-named unrelated images and substring matches (e.g. `barfoo.bin` vs `foo.bin`) stay in the batch.
+*   **Selected input moves are safer.** Moves roll back on any failure, pick up the rest of a CloneCD or MDS set when an image is selected, and leave same-volume absolutely referenced files in place with a note instead of moving them away from a cue/gdi/toc that still points at the old absolute path.
+*   **Process cleanup is scoped to the app folder.** Leftover `chdman`/7-Zip processes are killed only when their executable lives under this application's own directory, not unrelated processes elsewhere on the machine.
+*   **CHDSharp extraction fallback and probes are reliable.** A CHDSharp open failure now enters the `chdman` fallback path, the `chdman` helper waits for output handlers to drain, fallback extraction verifies that every expected file was produced, GDI output is rejected for `chdman`, and a failed CPU-compatibility probe disables `chdman` for the rest of the batch.
+
+### Library fixes (CCDSharp, CSOSharp, ISZSharp, MDSSharp, PBPSharp)
+
+*   **CCDSharp:** relative/bare CCD paths resolve their companion `.img` correctly, overflowing session INDEX arithmetic is rejected, `IsoWriter` rejects an output path aliasing the source image and validates data-track index/range, and `CueBinWriter` rejects an output cue or copied bin path that would overwrite the source image, descriptor or the other output.
+*   **CSOSharp:** headers must carry the standard 24-byte size; stored blocks shorter than expected are rejected; `ReadBlock` validates buffer arguments; `ExtractToIso` rejects an output aliasing the source and maps invalid paths to `IoError`; LZ4 blocks with arbitrary index-alignment padding are probed across the full alignment range; deflate/zlib blocks prefer the zlib wrapper when its header validates.
+*   **ISZSharp:** header size, data offset, chunk-table and segment-table offsets must lie outside the header and tables (overlaps and truncated extents are rejected); segment entries, ordering, chunk totals and segment numbers are validated; segment paths preserve `.part`/extension and `.iNN` case; output aliasing the ISZ or any segment is rejected; cleanup deletes the destination only when this decode created it; short non-final stored/zero chunks are rejected.
+*   **MDSSharp:** bare relative paths resolve against the descriptor folder; truncated session/track tables throw; password-less MDX derivation is tried before a supplied password; cooked-CD descriptors still go through pregap classification and `INDEX 00` planning; `StripSubchannelAsync` validates sector sizes, aliases, missing/invalid sources and deletes only partial outputs it created; `JoinAsync` validates parts and aliases and removes partial output; pregap-padded images clean up partial output on cancellation/failure.
+*   **PBPSharp:** PBP header offsets are parsed unsigned and widened safely; truncated SFO entries are preserved; multi-disc PBPs with no non-zero disc positions are rejected; ISO-size probing reads at least 108 bytes from block 1, checks size overflow, accepts a short final block only from a cleanly finished stream; stored blocks must carry their expected bytes; extraction verifies the final output size, rejects output aliasing the PBP or each other, and maps corrupt index/decode errors consistently.
+*   **Shared path guards:** all new output/source alias checks treat Windows and default macOS file systems as case-insensitive, and crash-prone path normalization is handled inside error mapping.
+
+### Maintenance and documentation
+
+*   **Release/CI tooling:** `scripts/ci/version.mjs` now also enforces that `docs/WhatsNew.md` is byte-identical to `WhatsNew.md`; the wiki sync skips `WhatsNew.md` in the generic docs loop; the Release workflow checks the wrong-architecture tools are absent and uses fixed-string `grep -Fxq` checks.
+*   **Documentation** refreshed for 3.22.0: `ReadMe.md`, `SECURITY.md`, `docs/` (including application-data, release, security/quality, testing and services pages) and the About dependency list.
+*   **Tests and verification:** 1,591 tests pass (1,562 unit, including 33 headless UI tests, plus 29 integration-tagged tests); JetBrains InspectCode reports zero warnings and zero errors (notes only), and CodeQL/Code Quality run on the release commit.
+
 ## 3.21.4 (2026-12-17)
 
 ### Startup and input-validation fixes

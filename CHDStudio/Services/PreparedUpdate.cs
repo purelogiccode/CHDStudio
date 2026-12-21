@@ -27,6 +27,12 @@ internal sealed class PreparedUpdate
     /// <summary>Gets the downloaded installer path for Windows setup updates, or null.</summary>
     internal string? InstallerPath { get; init; }
 
+    /// <summary>
+    ///     Gets the staged replacement file next to the target for AppImage updates, or null. The
+    ///     helper moves it into place after the application exits.
+    /// </summary>
+    internal string? StagedReplacementPath { get; init; }
+
     /// <summary>Gets a value indicating whether the Windows installer should install per-user.</summary>
     internal bool IsPerUserInstall { get; init; }
 }

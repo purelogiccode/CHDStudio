@@ -74,17 +74,11 @@ internal class BugReportApiSink : ILogEventSink
 
             _isSending = 1;
             generation = ++_sendGeneration;
-            RememberMessage(message, now);
         }
 
         // Use a 10-second timeout so a hung HTTP call doesn't permanently block
         // subsequent bug reports. The flag is always reset in the continuation.
-        _ = _bugReportService
-            .SendBugReportAsync(message, ex)
-            .ContinueWith(
-                _ => ClearSendingFlag(generation),
-                TaskContinuationOptions.ExecuteSynchronously
-            );
+        _ = SendAndRememberAsync(message, ex, generation);
 
         // Safety net: clear the flag after 12 seconds even if SendBugReportAsync
         // never completes (e.g. TCP connection hang). Task.Delay is deliberately
@@ -94,6 +88,32 @@ internal class BugReportApiSink : ILogEventSink
                 _ => ClearSendingFlag(generation),
                 TaskContinuationOptions.ExecuteSynchronously
             );
+    }
+
+    /// <summary>
+    ///     Sends one report and records its message in the duplicate window only when the API
+    ///     accepted it, so a failed network attempt does not suppress the retry for ten minutes.
+    /// </summary>
+    /// <param name="message">The rendered log message.</param>
+    /// <param name="ex">Optional exception attached to the report.</param>
+    /// <param name="generation">Generation of this send.</param>
+    /// <returns>A task that completes after the flag is cleared.</returns>
+    private async Task SendAndRememberAsync(string message, Exception? ex, int generation)
+    {
+        try
+        {
+            if (await _bugReportService.SendBugReportAsync(message, ex).ConfigureAwait(false))
+            {
+                lock (DedupeLock)
+                {
+                    RememberMessage(message, DateTimeOffset.UtcNow);
+                }
+            }
+        }
+        finally
+        {
+            ClearSendingFlag(generation);
+        }
     }
 
     /// <summary>

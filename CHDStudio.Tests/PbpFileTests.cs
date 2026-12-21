@@ -577,6 +577,44 @@ public class PbpFileTests : IDisposable
         }
     }
 
+    [Fact]
+    public void OpenMultiDiscPbpWithAllZeroDiscPositionsReturnsInvalidPsar()
+    {
+        var path = Path.Combine(_tempDir, $"zeropositions_{Guid.NewGuid():N}.pbp");
+        new PbpTestFileBuilder()
+            .WithPopFeStyleTitleHeader()
+            .AsMultiDisc()
+            .BuildTo(path);
+
+        var error = PbpFile.Open(path, out var pbp);
+
+        Assert.Equal(PbpError.InvalidPsarHeader, error);
+        Assert.Null(pbp);
+    }
+
+    [Fact]
+    public void ExtractToBinCueRejectsOutputsThatAliasThePbpOrEachOther()
+    {
+        var path = Path.Combine(_tempDir, $"alias_{Guid.NewGuid():N}.pbp");
+        new PbpTestFileBuilder().BuildTo(path);
+        var original = File.ReadAllBytes(path);
+
+        Assert.Equal(PbpError.None, PbpFile.Open(path, out var pbp));
+        Assert.NotNull(pbp);
+
+        using (pbp)
+        {
+            var samePathResult = pbp.Discs[0].ExtractToBinCue(path);
+            Assert.Equal(PbpError.IoError, samePathResult);
+            Assert.Equal(original, File.ReadAllBytes(path));
+
+            var binPath = Path.Combine(_tempDir, $"samecue_{Guid.NewGuid():N}.bin");
+            var sameCueResult = pbp.Discs[0].ExtractToBinCue(binPath, binPath);
+            Assert.Equal(PbpError.IoError, sameCueResult);
+            Assert.False(File.Exists(binPath));
+        }
+    }
+
     private static void WriteStandardPbpHeader(
         Stream ms,
         int sfoOffset = 0x28,

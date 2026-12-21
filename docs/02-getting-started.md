@@ -70,14 +70,16 @@ The solution contains seven projects:
 | Package | Version | Purpose |
 |---------|---------|---------|
 | CHDSharp | 1.7.8 | Pure C# CHD reading, verification, extraction, and creation (chdman byte-identical output) |
-| Avalonia (+ Desktop, Fluent theme, DataGrid) | 12.2.2 | Cross-platform Fluent Design UI framework and controls |
+| Avalonia (Desktop, Fluent theme, Fonts.Inter) | 12.2.2 | Cross-platform Fluent Design UI framework and controls |
+| Avalonia.Controls.DataGrid | 12.1.2 | Data grid control used by the file lists |
 | SharpCompress | 0.50.12 | Archive extraction (7z/rar), and bzip2 decompression for ISZ chunks |
-| NAudio | 3.3.0 | MP3 decoding via Media Foundation |
+| NAudio | 3.4.0 | MP3 decoding via Media Foundation (Windows target) |
+| VideoGameFileSystemParser | 1.4.0 | Console file-system parsers used by CHD Explorer |
 | Serilog | 4.4.2 | Structured logging |
 | Serilog.Sinks.File | 8.0.0 | Rolling file logs |
 | Serilog.Sinks.Debug | 3.0.1 | Debugger sink |
-| SharpZipLib | 1.4.2 | Reference-compatible inflater for PBP PSAR blocks (via PBPSharp) |
-| Meziantou.Analyzer | 3.0.357 | Roslyn analyzers (build-time only) |
+| SharpZipLib | 1.4.2 | Reference-compatible inflater for PBP PSAR and CSO deflate blocks |
+| Meziantou.Analyzer | 3.0.359 | Roslyn analyzers (build-time only) |
 | Roslynator.Analyzers | 5.1.0 | Roslyn analyzers (build-time only) |
 
 ---

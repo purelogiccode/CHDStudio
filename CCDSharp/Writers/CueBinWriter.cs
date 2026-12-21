@@ -105,16 +105,27 @@ internal static class CueBinWriter
         // leave a full disc-sized .bin behind before failing.
         ValidateTracks(disc);
 
-        var cueDir = Path.GetDirectoryName(outputCuePath);
+        var fullCuePath = Path.GetFullPath(outputCuePath);
+        var cueDir = Path.GetDirectoryName(fullCuePath);
         if (string.IsNullOrEmpty(cueDir)) cueDir = ".";
+        if (
+            PathsEqual(fullCuePath, disc.ImgFilePath)
+            || (disc.FilePath is not null && PathsEqual(fullCuePath, disc.FilePath))
+        )
+        {
+            throw new InvalidOperationException(
+                "The output cue path must be different from the input image and descriptor."
+            );
+        }
+
         string binFileName;
+        string? copyDestination = null;
 
         if (copyBinFile)
         {
             // Copy .img to .bin next to the .cue file
-            binFileName = Path.GetFileNameWithoutExtension(outputCuePath) + ".bin";
-            var binPath = Path.Combine(cueDir, binFileName);
-            CopyWithRetry(disc.ImgFilePath, binPath);
+            binFileName = Path.GetFileNameWithoutExtension(fullCuePath) + ".bin";
+            copyDestination = Path.Combine(cueDir, binFileName);
         }
         else
         {
@@ -127,8 +138,25 @@ internal static class CueBinWriter
             if (Path.IsPathRooted(binFileName))
             {
                 binFileName = Path.GetFileName(disc.ImgFilePath);
-                CopyWithRetry(disc.ImgFilePath, Path.Combine(cueDir, binFileName));
+                copyDestination = Path.Combine(cueDir, binFileName);
             }
+        }
+
+        if (copyDestination is not null)
+        {
+            var fullCopyDestination = Path.GetFullPath(copyDestination);
+            if (
+                PathsEqual(fullCopyDestination, fullCuePath)
+                || PathsEqual(fullCopyDestination, disc.ImgFilePath)
+                || (disc.FilePath is not null && PathsEqual(fullCopyDestination, disc.FilePath))
+            )
+            {
+                throw new InvalidOperationException(
+                    "The copied bin path must be different from the output cue, input image and descriptor."
+                );
+            }
+
+            CopyWithRetry(disc.ImgFilePath, copyDestination);
         }
 
         // Generate and write the CUE sheet. The encoding must not emit a BOM: chdman's cue parser
@@ -137,6 +165,23 @@ internal static class CueBinWriter
         File.WriteAllText(outputCuePath, cueContent, new UTF8Encoding(false));
 
         return outputCuePath;
+    }
+
+    /// <summary>Returns whether two paths resolve to the same location.</summary>
+    /// <param name="first">First path.</param>
+    /// <param name="second">Second path.</param>
+    /// <returns>True when both paths resolve to the same file location.</returns>
+    private static bool PathsEqual(string first, string second)
+    {
+        var comparison =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        return string.Equals(
+            Path.GetFullPath(first),
+            Path.GetFullPath(second),
+            comparison
+        );
     }
 
     /// <summary>

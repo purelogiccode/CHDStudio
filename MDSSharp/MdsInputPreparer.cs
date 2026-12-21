@@ -109,17 +109,8 @@ public static class MdsInputPreparer
             );
         }
 
-        if (disc.IsCookedCd && !disc.NeedsSubchannelStrip)
-        {
-            onLog?.Invoke(
-                $" {Path.GetFileName(disc.MdsPath)} describes {MdsDisc.CookedSectorSize}-byte CD sectors; writing a cue for the cooked tracks."
-            );
-            var cookedReference = await ReferenceOrCopyAsync(dataFilePath, workDir, onLog, token)
-                .ConfigureAwait(false);
-            var cookedCue = await WriteCueAsync(disc, workDir, cookedReference, token)
-                .ConfigureAwait(false);
-            return Result.Cue(cookedCue);
-        }
+        // A descriptor with cooked 2048-byte sectors still goes through pregap classification
+        // below: skipping straight to a cue would ignore any pregap the descriptor records.
 
         var unsupportedTrack = disc.Tracks.FirstOrDefault(static t =>
             !IsSupportedSectorSize(t.SectorSize)
@@ -147,7 +138,9 @@ public static class MdsInputPreparer
                 .Values.Where(static p => p.Representable && !p.PregapInFile)
                 .Sum(static p => p.Track.PregapSectors);
         var index00Tracks = perTrackPregaps is null
-            ? disc.Tracks.Where(IsRepresentablePregap).Select(static t => t.Number).ToHashSet()
+            ? pregapPlan is PregapPlan.PregapsInFile or PregapPlan.Padding
+                ? disc.Tracks.Where(IsRepresentablePregap).Select(static t => t.Number).ToHashSet()
+                : null
             : GetIndex00Tracks(perTrackPregaps);
 
         if (missingPregaps > 0)
@@ -510,26 +503,30 @@ public static class MdsInputPreparer
         var readBuffer = new byte[maxSourceSector * StripChunkSectors];
         var writeBuffer = new byte[maxOutputSector * StripChunkSectors];
         var pregapBuffer = new byte[maxOutputSector * StripChunkSectors];
-
-        await using var input = new FileStream(
-            sourcePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite,
-            readBuffer.Length,
-            true
-        );
-        await using var output = new FileStream(
-            destinationPath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            writeBuffer.Length,
-            true
-        );
-
-        foreach (var track in disc.Tracks)
+        var outputOpened = false;
+        var succeeded = false;
+        try
         {
+            await using var input = new FileStream(
+                sourcePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite,
+                readBuffer.Length,
+                true
+            );
+            await using var output = new FileStream(
+                destinationPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                writeBuffer.Length,
+                true
+            );
+            outputOpened = true;
+
+            foreach (var track in disc.Tracks)
+            {
             token.ThrowIfCancellationRequested();
 
             var (padPregap, pregapInFile) = layout(track);
@@ -585,9 +582,14 @@ public static class MdsInputPreparer
             }
         }
 
-        await output.FlushAsync(token).ConfigureAwait(false);
-
-        return null;
+            await output.FlushAsync(token).ConfigureAwait(false);
+            succeeded = true;
+            return null;
+        }
+        finally
+        {
+            if (!succeeded && outputOpened) TryDeleteFile(destinationPath);
+        }
     }
 
     /// <summary>
@@ -704,9 +706,63 @@ public static class MdsInputPreparer
         CancellationToken token
     )
     {
-        if (sectorSize <= MdsDisc.RawSectorSize) return $"sector size {sectorSize} carries no subchannel data to strip";
+        if (sectorSize <= MdsDisc.RawSectorSize)
+            return $"sector size {sectorSize} carries no subchannel data to strip";
+        if (
+            sectorSize
+            is not (MdsDisc.RawPlusSubchannelSize or MdsDisc.RawPlusShortSubchannelSize)
+        )
+        {
+            return
+                $"sector size {sectorSize} is not a supported subchannel-bearing CD layout ({MdsDisc.RawPlusSubchannelSize} or {MdsDisc.RawPlusShortSubchannelSize} bytes)";
+        }
 
-        var length = new FileInfo(sourcePath).Length;
+        try
+        {
+            var comparison =
+                OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
+            if (
+                string.Equals(
+                    Path.GetFullPath(sourcePath),
+                    Path.GetFullPath(destinationPath),
+                    comparison
+                )
+            )
+            {
+                return "the output path must be different from the source image path";
+            }
+        }
+        catch (Exception ex)
+            when (ex is ArgumentException
+                or NotSupportedException
+                or PathTooLongException
+                or IOException
+                or UnauthorizedAccessException
+                or System.Security.SecurityException
+            )
+        {
+            return $"{Path.GetFileName(sourcePath)} could not be read: {ex.Message}";
+        }
+
+        long length;
+        try
+        {
+            length = new FileInfo(sourcePath).Length;
+        }
+        catch (Exception ex)
+            when (ex is ArgumentException
+                or NotSupportedException
+                or PathTooLongException
+                or IOException
+                or UnauthorizedAccessException
+                or System.Security.SecurityException
+            )
+        {
+            return $"{Path.GetFileName(sourcePath)} could not be read: {ex.Message}";
+        }
+
         if (length == 0 || length % sectorSize != 0)
         {
             return
@@ -715,49 +771,76 @@ public static class MdsInputPreparer
 
         var readBuffer = new byte[sectorSize * StripChunkSectors];
         var writeBuffer = new byte[MdsDisc.RawSectorSize * StripChunkSectors];
+        var succeeded = false;
+        var outputOpened = false;
 
-        await using var input = new FileStream(
-            sourcePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite,
-            readBuffer.Length,
-            true
-        );
-        await using var output = new FileStream(
-            destinationPath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            writeBuffer.Length,
-            true
-        );
-
-        while (true)
+        try
         {
-            token.ThrowIfCancellationRequested();
+            await using var input = new FileStream(
+                sourcePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite,
+                readBuffer.Length,
+                true
+            );
+            await using var output = new FileStream(
+                destinationPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                writeBuffer.Length,
+                true
+            );
+            outputOpened = true;
 
-            var read = await input
-                .ReadAtLeastAsync(readBuffer, readBuffer.Length, false, token)
-                .ConfigureAwait(false);
-            if (read == 0) break;
-
-            var sectors = read / sectorSize;
-            for (var sector = 0; sector < sectors; sector++)
+            while (true)
             {
-                readBuffer
-                    .AsSpan(sector * sectorSize, MdsDisc.RawSectorSize)
-                    .CopyTo(writeBuffer.AsSpan(sector * MdsDisc.RawSectorSize));
+                token.ThrowIfCancellationRequested();
+
+                var read = await input
+                    .ReadAtLeastAsync(readBuffer, readBuffer.Length, false, token)
+                    .ConfigureAwait(false);
+                if (read == 0) break;
+
+                var sectors = read / sectorSize;
+                for (var sector = 0; sector < sectors; sector++)
+                {
+                    readBuffer
+                        .AsSpan(sector * sectorSize, MdsDisc.RawSectorSize)
+                        .CopyTo(writeBuffer.AsSpan(sector * MdsDisc.RawSectorSize));
+                }
+
+                await output
+                    .WriteAsync(writeBuffer.AsMemory(0, sectors * MdsDisc.RawSectorSize), token)
+                    .ConfigureAwait(false);
+
+                if (read < readBuffer.Length) break;
             }
 
-            await output
-                .WriteAsync(writeBuffer.AsMemory(0, sectors * MdsDisc.RawSectorSize), token)
-                .ConfigureAwait(false);
-
-            if (read < readBuffer.Length) break;
+            await output.FlushAsync(token).ConfigureAwait(false);
+            succeeded = true;
+            return null;
         }
+        finally
+        {
+            if (!succeeded && outputOpened) TryDeleteFile(destinationPath);
+        }
+    }
 
-        return null;
+    /// <summary>Deletes a partial output file, ignoring expected cleanup failures.</summary>
+    /// <param name="path">File path to remove.</param>
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // Best-effort cleanup; the caller's temp folder removes leftovers later.
+        }
     }
 
     /// <summary>

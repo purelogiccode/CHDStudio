@@ -64,7 +64,7 @@ try {
     const changed = [];
     const expectedTargets = new Set();
     for (const name of readdirSync(docsDir)) {
-        if (!name.endsWith('.md')) {
+        if (!name.endsWith('.md') || name === 'WhatsNew.md') {
             continue;
         }
         const target = name === 'index.md' ? 'Home.md' : name;

@@ -61,33 +61,78 @@ public static class SplitImageJoiner
         CancellationToken token
     )
     {
-        await using var output = new FileStream(
-            destinationPath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            CopyBufferBytes,
-            true
-        );
+        if (parts.Count == 0)
+            throw new InvalidOperationException("No split image parts were supplied.");
 
-        foreach (var part in parts)
+        var comparison =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        var fullDestination = Path.GetFullPath(destinationPath);
+        if (
+            parts.Any(part =>
+                string.Equals(Path.GetFullPath(part), fullDestination, comparison)
+            )
+        )
         {
-            token.ThrowIfCancellationRequested();
+            throw new InvalidOperationException(
+                "The joined destination path must be different from every split image part."
+            );
+        }
 
-            await using var input = new FileStream(
-                part,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite,
+        var succeeded = false;
+        var outputOpened = false;
+        try
+        {
+            await using var output = new FileStream(
+                destinationPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
                 CopyBufferBytes,
                 true
             );
-            await input.CopyToAsync(output, CopyBufferBytes, token).ConfigureAwait(false);
+            outputOpened = true;
+
+            foreach (var part in parts)
+            {
+                token.ThrowIfCancellationRequested();
+
+                await using var input = new FileStream(
+                    part,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite,
+                    CopyBufferBytes,
+                    true
+                );
+                await input.CopyToAsync(output, CopyBufferBytes, token).ConfigureAwait(false);
+            }
+
+            await output.FlushAsync(token).ConfigureAwait(false);
+            var length = output.Length;
+            succeeded = true;
+            return length;
         }
+        finally
+        {
+            if (!succeeded && outputOpened) TryDeleteFile(destinationPath);
+        }
+    }
 
-        await output.FlushAsync(token).ConfigureAwait(false);
-
-        return output.Length;
+    /// <summary>Deletes a partial joined file, ignoring expected cleanup failures.</summary>
+    /// <param name="path">Path of the file to delete.</param>
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // Best-effort cleanup; the caller's temp folder removes leftovers later.
+        }
     }
 
     /// <summary>Total size of a volume set, or 0 when it cannot be measured.</summary>
@@ -142,8 +187,9 @@ public static class SplitImageJoiner
         if (File.Exists(candidate)) return candidate;
 
         var directory = Path.GetDirectoryName(candidate);
+        if (string.IsNullOrEmpty(directory)) directory = ".";
         var fileName = Path.GetFileName(candidate);
-        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+        if (!Directory.Exists(directory)) return null;
 
         try
         {

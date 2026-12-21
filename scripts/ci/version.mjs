@@ -42,6 +42,15 @@ if (testsVersion !== version) {
     process.exit(1);
 }
 
+const whatsNewRoot = readFileSync(join(repoRoot, 'WhatsNew.md'));
+const whatsNewDocs = readFileSync(join(repoRoot, 'docs', 'WhatsNew.md'));
+if (!whatsNewRoot.equals(whatsNewDocs)) {
+    console.error(
+        'WhatsNew.md and docs/WhatsNew.md differ. Keep the docs copy byte-identical to the root file.'
+    );
+    process.exit(1);
+}
+
 const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const whatsNew = readFileSync(join(repoRoot, 'WhatsNew.md'), 'utf8').replace(/\r\n/g, '\n');
 const notesHeading = new RegExp(`^## ${escapedVersion}(?:\\s|\\(|$)`, 'm');

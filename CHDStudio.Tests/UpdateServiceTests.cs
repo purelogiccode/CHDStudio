@@ -978,6 +978,32 @@ public class UpdateServiceTests
     }
 
     [Fact]
+    public async Task PromptStatusChangeIsNotOverwrittenAfterPromptReturns()
+    {
+        using var httpClient = new HttpClient(JsonHandler(NewReleaseJson));
+        var statuses = new List<string>();
+        var service = new UpdateService("TestApp", httpClient)
+        {
+            ShowUpdatePromptAsync = _ =>
+            {
+                statuses.Add("Update failed");
+                return Task.CompletedTask;
+            }
+        };
+
+        await service.CheckForNewVersionAsync(
+            httpClient,
+            PrimarySource,
+            new Version(2, 7, 0),
+            static _ => { },
+            statuses.Add,
+            static (_, _) => Task.CompletedTask
+        );
+
+        Assert.Equal(["Update available: v3.0.0", "Update failed"], statuses);
+    }
+
+    [Fact]
     public async Task PromptIsNotInvokedWhenUpToDate()
     {
         using var httpClient = new HttpClient(JsonHandler(SameReleaseJson));

@@ -307,17 +307,31 @@ public sealed class UpdateInstallerServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DownloadAssetAsyncAcceptsAssetWithoutGitHubDigest()
+    public async Task DownloadAssetAsyncRejectsAssetWithoutGitHubDigest()
     {
         var content = Encoding.UTF8.GetBytes("legacy release asset");
         var asset = CreateAsset("release_3.21.4_win-x64.zip", content, string.Empty);
-        using var client = CreateContentClient(content);
+        var requestCount = 0;
+        var handler = new FakeHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(content)
+            };
+        });
+        using var client = new HttpClient(handler);
         var service = CreateService(client);
         var destinationPath = Path.Join(_directory, "no-digest.zip");
 
-        await service.DownloadAssetAsync(asset, destinationPath, null, CancellationToken.None);
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            service.DownloadAssetAsync(asset, destinationPath, null, CancellationToken.None)
+        );
 
-        Assert.Equal(content, await File.ReadAllBytesAsync(destinationPath));
+        Assert.Contains("digest", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, requestCount);
+        Assert.False(File.Exists(destinationPath));
+        Assert.False(File.Exists(destinationPath + ".download"));
     }
 
     [Fact]
@@ -501,10 +515,11 @@ public sealed class UpdateInstallerServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task PrepareUpdateAsyncLinuxAppImageReplacesRunningFile()
+    public async Task PrepareUpdateAsyncLinuxAppImageStagesReplacementWithoutReplacingRunningFile()
     {
         var appImagePath = Path.Join(_directory, "CHDStudio.AppImage");
-        await File.WriteAllBytesAsync(appImagePath, Encoding.UTF8.GetBytes("old"));
+        var oldBytes = Encoding.UTF8.GetBytes("old");
+        await File.WriteAllBytesAsync(appImagePath, oldBytes);
         var newBytes = Encoding.UTF8.GetBytes("new-appimage");
         var asset = CreateAsset("release_3.21.4_linux-x64.AppImage", newBytes);
         var plan = new UpdateInstallPlan(
@@ -521,17 +536,25 @@ public sealed class UpdateInstallerServiceTests : IDisposable
         );
 
         var prepared = await service.PrepareUpdateAsync(plan, null, CancellationToken.None);
+        var stagedPath = prepared.StagedReplacementPath;
         try
         {
-            Assert.Equal(newBytes, await File.ReadAllBytesAsync(appImagePath));
+            Assert.Equal(oldBytes, await File.ReadAllBytesAsync(appImagePath));
             Assert.Equal(Path.GetFullPath(appImagePath), prepared.LaunchPath);
             Assert.Equal(Path.GetFullPath(_directory), prepared.TargetDirectory);
-            Assert.Empty(Directory.GetFiles(_directory, "*.update"));
+            Assert.NotNull(stagedPath);
+            Assert.True(File.Exists(stagedPath));
+            Assert.Equal(newBytes, await File.ReadAllBytesAsync(stagedPath));
+            Assert.Single(Directory.GetFiles(_directory, "*.update"));
         }
         finally
         {
             UpdateInstallerService.CleanupPreparedUpdate(prepared);
         }
+
+        Assert.False(File.Exists(stagedPath));
+        Assert.False(Directory.Exists(prepared.UpdateDirectory));
+        Assert.Equal(oldBytes, await File.ReadAllBytesAsync(appImagePath));
     }
 
     [Fact]

@@ -123,7 +123,7 @@ internal static class DonationService
                 )
                 : new DonationVerificationResult(DonationVerificationStatus.NotDonated);
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             Log.Information(ex, "The donation verification request timed out.");
             return new DonationVerificationResult(DonationVerificationStatus.Unavailable);
@@ -131,6 +131,11 @@ internal static class DonationService
         catch (HttpRequestException ex)
         {
             Log.Information(ex, "Could not reach the donation verification service.");
+            return new DonationVerificationResult(DonationVerificationStatus.Unavailable);
+        }
+        catch (IOException ex)
+        {
+            Log.Information(ex, "The donation verification response was interrupted.");
             return new DonationVerificationResult(DonationVerificationStatus.Unavailable);
         }
         catch (JsonException ex)

@@ -61,10 +61,16 @@ internal sealed record UpdatePlatformInfo(
                 !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FLATPAK_ID"))
                 || File.Exists("/.flatpak-info");
             var appImagePath = Environment.GetEnvironmentVariable("APPIMAGE");
+            var appImageDirectory = Environment.GetEnvironmentVariable("APPDIR");
+            var processPath = Environment.ProcessPath;
             var isAppImage =
                 !isFlatpak
                 && !string.IsNullOrWhiteSpace(appImagePath)
-                && File.Exists(appImagePath);
+                && File.Exists(appImagePath)
+                && !string.IsNullOrWhiteSpace(appImageDirectory)
+                && Directory.Exists(appImageDirectory)
+                && !string.IsNullOrWhiteSpace(processPath)
+                && IsPathInsideDirectory(processPath, appImageDirectory);
 
             return new UpdatePlatformInfo(
                 IsWindows: false,
@@ -86,5 +92,18 @@ internal sealed record UpdatePlatformInfo(
             IsFlatpak: false,
             IsAppImage: false
         );
+    }
+
+    /// <summary>Returns true when <paramref name="path" /> lies inside <paramref name="directory" />.</summary>
+    /// <param name="path">File path to test.</param>
+    /// <param name="directory">Containing directory.</param>
+    /// <returns>True when the normalized path is inside the directory.</returns>
+    private static bool IsPathInsideDirectory(string path, string directory)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var fullDirectory =
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))
+            + Path.DirectorySeparatorChar;
+        return fullPath.StartsWith(fullDirectory, StringComparison.Ordinal);
     }
 }

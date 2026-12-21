@@ -119,6 +119,35 @@ public class SplitImageJoinerTests : IDisposable
     }
 
     [Fact]
+    public async Task JoinRejectsDestinationThatAliasesAPart()
+    {
+        var first = WritePart("alias.001", 0xAA, 3);
+        WritePart("alias.002", 0xBB, 2);
+        var parts = SplitImageJoiner.TryGetVolumeSet(first);
+        var original = await File.ReadAllBytesAsync(first);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SplitImageJoiner.JoinAsync(parts!, first, CancellationToken.None)
+        );
+
+        Assert.Equal(original, await File.ReadAllBytesAsync(first));
+    }
+
+    [Fact]
+    public async Task JoinDeletesPartialOutputWhenAPartIsMissing()
+    {
+        var first = WritePart("partial.001", 0xAA, 3);
+        var missing = Path.Combine(_tempDir, "partial.002");
+        var destination = Path.Combine(_tempDir, "partial-joined.bin");
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() =>
+            SplitImageJoiner.JoinAsync([first, missing], destination, CancellationToken.None)
+        );
+
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
     public void TotalBytesSumsEveryPart()
     {
         var first = WritePart("t.001", 1, 10);

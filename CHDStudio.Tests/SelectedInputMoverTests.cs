@@ -185,6 +185,37 @@ public sealed class SelectedInputMoverTests : IDisposable
     }
 
     [Fact]
+    public async Task MoveAsync_LeavesAnAbsolutelyReferencedFileInPlace()
+    {
+        var cuePath = Path.Join(_source, "Game.cue");
+        var binPath = Path.Join(_source, "Game.bin");
+        await File.WriteAllBytesAsync(binPath, new byte[2352]);
+        await File.WriteAllTextAsync(
+            cuePath,
+            $"FILE \"{Path.GetFullPath(binPath)}\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+        );
+
+        var messages = new List<string>();
+        var result = await SelectedInputMover.MoveAsync(
+            _destination,
+            [cuePath],
+            messages.Add,
+            messages.Add,
+            CancellationToken.None
+        );
+
+        Assert.Single(result.MovedInputs);
+        Assert.Empty(result.FailedInputs);
+        Assert.True(File.Exists(Path.Join(_destination, "Game.cue")));
+        Assert.False(File.Exists(cuePath));
+        Assert.True(File.Exists(binPath));
+        Assert.Contains(
+            messages,
+            static message => message.Contains("absolute path", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
     public async Task MoveAsync_RefusesASetThatReferencesAFileOutsideItsFolder()
     {
         var shared = Path.Join(_tempDir, "shared");

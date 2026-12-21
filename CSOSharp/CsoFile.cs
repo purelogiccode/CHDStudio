@@ -171,6 +171,9 @@ public sealed class CsoFile : IDisposable
             return CsoError.InvalidHeader;
 
         var headerSize = BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[4..8]);
+        if (headerSize != CsoHeader.ExpectedHeaderSize)
+            return CsoError.InvalidHeader;
+
         var uncompressedSize = BinaryPrimitives.ReadUInt64LittleEndian(headerBytes[8..16]);
         var blockSize = BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[16..20]);
         var version = headerBytes[20];
@@ -274,6 +277,10 @@ public sealed class CsoFile : IDisposable
     /// <returns>A <see cref="CsoError" /> indicating the result of the operation.</returns>
     public CsoError ReadBlock(uint blockIndex, byte[] buffer, int offset, out int bytesRead)
     {
+        ArgumentNullException.ThrowIfNull(buffer);
+        if (offset < 0 || offset > buffer.Length)
+            throw new ArgumentOutOfRangeException(nameof(offset));
+
         bytesRead = 0;
 
         if (_disposed)
@@ -302,6 +309,7 @@ public sealed class CsoFile : IDisposable
             var alignmentPadding = Math.Min((1UL << Header.IndexOffsetShift) - 1, (ulong)blockSize);
             var maxSpan = (ulong)blockSize + alignmentPadding;
             if ((ulong)compressedSpan > maxSpan) return CsoError.CorruptIndex;
+            var lz4TrailingPadding = (int)Math.Min(alignmentPadding, (ulong)compressedSpan);
 
             var compressedSize = (int)compressedSpan;
             if (compressedSize > 0 && rawOffset + compressedSize > _stream.Length)
@@ -330,16 +338,25 @@ public sealed class CsoFile : IDisposable
 
             if (isStored)
             {
-                var toRead = Math.Min(expectedSize, compressedSize);
-                _stream.ReadExactly(buffer, offset, toRead);
-                if (toRead < blockSize) Array.Clear(buffer, offset + toRead, blockSize - toRead);
+                if (compressedSize < expectedSize) return CsoError.CorruptIndex;
+
+                _stream.ReadExactly(buffer, offset, expectedSize);
+                if (expectedSize < blockSize)
+                    Array.Clear(buffer, offset + expectedSize, blockSize - expectedSize);
 
                 bytesRead = blockSize;
                 return CsoError.None;
             }
 
             return Header.IsZso || (Header.IsV2 && (currentEntry & 0x80000000) != 0)
-                ? DecompressLz4Block(compressedSize, buffer, offset, expectedSize, out bytesRead)
+                ? DecompressLz4Block(
+                    compressedSize,
+                    buffer,
+                    offset,
+                    expectedSize,
+                    lz4TrailingPadding,
+                    out bytesRead
+                )
                 : DecompressDeflateBlock(
                     compressedSize,
                     buffer,
@@ -426,6 +443,41 @@ public sealed class CsoFile : IDisposable
         out int size
     )
     {
+        var hasZlibHeader =
+            compressedLength >= 2
+            && (compressed[0] & 0x0F) == 8
+            && compressed[0] >> 4 <= 7
+            && ((compressed[0] << 8) + compressed[1]) % 31 == 0;
+
+        if (hasZlibHeader)
+        {
+            if (
+                TrySharpZipInflater(
+                    compressed,
+                    compressedLength,
+                    output,
+                    offset,
+                    expectedLength,
+                    noHeader: false,
+                    out size
+                )
+            )
+                return true;
+
+            if (
+                TrySystemInflater(
+                    compressed,
+                    compressedLength,
+                    output,
+                    offset,
+                    expectedLength,
+                    noHeader: false,
+                    out size
+                )
+            )
+                return true;
+        }
+
         if (
             TrySharpZipInflater(
                 compressed,
@@ -440,7 +492,21 @@ public sealed class CsoFile : IDisposable
             return true;
 
         if (
-            TrySharpZipInflater(
+            TrySystemInflater(
+                compressed,
+                compressedLength,
+                output,
+                offset,
+                expectedLength,
+                noHeader: true,
+                out size
+            )
+        )
+            return true;
+
+        if (
+            !hasZlibHeader
+            && TrySharpZipInflater(
                 compressed,
                 compressedLength,
                 output,
@@ -453,20 +519,8 @@ public sealed class CsoFile : IDisposable
             return true;
 
         if (
-            TrySystemInflater(
-                compressed,
-                compressedLength,
-                output,
-                offset,
-                expectedLength,
-                noHeader: true,
-                out size
-            )
-        )
-            return true;
-
-        if (
-            TrySystemInflater(
+            !hasZlibHeader
+            && TrySystemInflater(
                 compressed,
                 compressedLength,
                 output,
@@ -639,6 +693,7 @@ public sealed class CsoFile : IDisposable
     /// <param name="buffer">The buffer to receive the decompressed block data.</param>
     /// <param name="offset">The byte offset in the buffer at which to begin writing.</param>
     /// <param name="expectedSize">The expected decompressed size in bytes.</param>
+    /// <param name="maxTrailingPadding">Maximum alignment padding that may trail the LZ4 stream.</param>
     /// <param name="bytesRead">When this method returns, contains the number of bytes actually written.</param>
     /// <returns>A <see cref="CsoError" /> indicating the result of the operation.</returns>
     private CsoError DecompressLz4Block(
@@ -646,6 +701,7 @@ public sealed class CsoFile : IDisposable
         byte[] buffer,
         int offset,
         int expectedSize,
+        int maxTrailingPadding,
         out int bytesRead
     )
     {
@@ -662,20 +718,30 @@ public sealed class CsoFile : IDisposable
             if (actuallyRead != compressedSize)
                 return CsoError.IoError;
 
-            var decoded = LZ4Codec.Decode(
-                compressedBuffer,
-                0,
-                actuallyRead,
-                buffer,
-                offset,
-                (int)Header.BlockSize
-            );
+            // Index offsets are shifted left, so alignment can append up to IndexOffsetShift bits of
+            // padding bytes to a compressed block's index span. K4os refuses input with trailing
+            // bytes, so probe the aligned span lengths from longest to shortest and accept the
+            // first complete decode.
+            var maxProbe = maxTrailingPadding;
+            var minLength = Math.Max(1, actuallyRead - maxProbe);
+            for (var length = actuallyRead; length >= minLength; length--)
+            {
+                var decoded = LZ4Codec.Decode(
+                    compressedBuffer,
+                    0,
+                    length,
+                    buffer,
+                    offset,
+                    (int)Header.BlockSize
+                );
 
-            if (decoded < expectedSize)
-                return CsoError.DecompressionError;
+                if (decoded < expectedSize) continue;
 
-            bytesRead = decoded;
-            return CsoError.None;
+                bytesRead = decoded;
+                return CsoError.None;
+            }
+
+            return CsoError.DecompressionError;
         }
         catch (Exception)
         {
@@ -716,6 +782,19 @@ public sealed class CsoFile : IDisposable
         // would write nothing and still report success, leaving an empty ISO behind.
         if (Header.UncompressedSize == 0)
             return CsoError.InvalidHeader;
+
+        try
+        {
+            if (_stream is FileStream sourceFile && IsSamePath(sourceFile.Name, outputPath))
+                return CsoError.IoError;
+        }
+        catch (Exception ex)
+            when (ex is ArgumentException or NotSupportedException or PathTooLongException
+                or IOException or System.Security.SecurityException
+            )
+        {
+            return CsoError.IoError;
+        }
 
         var buffer = ArrayPool<byte>.Shared.Rent((int)Header.BlockSize);
         var succeeded = false;
@@ -769,6 +848,23 @@ public sealed class CsoFile : IDisposable
             ArrayPool<byte>.Shared.Return(buffer);
             if (!succeeded && outputOpened) TryDeleteFile(outputPath);
         }
+    }
+
+    /// <summary>Returns true when two paths resolve to the same file location.</summary>
+    /// <param name="first">The first path.</param>
+    /// <param name="second">The second path.</param>
+    /// <returns>True when both paths are the same file location.</returns>
+    private static bool IsSamePath(string first, string second)
+    {
+        var comparison =
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        return string.Equals(
+            Path.GetFullPath(first),
+            Path.GetFullPath(second),
+            comparison
+        );
     }
 
     /// <summary>Deletes a partial output file, ignoring a failure to do so.</summary>
