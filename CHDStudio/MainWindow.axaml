@@ -508,15 +508,24 @@
                                         </Button>
                                     </WrapPanel>
 
-                                    <Button
-                                        Grid.Row="6"
-                                        x:Name="StartConversionButton"
-                                        AutomationProperties.Name="Start batch conversion"
-                                        Classes="success"
-                                        Content="_Start Conversion"
-                                        Click="StartConversionButton_ClickAsync"
-                                        HorizontalAlignment="Stretch"
-                                        ToolTip.Tip="Begin the batch conversion process" />
+                                    <Grid Grid.Row="6" ColumnDefinitions="Auto,*" ToolTip.Tip="Conversion actions">
+                                        <Button
+                                            x:Name="CreateBlankHdButton"
+                                            Classes="primary"
+                                            Content="Create _Blank HD CHD..."
+                                            Margin="0,0,10,0"
+                                            Click="CreateBlankHdButton_ClickAsync"
+                                            ToolTip.Tip="Create a blank, zero-filled hard-disk CHD with a chosen size, CHS geometry or disk template" />
+                                        <Button
+                                            Grid.Column="1"
+                                            x:Name="StartConversionButton"
+                                            AutomationProperties.Name="Start batch conversion"
+                                            Classes="success"
+                                            Content="_Start Conversion"
+                                            Click="StartConversionButton_ClickAsync"
+                                            HorizontalAlignment="Stretch"
+                                            ToolTip.Tip="Begin the batch conversion process" />
+                                    </Grid>
                                 </Grid>
                             </Border>
                         </TabItem>
@@ -777,7 +786,17 @@
                                                         x:Name="ExtractCdRadioButton"
                                                         Content="CD (.cue)"
                                                         GroupName="ExtractFormat"
-                                                        ToolTip.Tip="Force CD image extraction" />
+                                                        ToolTip.Tip="Force CD image extraction (single BIN + CUE; GD-ROM images extract as a Redump CUE/BIN set)" />
+                                                    <RadioButton
+                                                        x:Name="ExtractCdSplitRadioButton"
+                                                        Content="CD split BIN/CUE (.cue)"
+                                                        GroupName="ExtractFormat"
+                                                        ToolTip.Tip="Extract one BIN file per CD track plus a multi-FILE CUE sheet" />
+                                                    <RadioButton
+                                                        x:Name="ExtractTocRadioButton"
+                                                        Content="TOC (.toc)"
+                                                        GroupName="ExtractFormat"
+                                                        ToolTip.Tip="Extract a cdrdao TOC descriptor plus a single BIN file (subcode preserved)" />
                                                     <RadioButton
                                                         x:Name="ExtractDvdRadioButton"
                                                         Content="DVD (.iso)"
@@ -819,6 +838,11 @@
                                                         Content="Delete original CHD after a successful extraction"
                                                         HorizontalAlignment="Left"
                                                         ToolTip.Tip="Delete the original CHD file once it is successfully extracted to the selected format" />
+                                                    <CheckBox
+                                                        x:Name="ExtractRawFramesCheckBox"
+                                                        Content="Write raw 2448-byte frames (include subcode)"
+                                                        HorizontalAlignment="Left"
+                                                        ToolTip.Tip="Keep full 2448-byte CD frames (data + 96-byte subcode) for CD, GDI and split-BIN extraction instead of cooked sectors; TOC output always preserves subcode" />
                                                     <TextBlock
                                                         Text="Parent CHD (for child/differential images):"
                                                         Margin="0,6,0,0"

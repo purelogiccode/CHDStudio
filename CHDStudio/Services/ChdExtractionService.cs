@@ -1,0 +1,535 @@
+using System.Text;
+using CHDSharp;
+using CHDSharp.Models;
+using CHDStudio.Models;
+using CHDStudio.Utilities;
+
+namespace CHDStudio.Services;
+
+/// <summary>
+///     Extracts CD, GD-ROM and TOC layouts with CHDSharp. Handles single-BIN CUE, split-BIN CUE,
+///     GD-ROM Redump CUE/BIN, GDI and cdrdao TOC output, with optional raw 2448-byte frames.
+/// </summary>
+internal static class ChdExtractionService
+{
+    /// <summary>
+    ///     Resolves the concrete CD extraction layout for a selected format and detected command.
+    /// </summary>
+    /// <param name="format">Selected extraction format.</param>
+    /// <param name="extractCommand">Detected or forced chdman extraction command.</param>
+    /// <param name="isGdRom">True when the CHD is a GD-ROM image.</param>
+    /// <returns>The concrete layout.</returns>
+    /// <exception cref="ArgumentException">The format is not a CD/GD-ROM extraction format.</exception>
+    internal static ChdExtractionLayout ResolveLayout(
+        ChdExtractionFormat format,
+        string extractCommand,
+        bool isGdRom
+    )
+    {
+        return format switch
+        {
+            ChdExtractionFormat.Cd => isGdRom
+                ? ChdExtractionLayout.GdRomCue
+                : ChdExtractionLayout.SingleCd,
+            ChdExtractionFormat.CdSplit => isGdRom
+                ? ChdExtractionLayout.GdRomCue
+                : ChdExtractionLayout.SplitCd,
+            ChdExtractionFormat.Gdi => ChdExtractionLayout.Gdi,
+            ChdExtractionFormat.Toc => ChdExtractionLayout.Toc,
+            ChdExtractionFormat.Auto
+                when string.Equals(extractCommand, "extractcd", StringComparison.Ordinal) =>
+                isGdRom ? ChdExtractionLayout.Gdi : ChdExtractionLayout.SingleCd,
+            _ => throw new ArgumentException(
+                $"Format '{format}' is not a CD or GD-ROM extraction layout.",
+                nameof(format)
+            )
+        };
+    }
+
+    /// <summary>
+    ///     Extracts an opened CD/GD-ROM CHD into <paramref name="outputDir" /> using the supplied
+    ///     concrete layout.
+    /// </summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="layout">CD/GD-ROM extraction layout.</param>
+    /// <param name="rawFrames">
+    ///     True to write full 2448-byte raw frames (data plus subcode) where supported; false to
+    ///     write cooked sectors like chdman.
+    /// </param>
+    /// <param name="outputDir">Destination directory.</param>
+    /// <param name="baseFileName">Base file name for extracted tracks and descriptors.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The paths of the created files.</returns>
+    /// <exception cref="InvalidDataException">Extraction failed or the image type is unsupported.</exception>
+    internal static IReadOnlyList<string> ExtractCdToDirectory(
+        ChdFile chd,
+        ChdExtractionLayout layout,
+        bool rawFrames,
+        string outputDir,
+        string baseFileName,
+        IProgress<ChdProgress>? progress,
+        CancellationToken token
+    )
+    {
+        ArgumentNullException.ThrowIfNull(chd);
+        ArgumentException.ThrowIfNullOrEmpty(outputDir);
+        ArgumentException.ThrowIfNullOrEmpty(baseFileName);
+
+        return layout switch
+        {
+            ChdExtractionLayout.SingleCd => ExtractSingleCd(
+                chd,
+                rawFrames,
+                outputDir,
+                baseFileName,
+                progress,
+                token
+            ),
+            ChdExtractionLayout.SplitCd => ExtractSplitCd(
+                chd,
+                rawFrames,
+                outputDir,
+                baseFileName,
+                progress,
+                token
+            ),
+            ChdExtractionLayout.GdRomCue => ExtractGdRomCue(
+                chd,
+                rawFrames,
+                outputDir,
+                baseFileName,
+                progress,
+                token
+            ),
+            ChdExtractionLayout.Gdi => ExtractGdi(
+                chd,
+                rawFrames,
+                outputDir,
+                baseFileName,
+                progress,
+                token
+            ),
+            ChdExtractionLayout.Toc => ExtractToc(
+                chd,
+                outputDir,
+                baseFileName,
+                progress,
+                token
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(layout), layout, null)
+        };
+    }
+
+    /// <summary>
+    ///     Builds a multi-FILE CUE sheet for split-BIN CD output from the CHD track metadata.
+    /// </summary>
+    /// <param name="tracks">CD tracks in file order.</param>
+    /// <param name="trackFiles">File name for each track, matching <paramref name="tracks" />.</param>
+    /// <returns>The CUE sheet text.</returns>
+    /// <exception cref="ArgumentException">The track and file lists differ in length.</exception>
+    internal static string BuildSplitCueSheet(
+        IReadOnlyList<ChdTrackInfo> tracks,
+        IReadOnlyList<string> trackFiles
+    )
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        ArgumentNullException.ThrowIfNull(trackFiles);
+        if (tracks.Count != trackFiles.Count)
+        {
+            throw new ArgumentException(
+                $"Expected {tracks.Count} track filenames, got {trackFiles.Count}.",
+                nameof(trackFiles)
+            );
+        }
+
+        var builder = new StringBuilder();
+        for (var index = 0; index < tracks.Count; index++)
+        {
+            var track = tracks[index];
+            if (index > 0)
+                builder.AppendLine();
+
+            builder
+                .Append("FILE \"")
+                .Append(trackFiles[index])
+                .AppendLine("\" BINARY");
+            builder.Append("  TRACK ")
+                .Append((index + 1).ToString("D2", System.Globalization.CultureInfo.InvariantCulture))
+                .Append(' ')
+                .AppendLine(track.GetTypeString());
+
+            switch (track.PreGap)
+            {
+                case > 0 when track.PreGapDataSize == 0:
+                    builder.Append("    PREGAP ").AppendLine(FramesToMsf(track.PreGap));
+                    builder.AppendLine("    INDEX 01 00:00:00");
+                    break;
+                case > 0:
+                    builder.AppendLine("    INDEX 00 00:00:00");
+                    builder.Append("    INDEX 01 ").AppendLine(FramesToMsf(track.PreGap));
+                    break;
+                default:
+                    builder.AppendLine("    INDEX 01 00:00:00");
+                    break;
+            }
+
+            if (track.PostGap > 0)
+                builder.Append("    POSTGAP ").AppendLine(FramesToMsf(track.PostGap));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Returns the binary files referenced by a CUE sheet's <c>FILE</c> lines, resolved against
+    ///     the cue file's directory.
+    /// </summary>
+    /// <param name="cuePath">Path of the CUE sheet.</param>
+    /// <returns>The referenced file paths, or an empty list when none can be parsed.</returns>
+    internal static IReadOnlyList<string> GetCueReferencedFiles(string cuePath)
+    {
+        var files = new List<string>();
+        string cueText;
+        try
+        {
+            cueText = File.ReadAllText(cuePath);
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return files;
+        }
+
+        var directory = Path.GetDirectoryName(cuePath) ?? string.Empty;
+        foreach (var rawLine in cueText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (!line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var rest = line[5..].TrimStart();
+            string fileName;
+            if (rest.StartsWith('"'))
+            {
+                var closing = rest.IndexOf('"', 1);
+                if (closing <= 1)
+                    continue;
+                fileName = rest[1..closing];
+            }
+            else
+            {
+                var space = rest.IndexOf(' ');
+                fileName = space >= 0 ? rest[..space] : rest;
+            }
+
+            if (fileName.Length == 0)
+                continue;
+
+            var fullPath = Path.IsPathRooted(fileName)
+                ? fileName
+                : Path.Combine(directory, fileName);
+            if (!files.Contains(fullPath, StringComparer.OrdinalIgnoreCase))
+                files.Add(fullPath);
+        }
+
+        return files;
+    }
+
+    /// <summary>Extracts a plain CD image as a single BIN plus CUE.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="rawFrames">True to write raw 2448-byte frames.</param>
+    /// <param name="outputDir">Destination directory.</param>
+    /// <param name="baseFileName">Base output name.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The created file paths.</returns>
+    private static IReadOnlyList<string> ExtractSingleCd(
+        ChdFile chd,
+        bool rawFrames,
+        string outputDir,
+        string baseFileName,
+        IProgress<ChdProgress>? progress,
+        CancellationToken token
+    )
+    {
+        EnsureCdImage(chd);
+        EnsureCdTracks(chd);
+        var result = chd.ExtractToDirectoryWithReporting(
+            outputDir,
+            baseFileName,
+            progress,
+            token,
+            cooked: !rawFrames
+        );
+        ThrowIfFailed(result);
+        return result.CreatedFiles;
+    }
+
+    /// <summary>Extracts a plain CD image as one BIN per track plus a multi-FILE CUE.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="rawFrames">True to write raw 2448-byte frames.</param>
+    /// <param name="outputDir">Destination directory.</param>
+    /// <param name="baseFileName">Base output name.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The created file paths.</returns>
+    private static IReadOnlyList<string> ExtractSplitCd(
+        ChdFile chd,
+        bool rawFrames,
+        string outputDir,
+        string baseFileName,
+        IProgress<ChdProgress>? progress,
+        CancellationToken token
+    )
+    {
+        EnsureCdImage(chd);
+        EnsureCdTracks(chd);
+        if (chd.IsGdRom)
+        {
+            return ExtractGdRomCue(
+                chd,
+                rawFrames,
+                outputDir,
+                baseFileName,
+                progress,
+                token
+            );
+        }
+
+        var tracks = chd.Tracks!;
+        var created = new List<string>();
+        var trackFiles = new List<string>();
+        for (var index = 0; index < tracks.Count; index++)
+        {
+            var fileName = GetTrackFileName(baseFileName, index + 1);
+            var filePath = Path.Combine(outputDir, fileName);
+            var error = chd.WriteTrackToFile(
+                tracks[index],
+                filePath,
+                cooked: !rawFrames,
+                progress,
+                token
+            );
+            if (error != ChdError.Chderrnone)
+            {
+                throw new InvalidDataException(
+                    $"Track {index + 1} extraction failed: {error.GetMessage()} ({error})"
+                );
+            }
+
+            trackFiles.Add(fileName);
+            created.Add(filePath);
+        }
+
+        var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
+        File.WriteAllText(
+            cuePath,
+            BuildSplitCueSheet(tracks, trackFiles),
+            new UTF8Encoding(false)
+        );
+        created.Add(cuePath);
+        return created;
+    }
+
+    /// <summary>Extracts a GD-ROM image as a Redump split CUE/BIN set.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="rawFrames">True to write raw 2448-byte frames.</param>
+    /// <param name="outputDir">Destination directory.</param>
+    /// <param name="baseFileName">Base output name.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The created file paths.</returns>
+    private static IReadOnlyList<string> ExtractGdRomCue(
+        ChdFile chd,
+        bool rawFrames,
+        string outputDir,
+        string baseFileName,
+        IProgress<ChdProgress>? progress,
+        CancellationToken token
+    )
+    {
+        if (!chd.IsGdRom)
+            throw new InvalidDataException("GD-ROM CUE extraction requires a GD-ROM image.");
+        EnsureCdTracks(chd);
+
+        var rawTracks = chd.Tracks!;
+        var cueTracks = chd.GetTracksForCue();
+        if (cueTracks.Count != rawTracks.Count)
+            throw new InvalidDataException("The GD-ROM track metadata could not be parsed consistently.");
+
+        var created = new List<string>();
+        var trackFiles = new List<string>();
+        for (var index = 0; index < cueTracks.Count; index++)
+        {
+            var fileName = GetTrackFileName(baseFileName, index + 1);
+            var filePath = Path.Combine(outputDir, fileName);
+            var error = rawFrames
+                ? chd.WriteTrackToFile(
+                    rawTracks[index],
+                    filePath,
+                    cooked: false,
+                    progress,
+                    token
+                )
+                : chd.WriteGdRomTrack(index, filePath, cooked: true, progress, token);
+            if (error != ChdError.Chderrnone)
+            {
+                throw new InvalidDataException(
+                    $"Track {index + 1} extraction failed: {error.GetMessage()} ({error})"
+                );
+            }
+
+            trackFiles.Add(fileName);
+            created.Add(filePath);
+        }
+
+        var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
+        File.WriteAllText(
+            cuePath,
+            chd.GenerateGdRomCueSheet(trackFiles.ToArray()),
+            new UTF8Encoding(false)
+        );
+        created.Add(cuePath);
+        return created;
+    }
+
+    /// <summary>Extracts a GD-ROM image as per-track binary files plus a GDI descriptor.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="rawFrames">True to write raw 2448-byte frames.</param>
+    /// <param name="outputDir">Destination directory.</param>
+    /// <param name="baseFileName">Base output name.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The created file paths.</returns>
+    private static IReadOnlyList<string> ExtractGdi(
+        ChdFile chd,
+        bool rawFrames,
+        string outputDir,
+        string baseFileName,
+        IProgress<ChdProgress>? progress,
+        CancellationToken token
+    )
+    {
+        if (!chd.IsGdRom)
+        {
+            throw new InvalidDataException(
+                "GDI extraction requires a GD-ROM image; choose CD (.cue) or Split BIN/CUE for a regular CD."
+            );
+        }
+
+        EnsureCdTracks(chd);
+        var result = chd.ExtractToDirectoryWithReporting(
+            outputDir,
+            baseFileName,
+            progress,
+            token,
+            cooked: !rawFrames
+        );
+        ThrowIfFailed(result);
+        return result.CreatedFiles;
+    }
+
+    /// <summary>Extracts a CD/GD-ROM image as a single BIN plus cdrdao TOC descriptor.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="outputDir">Destination directory.</param>
+    /// <param name="baseFileName">Base output name.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The created file paths.</returns>
+    private static IReadOnlyList<string> ExtractToc(
+        ChdFile chd,
+        string outputDir,
+        string baseFileName,
+        IProgress<ChdProgress>? progress,
+        CancellationToken token
+    )
+    {
+        EnsureCdImage(chd);
+        EnsureCdTracks(chd);
+        var tocPath = Path.Combine(outputDir, baseFileName + FileExtensions.Toc);
+        var binPath = Path.Combine(outputDir, baseFileName + FileExtensions.Bin);
+        var error = chd.ExtractToc(tocPath, binPath, progress, token);
+        if (error != ChdError.Chderrnone)
+        {
+            throw new InvalidDataException(
+                $"TOC extraction failed: {error.GetMessage()} ({error})"
+            );
+        }
+
+        return [tocPath, binPath];
+    }
+
+    /// <summary>Rejects non-CD images for CD layouts.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    private static void EnsureCdImage(ChdFile chd)
+    {
+        if (!chd.IsCd && !chd.IsGdRom)
+        {
+            throw new InvalidDataException(
+                "The CHD is not a CD or GD-ROM image; choose an extraction format that matches the image."
+            );
+        }
+    }
+
+    /// <summary>Rejects CD images whose track metadata could not be parsed.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    private static void EnsureCdTracks(ChdFile chd)
+    {
+        if (chd.Tracks is not { Count: > 0 })
+        {
+            throw new InvalidDataException(
+                "The CHD's CD track metadata is missing or damaged (no tracks could be read)."
+            );
+        }
+    }
+
+    /// <summary>Converts an extraction result into a descriptive exception when it failed.</summary>
+    /// <param name="result">Result returned by CHDSharp's extraction helper.</param>
+    private static void ThrowIfFailed(ExtractResult result)
+    {
+        if (result.IsCompleteSuccess)
+            return;
+
+        var builder = new StringBuilder("Extraction failed");
+        if (result.Error != ChdError.Chderrnone)
+            builder.Append(": ").Append(result.Error);
+        foreach (var track in result.TrackResults.Where(static track => !track.IsSuccess))
+        {
+            builder
+                .Append("; track ")
+                .Append(track.TrackNumber)
+                .Append(": ")
+                .Append(track.Error);
+        }
+
+        throw new InvalidDataException(builder.ToString());
+    }
+
+    /// <summary>Builds the sequential track file name for split output.</summary>
+    /// <param name="baseFileName">Base output file name.</param>
+    /// <param name="trackNumber">One-based track sequence number.</param>
+    /// <returns>The track file name.</returns>
+    private static string GetTrackFileName(string baseFileName, int trackNumber)
+    {
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{baseFileName}{trackNumber:D2}{FileExtensions.Bin}"
+        );
+    }
+
+    /// <summary>Formats a frame count as mm:ss:ff.</summary>
+    /// <param name="frames">Frame count.</param>
+    /// <returns>The MSF string.</returns>
+    private static string FramesToMsf(int frames)
+    {
+        var totalSeconds = frames / 75;
+        var minutes = totalSeconds / 60;
+        var seconds = totalSeconds % 60;
+        var frame = frames % 75;
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{minutes:D2}:{seconds:D2}:{frame:D2}"
+        );
+    }
+}

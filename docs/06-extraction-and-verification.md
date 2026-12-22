@@ -17,18 +17,20 @@ This page covers the internals of the two CHD-consuming workflows. References ar
 
 ### Format selection
 
-`GetSelectedExtractCommandAsync` (`:2325`):
+`GetSelectedExtractCommandAsync`:
 
 | UI choice | chdman command |
 |-----------|----------------|
 | Auto | `DetectChdExtractCommandAsync` — CHD flag detection |
-| CD (.cue) | `extractcd` |
+| CD (.cue) | `extractcd` — single BIN for CD, Redump split CUE/BIN for GD-ROM |
+| CD split BIN/CUE (.cue) | `extractcd` — one BIN per track (GD-ROM Redump layout) |
+| TOC (.toc) | `extractcd` — TOC descriptor plus single BIN |
 | DVD (.iso) | `extractdvd` |
-| GDI (.gdi) | `extractcd` |
+| GDI (.gdi) | `extractcd` — requires a GD-ROM image |
 | HDD (.img) | `extracthd` |
 | Laserdisc (.avi) | `extractld` |
 
-Detection opens the CHD with CHDSharp and reads its flags: `IsDvd` → `extractdvd`; `IsHdd` → `extracthd`; `IsCd`/`IsGdRom` → `extractcd`; **no CD/DVD/HDD metadata** → `extractld` (A/V laserdisc). Output extension: explicit per radio button, or for Auto derived from the detected command — and when Auto yields `extractcd` plus the metadata contains `gd-rom` (`IsGdiChdAsync`), the extension becomes `.gdi` instead of `.cue`.
+Detection opens the CHD with CHDSharp and reads its flags: `IsDvd` → `extractdvd`; `IsHdd` → `extracthd`; `IsCd`/`IsGdRom` → `extractcd`; **no CD/DVD/HDD metadata** → `extractld` (A/V laserdisc). Output extension: explicit per radio button, or for Auto derived from the detected command — and when Auto yields `extractcd` with `ChdFile.IsGdRom` (`IsGdRomChdAsync`), the extension becomes `.gdi` instead of `.cue`. A GD-ROM selected as CD or split BIN/CUE uses `ChdExtractionLayout.GdRomCue` (Redump CUE/BIN) rather than GDI.
 
 ### Output path
 
@@ -55,15 +57,20 @@ Two properties make it safe to do without asking:
 
 When the detected command is `extractld` (or the user forced **Laserdisc (.avi)**), the built-in encoder calls `ChdEncoder.ExtractLaserDisc(chdFile, outputFile, 0, null, token)` — CHDSharp's MAME-parity AVI writer — so A/V CHDs extract in-process even where no chdman is installed. The reader is configured with read-ahead first (see below), and a failure falls through to the same chdman fallback as any other decode failure.
 
-### Multi-track extraction (CD/GDI)
+### Multi-track extraction (CD/GDI/TOC)
 
-`ExtractChdTracksToDirectory` (`:2252`):
+`ExtractChdTracksToDirectory`:
 
 1. Creates `_extract_temp_<guid>` **inside the target directory**.
-2. Calls `chd.ExtractToDirectoryWithReporting(tempExtractDir, baseFileName, progress, token, cooked: true)` (CHDSharp). `cooked:true` matches `chdman extractcd`: each 2448-byte frame is stripped to its `DataSize` bytes (96-byte subcode omitted, audio byte-swapped). The default `cooked:false` writes full raw frames and produces an oversized BIN (e.g. 546,178,176 instead of 524,759,424 bytes for a single-track MODE2_RAW disc with an identical CUE) — see 3.9.4 / issue #11.
+2. Calls `ChdExtractionService.ExtractCdToDirectory` with the resolved `ChdExtractionLayout` and optional raw-frame flag:
+   - **SingleCd** - `chd.ExtractToDirectoryWithReporting(..., cooked: !rawFrames)` writes one `<base>.bin` plus `<base>.cue`; `cooked:true` matches `chdman extractcd` (each 2448-byte frame is stripped to its `DataSize` bytes, subcode omitted, audio byte-swapped). `rawFrames` keeps full 2448-byte frames.
+   - **SplitCd** - writes one `<base>NN.bin` per track with `WriteTrackToFile(..., cooked: !rawFrames)` and builds a multi-`FILE` CUE from the CHD track metadata (including `PREGAP`, `INDEX 00/01` and `POSTGAP`).
+   - **GdRomCue** - `GetTracksForCue()`, per-track `WriteGdRomTrack(..., cooked: true)` (or raw `WriteTrackToFile` when raw frames are requested), then `GenerateGdRomCueSheet` creates the Redump split CUE with `REM SINGLE-DENSITY/HIGH-DENSITY AREA` markers and pregap fixup. Regular CD and GD-ROM `<base>.cue` selections use this layout for GD-ROM, instead of silently producing a GDI.
+   - **Gdi** - `ExtractToDirectoryWithReporting(..., cooked: !rawFrames)` writes the per-track files and `<base>.gdi`; it requires a GD-ROM image.
+   - **Toc** - `chd.ExtractToc` writes `<base>.toc` and a single `<base>.bin` with subcode preserved (`cooked` does not apply to TOC).
 3. Picks the destination: the target dir, or a fresh subfolder named after the disc when any extracted file would clash with something already there (`ReserveFreeSubdirectory`). Then moves each extracted file into it.
 4. On success the temp dir is deleted; on failure the temp dir is **kept** and a warning logs the number of remaining files ("Partial extraction: N file(s) remain in temp directory: ...") so the user can inspect/clean up.
-5. Moves go through `RetryingFileOperations.TryMoveAsync` (retry with backoff, ~45 s) so transient locks (antivirus/indexer) don't abort the whole disc extraction; a move that still fails after retries throws and the partial-extraction path handles the rest. The `TryDeleteAsync` on the destination remains only as a guard against a file appearing between the clash test and the move — after step 3 the destination is expected to be free.
+5. Moves go through `RetryingFileOperations.TryMoveAsync` (retry with backoff, ~45 s) so transient locks (antivirus/indexer) don't abort the whole disc extraction; a move that still fails after retries throws and the partial-extraction path handles the rest. The `TryDeleteAsync` on the destination remains only as a guard against a file appearing between the clash test and the move - after step 3 the destination is expected to be free.
 
 ### Read performance
 
@@ -81,9 +88,10 @@ Archive preflight no longer runs on the UI thread. `PathUtils.GetBestTempDirecto
 
 When CHDSharp fails to decode a hunk during extraction ("Failed to read hunk N: Chderrdecompressionerror"), the error is mapped through `GetChdExtractionErrorMessage` (`:6188`) into a user-friendly message, logged at informational level, **and the extraction is retried with chdman** (`TryExtractWithChdmanAsync`, `:6260`) when a chdman binary is available — the bundled one on Windows, or a system `chdman` on `PATH` elsewhere (verification stays library-only):
 
-1. chdman runs the user's selected command (`extractcd`/`extractdvd`/`extracthd`/`extractld`, `-f` to force overwrite; `extractcd` also pins the bin name with `-ob`).
+1. chdman runs the user's selected command (`extractcd`/`extractdvd`/`extracthd`/`extractld`, `-f` to force overwrite). `extractcd` pins the bin name with `-ob` for single-bin output, or adds `-sb` with an `%02t` track template for split-BIN CD and GD-ROM Redump CUE output. GDI and raw-frame output skip the fallback because chdman cannot produce them.
 2. If the CHD carries **no CD/DVD/HDD metadata** (`IsAvChdAsync`) it is an A/V (laserdisc) CHD: `extractld` (writes an `.avi`, MAME 0.285+) and then `extractraw` (raw dump) are appended to the attempts, skipping any command already selected.
-3. On failure, truncated outputs are deleted; on success the file is marked extracted and the batch continues normally (including the "delete original" option).
+3. Expected outputs are validated before success is reported: single files must be non-empty; TOC mode requires the `.toc` and its `.bin`; CUE mode requires the cue and every binary file referenced by its `FILE` lines to exist and be non-empty. Invalid/partial outputs (including referenced track files) are removed before treating the attempt as failed.
+4. On failure, truncated outputs are deleted; on success the file is marked extracted and the batch continues normally (including the "delete original" option).
 
 The CHDSharp failure is reported to the bug API **only when the chdman fallback also fails** — if chdman extracts the file, the extraction succeeded and nothing went wrong that needs the maintainer's attention. The reader's failure reason still reaches the user's log file at informational level.
 

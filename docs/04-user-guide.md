@@ -22,6 +22,21 @@ Title-bar buttons: **About** (info dialog, scrollable), **AppData** (opens `%Loc
 3. Adjust options (below).
 4. Review the file list, uncheck anything you don't want, then click **Start Conversion**.
 
+### Create a blank hard-disk CHD
+
+**Create Blank HD CHD...** (next to **Start Conversion**) opens a dialog that creates a zero-filled hard-disk CHD without a source image:
+
+- **Output CHD** - choose the destination `.chd` path.
+- **Geometry** - choose one of:
+  - **Size** - bytes or a `K`/`M`/`G`/`T` suffix (for example `100M`). CHS geometry is guessed like `chdman createhd`; the final logical size is the guessed CHS product, so a size that does not divide evenly can round up slightly.
+  - **CHS geometry** - explicit cylinders, heads and sectors per track.
+  - **Disk template** - one of the 17 MAME hard-disk templates (manufacturer/model, geometry and sector size).
+- **Sector size** and **hunk size** - sector size is fixed by a selected template; hunk size must be between 16 bytes and 1 MiB and a whole multiple of the sector size.
+- **Compression** - **Default** maps to `none` (chdman's blank `createhd` default); **Smallest** tries zstd/lzma/zlib/huff, **Most compatible** uses zlib, **Uncompressed** is `none`.
+- **Optional IDENT file** - a 512-byte ATA IDENTIFY DEVICE file stored as the `IDNT` metadata entry.
+
+The new CHD is written to a `.chdtmp` staging file, deep-verified with CHDSharp, and only then moved to the destination; failures leave any existing file untouched. Progress, cancellation and the result summary use the same status/log area as batch conversion.
+
 ### Options
 
 | Option | Effect |
@@ -120,17 +135,22 @@ When CHDSharp reports an internal encoder defect during conversion - even if the
 | Choice | Command | Output |
 |--------|---------|--------|
 | **Auto** (default) | Detected from CHD flags | `.cue`, `.iso`, `.gdi`, `.img`, or `.avi` |
-| **CD (.cue)** | `extractcd` | `.cue` + track `.bin` files |
+| **CD (.cue)** | `extractcd` | `.cue` + `.bin` (single BIN for CD; Redump split CUE/BIN for GD-ROM) |
+| **CD split BIN/CUE (.cue)** | `extractcd` | `.cue` + one `.bin` per track (GD-ROM uses the Redump CUE/BIN layout) |
+| **TOC (.toc)** | `extractcd` | `.toc` + single `.bin` (subcode preserved) |
 | **DVD (.iso)** | `extractdvd` | single `.iso` |
-| **GDI (.gdi)** | `extractcd` | `.gdi` + track `.bin` files |
+| **GDI (.gdi)** | `extractcd` | `.gdi` + track `.bin` files (GD-ROM only) |
 | **HDD (.img)** | `extracthd` | single `.img` |
 | **Laserdisc (.avi)** | `extractld` | single `.avi` (A/V CHD) |
 
-Auto-detection reads the CHD flags (via CHDSharp): DVD → `.iso`, hard disk → `.img`, CD/GD-ROM → `.cue` (or `.gdi` when the metadata says `gd-rom`), and a CHD with no CD/DVD/HDD metadata is treated as an **A/V (laserdisc)** image and extracted to `.avi`.
+Auto-detection reads the CHD flags (via CHDSharp: `ChdFile.IsDvd`, `IsHdd`, `IsCd`/`IsGdRom`): DVD → `.iso`, hard disk → `.img`, CD/GD-ROM → `.cue` (or `.gdi` when `ChdFile.IsGdRom` is true), and a CHD with no CD/DVD/HDD metadata is treated as an **A/V (laserdisc)** image and extracted to `.avi`. Choosing **CD (.cue)** explicitly on a GD-ROM emits the Redump split CUE/BIN format with `REM SINGLE-DENSITY AREA` / `REM HIGH-DENSITY AREA` markers and track files numbered by sequence.
+
+The **Write raw 2448-byte frames (include subcode)** option under Options keeps full CD frames for CD, GD-ROM, GDI and split-BIN extraction instead of cooked sectors; TOC output always preserves subcode. GDI output and raw-frame output require the built-in CHDSharp reader (chdman cannot produce them).
 
 ### Notes
 
-- Multi-track (CD/GDI) extraction writes into a `_extract_temp_<guid>` directory inside the target folder, then moves the files out; on success the temp dir is removed, on failure it is kept and a warning tells you how many files remain.
+- Multi-track (CD/GDI/TOC) extraction writes into a `_extract_temp_<guid>` directory inside the target folder, then moves the files out; on success the temp dir is removed, on failure it is kept and a warning tells you how many files remain.
+- **Split BIN/CUE** writes one `.bin` per track plus a multi-`FILE` CUE with pregap/postgap info. **CD (.cue)** on a GD-ROM CHD writes the Redump split CUE/BIN layout (including density markers) instead of GDI; **TOC (.toc)** writes a cdrdao descriptor plus a single bin with subcode preserved. **Write raw 2448-byte frames (include subcode)** keeps full raw frames for CD/GD-ROM/GDI/split output (TOC always preserves subcode).
 - A/V (laserdisc) CHDs are extracted **in-process** by CHDSharp (`ExtractLaserDisc`, MAME-parity AVI output) — chdman is only a fallback.
 - Corrupt CHD files fail fast with the CHDSharp error message ("Not a valid CHD file", "Invalid or corrupt data", "Cannot open file", …) and the batch continues.
 - **Delete original CHD after a successful extraction** removes the source CHD only on success.

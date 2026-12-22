@@ -19,5 +19,11 @@ internal enum ChdExtractionFormat
     Hd = 4,
 
     /// <summary>Laserdisc A/V image (<c>.avi</c>).</summary>
-    Avi = 5
+    Avi = 5,
+
+    /// <summary>CD image with one BIN file per track (<c>.cue</c> + track files).</summary>
+    CdSplit = 6,
+
+    /// <summary>CD/GD-ROM image in cdrdao TOC format (<c>.toc</c> + <c>.bin</c>).</summary>
+    Toc = 7
 }

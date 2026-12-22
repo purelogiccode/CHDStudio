@@ -43,6 +43,7 @@ internal partial class MainWindow
         ApplyExtractionFormat(options.ExtractionFormat);
         SearchSubfoldersExtractionCheckBox.IsChecked = options.ExtractionSearchSubfolders;
         DeleteOriginalChdCheckBox.IsChecked = options.ExtractionDeleteOriginal;
+        ExtractRawFramesCheckBox.IsChecked = options.ExtractionRawFrames;
         AutoDetectExtractionParentCheckBox.IsChecked = options.ExtractionAutoDetectParent;
 
         SelectCompressionPreset(RecompressCompressionComboBox, options.RecompressCompression);
@@ -78,6 +79,7 @@ internal partial class MainWindow
             ExtractionFormat = GetSelectedExtractionFormat(),
             ExtractionSearchSubfolders = SearchSubfoldersExtractionCheckBox.IsChecked == true,
             ExtractionDeleteOriginal = DeleteOriginalChdCheckBox.IsChecked == true,
+            ExtractionRawFrames = ExtractRawFramesCheckBox.IsChecked == true,
             ExtractionAutoDetectParent = AutoDetectExtractionParentCheckBox.IsChecked == true,
             RecompressCompression = GetSelectedCompressionPreset(RecompressCompressionComboBox),
             RecompressVerify = RecompressVerifyCheckBox.IsChecked == true,
@@ -123,6 +125,12 @@ internal partial class MainWindow
             case ChdExtractionFormat.Cd:
                 ExtractCdRadioButton.IsChecked = true;
                 break;
+            case ChdExtractionFormat.CdSplit:
+                ExtractCdSplitRadioButton.IsChecked = true;
+                break;
+            case ChdExtractionFormat.Toc:
+                ExtractTocRadioButton.IsChecked = true;
+                break;
             case ChdExtractionFormat.Dvd:
                 ExtractDvdRadioButton.IsChecked = true;
                 break;
@@ -146,6 +154,8 @@ internal partial class MainWindow
     private ChdExtractionFormat GetSelectedExtractionFormat()
     {
         if (ExtractCdRadioButton.IsChecked == true) return ChdExtractionFormat.Cd;
+        if (ExtractCdSplitRadioButton.IsChecked == true) return ChdExtractionFormat.CdSplit;
+        if (ExtractTocRadioButton.IsChecked == true) return ChdExtractionFormat.Toc;
         if (ExtractDvdRadioButton.IsChecked == true) return ChdExtractionFormat.Dvd;
         if (ExtractGdiRadioButton.IsChecked == true) return ChdExtractionFormat.Gdi;
         if (ExtractHdRadioButton.IsChecked == true) return ChdExtractionFormat.Hd;

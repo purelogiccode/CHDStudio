@@ -401,3 +401,11 @@ Bindable row for the file list DataGrids: `FileName` (relative path when searchi
 ### ChdMetadataEntryItem and ChdMetadataSnapshot (`Models/ChdMetadataEntryItem.cs`, `Models/ChdMetadataSnapshot.cs`)
 
 `ChdMetadataEntryItem` is one metadata row in the metadata editor: `Tag`, `Index` (occurrence index among entries with the same tag), `Data`, `IsText`, `Checksummed`, `Length`, `Preview` (single-line text or hex preview), and `GetEditableText()` (ASCII text without trailing NULs). `ChdMetadataSnapshot` carries `Version`, `CanEdit` (V3+) and the ordered `Entries` list returned by `ChdMetadataService.Load`.
+
+### Blank HD models (`Models/BlankHdGeometryMode.cs`, `Models/BlankHdCreateRequest.cs`, `Models/BlankHdCreateResult.cs`)
+
+`BlankHdGeometryMode` (`Size`, `Chs`, `Template`) selects how the blank disk geometry is derived. `BlankHdCreateRequest` carries the output path, geometry fields, sector/hunk sizes, optional template ID, optional 512-byte IDENT data and compression preset. `BlankHdCreateResult` reports the resolved logical size, CHS geometry, sector/hunk sizes and codec names.
+
+### Extraction format models (`Models/ChdExtractionFormat.cs`, `Models/ChdExtractionLayout.cs`)
+
+`ChdExtractionFormat` is the UI selection: `Auto`, `Cd`, `CdSplit`, `Toc`, `Dvd`, `Gdi`, `Hd`, `Avi`. `ChdExtractionLayout` is the concrete CD/GD-ROM layout: `SingleCd`, `SplitCd`, `GdRomCue`, `Gdi`, `Toc`; `ChdExtractionService.ResolveLayout` maps between them.

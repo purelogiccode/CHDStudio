@@ -32,6 +32,7 @@ public class AppOptionsUiTests
                 ExtractionFormat = ChdExtractionFormat.Gdi,
                 ExtractionSearchSubfolders = true,
                 ExtractionDeleteOriginal = true,
+                ExtractionRawFrames = true,
                 ExtractionAutoDetectParent = false,
                 RecompressCompression = ChdCompressionPreset.Uncompressed,
                 RecompressVerify = false,
@@ -67,6 +68,7 @@ public class AppOptionsUiTests
             Assert.False(Find<RadioButton>(window, "ExtractAutoRadioButton").IsChecked);
             Assert.True(Find<CheckBox>(window, "SearchSubfoldersExtractionCheckBox").IsChecked);
             Assert.True(Find<CheckBox>(window, "DeleteOriginalChdCheckBox").IsChecked);
+            Assert.True(Find<CheckBox>(window, "ExtractRawFramesCheckBox").IsChecked);
             Assert.False(Find<CheckBox>(window, "AutoDetectExtractionParentCheckBox").IsChecked);
 
             Assert.Equal(
@@ -107,6 +109,7 @@ public class AppOptionsUiTests
             Find<RadioButton>(window, "ExtractDvdRadioButton").IsChecked = true;
             Find<CheckBox>(window, "SearchSubfoldersExtractionCheckBox").IsChecked = true;
             Find<CheckBox>(window, "DeleteOriginalChdCheckBox").IsChecked = true;
+            Find<CheckBox>(window, "ExtractRawFramesCheckBox").IsChecked = true;
             Find<CheckBox>(window, "AutoDetectExtractionParentCheckBox").IsChecked = false;
 
             Find<ComboBox>(window, "RecompressCompressionComboBox").SelectedItem =
@@ -139,6 +142,7 @@ public class AppOptionsUiTests
             Assert.Equal(ChdExtractionFormat.Dvd, captured.ExtractionFormat);
             Assert.True(captured.ExtractionSearchSubfolders);
             Assert.True(captured.ExtractionDeleteOriginal);
+            Assert.True(captured.ExtractionRawFrames);
             Assert.False(captured.ExtractionAutoDetectParent);
 
             Assert.Equal(ChdCompressionPreset.Smallest, captured.RecompressCompression);
@@ -146,6 +150,31 @@ public class AppOptionsUiTests
             Assert.True(captured.RecompressDeleteOriginal);
             Assert.False(captured.RecompressUpgradeMetadata);
             Assert.False(captured.RecompressAutoDetectParent);
+        });
+    }
+
+    [Fact]
+    public void MainWindow_NewExtractionFormatsAndRawFramesRoundTrip()
+    {
+        UiTestSession.Run(() =>
+        {
+            var options = new AppOptions
+            {
+                ExtractionFormat = ChdExtractionFormat.CdSplit,
+                ExtractionRawFrames = true
+            };
+            using var window = new MainWindow(new DonationState(), options, null);
+
+            Assert.True(Find<RadioButton>(window, "ExtractCdSplitRadioButton").IsChecked);
+            Assert.True(Find<CheckBox>(window, "ExtractRawFramesCheckBox").IsChecked);
+            Assert.False(Find<RadioButton>(window, "ExtractAutoRadioButton").IsChecked);
+
+            Find<RadioButton>(window, "ExtractTocRadioButton").IsChecked = true;
+            Find<CheckBox>(window, "ExtractRawFramesCheckBox").IsChecked = false;
+            var captured = window.CaptureAppOptions();
+
+            Assert.Equal(ChdExtractionFormat.Toc, captured.ExtractionFormat);
+            Assert.False(captured.ExtractionRawFrames);
         });
     }
 

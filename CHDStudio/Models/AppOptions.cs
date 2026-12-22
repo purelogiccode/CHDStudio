@@ -63,6 +63,9 @@ internal sealed class AppOptions
     /// <summary>Gets or sets a value indicating whether the source CHD is deleted after extraction.</summary>
     public bool ExtractionDeleteOriginal { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether raw 2448-byte CD frames are written.</summary>
+    public bool ExtractionRawFrames { get; set; }
+
     /// <summary>Gets or sets a value indicating whether extraction finds a child's parent automatically.</summary>
     public bool ExtractionAutoDetectParent { get; set; } = true;
 

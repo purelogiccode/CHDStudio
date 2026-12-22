@@ -316,6 +316,63 @@ public class MainWindowHelperTests : IDisposable
         Assert.EndsWith("-f", args, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void BuildChdmanExtractArgs_ExtractCdSplit_UsesTrackTemplateAndSplitSwitch()
+    {
+        var args = MainWindow.BuildChdmanExtractArgs(
+            "extractcd",
+            @"D:\roms\game.chd",
+            @"D:\out\game.cue",
+            splitBin: true
+        );
+
+        Assert.Contains("extractcd -i \"D:\\roms\\game.chd\"", args, StringComparison.Ordinal);
+        Assert.Contains("-o \"D:\\out\\game.cue\"", args, StringComparison.Ordinal);
+        Assert.Contains("-ob \"D:\\out\\game%02t.bin\"", args, StringComparison.Ordinal);
+        Assert.Contains("-sb", args, StringComparison.Ordinal);
+        Assert.EndsWith("-f", args, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GetVerifiedChdmanOutputs_ChecksCueReferencesAndTocBin()
+    {
+        var cueDir = Path.Combine(_tempDir, "cue");
+        Directory.CreateDirectory(cueDir);
+        var cuePath = Path.Combine(cueDir, "disc.cue");
+        var track1 = Path.Combine(cueDir, "disc01.bin");
+        var track2 = Path.Combine(cueDir, "disc02.bin");
+        File.WriteAllText(
+            cuePath,
+            "FILE \"disc01.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n"
+                + "FILE \"disc02.bin\" BINARY\r\n  TRACK 02 AUDIO\r\n"
+        );
+        File.WriteAllBytes(track1, [1]);
+        File.WriteAllBytes(track2, [2]);
+
+        var outputs = MainWindow.GetVerifiedChdmanOutputs("extractcd", cuePath, ".cue");
+
+        Assert.NotNull(outputs);
+        Assert.Equal([cuePath, track1, track2], outputs);
+
+        File.WriteAllBytes(track2, []);
+        Assert.Null(MainWindow.GetVerifiedChdmanOutputs("extractcd", cuePath, ".cue"));
+
+        var tocPath = Path.Combine(_tempDir, "disc.toc");
+        var tocBin = Path.ChangeExtension(tocPath, ".bin");
+        File.WriteAllText(tocPath, "CD_ROM\r\n");
+        File.WriteAllBytes(tocBin, [1]);
+        Assert.Equal(
+            [tocPath, tocBin],
+            MainWindow.GetVerifiedChdmanOutputs("extractcd", tocPath, ".toc")
+        );
+        File.WriteAllBytes(tocBin, []);
+        Assert.Null(MainWindow.GetVerifiedChdmanOutputs("extractcd", tocPath, ".toc"));
+
+        var isoPath = Path.Combine(_tempDir, "disc.iso");
+        File.WriteAllBytes(isoPath, [1]);
+        Assert.Equal([isoPath], MainWindow.GetVerifiedChdmanOutputs("extractdvd", isoPath, ".iso"));
+    }
+
     [Theory]
     [InlineData("extractdvd", ".iso")]
     [InlineData("extracthd", ".img")]

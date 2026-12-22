@@ -52,6 +52,7 @@ public class AppOptionsStoreTests : IDisposable
             ExtractionFormat = ChdExtractionFormat.Gdi,
             ExtractionSearchSubfolders = true,
             ExtractionDeleteOriginal = true,
+            ExtractionRawFrames = true,
             ExtractionAutoDetectParent = false,
             RecompressCompression = ChdCompressionPreset.Uncompressed,
             RecompressVerify = false,
@@ -82,6 +83,7 @@ public class AppOptionsStoreTests : IDisposable
         Assert.Equal(original.ExtractionFormat, loaded.ExtractionFormat);
         Assert.Equal(original.ExtractionSearchSubfolders, loaded.ExtractionSearchSubfolders);
         Assert.Equal(original.ExtractionDeleteOriginal, loaded.ExtractionDeleteOriginal);
+        Assert.Equal(original.ExtractionRawFrames, loaded.ExtractionRawFrames);
         Assert.Equal(original.ExtractionAutoDetectParent, loaded.ExtractionAutoDetectParent);
         Assert.Equal(original.RecompressCompression, loaded.RecompressCompression);
         Assert.Equal(original.RecompressVerify, loaded.RecompressVerify);
@@ -121,6 +123,7 @@ public class AppOptionsStoreTests : IDisposable
         Assert.Equal(ChdCompressionPreset.Default, loaded.ConversionCompression);
         Assert.True(loaded.VerificationAutoDetectParent);
         Assert.Equal(ChdExtractionFormat.Auto, loaded.ExtractionFormat);
+        Assert.False(loaded.ExtractionRawFrames);
         Assert.True(loaded.ExtractionAutoDetectParent);
         Assert.True(loaded.RecompressVerify);
         Assert.True(loaded.RecompressUpgradeMetadata);

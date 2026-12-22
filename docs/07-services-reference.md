@@ -312,3 +312,33 @@ Maps a `ChdCompressionPreset` to codec tags and chdman `-c` arguments. Defaults 
 | `MaxEntryBytes` (const) | `64 * 1024`. |
 
 CHDSharp performs the actual rewrite atomically: it copies the existing file to a temporary path, appends the new metadata chain, patches `metaoffset` and (for V4/V5) the combined SHA-1, replaces the original and reopens the instance. The hunk map, image data and raw SHA-1 are unchanged. The service maps library error codes to actionable messages (V1/V2 lacks a metadata section; child CHDs must be consolidated first; write failures name the read-only/locked/permission causes). Every operation runs on a background thread from the dialog because rewriting a multi-gigabyte CHD copies the whole file.
+
+---
+
+## 7.20 ChdBlankHdService
+
+`internal static class ChdBlankHdService` (`Services/ChdBlankHdService.cs`) wraps CHDSharp's blank hard-disk APIs for the Convert tab's **Create Blank HD CHD...** dialog (`Dialogs/BlankHdWindow.axaml(.cs)`).
+
+| Member | Purpose |
+|--------|---------|
+| `TryParseSize(text, out bytes, out error)` (static) | Parses plain bytes or a `K`/`M`/`G`/`T` (optionally `KB`/`MB`/`GB`/`TB`) suffix; rejects zero, malformed or overflowing values. |
+| `GetCodecTags(preset)` / `DescribeCodecs(preset)` (static) | Maps a `ChdCompressionPreset` for blank disks: Default/Uncompressed/Auto `none` (chdman's blank default), Compatible `zlib`, Smallest `zstd,lzma,zlib,huff`. |
+| `Validate(request)` (static) | Validates output path, hunk bounds (16 B-1 MiB and a multiple of the sector size), CHS/size/template geometry, sector size, and the 512-byte IDENT payload requirement. |
+| `Create(request, taskCount, onHunkCompleted, token)` (static) | Calls `ChdEncoder.CreateBlank` (size mode, using `MetadataWriter.GuessChs` and the rounded CHS product) or `ChdEncoder.CreateBlankWithChs` (explicit CHS or `HardDiskTemplates`), with `MetadataWriter.BuildIdentMetadata` for the optional `IDNT` entry and the preset codecs. Returns `BlankHdCreateResult`. |
+
+`MainWindow.CreateBlankHdAsync` writes to a `.chdtmp` staging file, runs CHDSharp's deep `Chd.CheckFile` verification, then moves the output into place; a verification failure is logged as a CHDSharp defect with `encoder diagnostics`.
+
+---
+
+## 7.21 ChdExtractionService
+
+`internal static class ChdExtractionService` (`Services/ChdExtractionService.cs`) contains the UI-free CD/GD-ROM extraction layouts used by the Extract tab.
+
+| Member | Purpose |
+|--------|---------|
+| `ResolveLayout(format, extractCommand, isGdRom)` (static) | Maps the selected format and GD-ROM flag to `SingleCd`, `SplitCd`, `GdRomCue`, `Gdi` or `Toc` (`Auto` follows the detected command; CD/CDSplit on GD-ROM use `GdRomCue`). |
+| `ExtractCdToDirectory(chd, layout, rawFrames, outputDir, baseFileName, progress, token)` (static) | Runs the selected layout and returns created file paths. `SingleCd`/`Gdi` delegate to CHDSharp's `ExtractToDirectoryWithReporting(cooked: !rawFrames)`; `SplitCd` uses per-track `WriteTrackToFile` plus a generated multi-FILE CUE; `GdRomCue` uses `GetTracksForCue`, `WriteGdRomTrack`/`WriteTrackToFile`, and `GenerateGdRomCueSheet`; `Toc` uses `ExtractToc`. |
+| `BuildSplitCueSheet(tracks, trackFiles)` (static) | Builds the multi-FILE CUE with `PREGAP`/`INDEX 00`/`INDEX 01`/`POSTGAP` from CHD track metadata. |
+| `GetCueReferencedFiles(cuePath)` (static) | Parses `FILE` lines (quoted or unquoted) for chdman fallback output validation and cleanup. |
+
+The dialog/UI flag `rawFrames` switches CD/GD-ROM/GDI/split layouts from cooked sectors (`DataSize` per frame) to full 2448-byte frames with subcode; TOC output always preserves subcode. The chdman fallback passes `-sb` with an `%02t` bin template for split/GD-ROM CUE output, verifies CUE-referenced files and TOC bin outputs, and skips fallback when GDI or raw-frame output was requested because chdman cannot produce it.

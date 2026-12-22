@@ -26,6 +26,7 @@ using CCDSharp;
 using CCDSharp.Models;
 using CHDSharp;
 using CHDSharp.Encoder;
+using CHDSharp.Encoder.Models;
 using CHDSharp.Models;
 using MDSSharp;
 using PBPSharp;
@@ -2518,6 +2519,353 @@ internal partial class MainWindow : Window, IDisposable
         foreach (var f in _extractionFiles) f.IsSelected = false;
     }
 
+    /// <summary>
+    ///     Opens the blank hard-disk CHD dialog and creates the image through CHDSharp.
+    /// </summary>
+    /// <param name="sender">Event sender.</param>
+    /// <param name="e">Click event arguments.</param>
+    // ReSharper disable once UnusedMember.Local
+    private async void CreateBlankHdButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Interlocked.CompareExchange(ref _operationRunningState, 0, 0) != 0)
+                return;
+
+            var dialog = new BlankHdWindow();
+            await dialog.ShowDialog(this);
+            if (dialog.Request is not { } request)
+                return;
+
+            await CreateBlankHdAsync(request);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError("Create blank HD CHD error", ex);
+        }
+    }
+
+    /// <summary>
+    ///     Creates a blank hard-disk CHD at the requested destination through a staging file,
+    ///     verifies it with CHDSharp, and moves it into place.
+    /// </summary>
+    /// <param name="request">Validated creation request.</param>
+    /// <returns>A task that completes when the operation finishes.</returns>
+    private async Task CreateBlankHdAsync(BlankHdCreateRequest request)
+    {
+        var outputPath = Path.GetFullPath(request.OutputPath);
+        if (Directory.Exists(outputPath))
+        {
+            LogMessage($" The output path is a directory, not a CHD file: {outputPath}");
+            return;
+        }
+
+        var outputDir = Path.GetDirectoryName(outputPath);
+        if (string.IsNullOrEmpty(outputDir))
+        {
+            LogMessage($" The output folder could not be determined for '{outputPath}'.");
+            return;
+        }
+
+        if (!PathUtils.TryCreateDirectory(outputDir, out var directoryError))
+        {
+            LogMessage(
+                $" The output folder is not available: {outputDir} ({directoryError})."
+            );
+            return;
+        }
+
+        var staging = Path.Join(
+            outputDir,
+            Path.GetFileNameWithoutExtension(outputPath)
+                + "."
+                + Guid.NewGuid().ToString("N")[..8]
+                + StagingExtension
+        );
+        var stagingRequest = request with { OutputPath = staging };
+        var cores = Math.Clamp(Environment.ProcessorCount, 1, 64);
+        var operationStarted = false;
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync((Action)ClearUiLog);
+            LogMessage($"Creating blank HD CHD: {Path.GetFileName(outputPath)}");
+            RenewCancellationTokenSource();
+            ResetOperationStats();
+            _totalFilesProcessed = 1;
+            SetControlsState(false);
+            _activeOperation = "Blank HD creation";
+            await Task.Yield();
+            StartOperationTimer();
+            ResetSpeedCounters();
+            _wasCancelled = false;
+            UpdateProgressDisplay(
+                0,
+                1,
+                Path.GetFileName(outputPath),
+                "Creating blank HD"
+            );
+            UpdateStatusBarMessage("Creating blank HD CHD...");
+            operationStarted = true;
+
+            CancellationToken token;
+            lock (_ctsLock)
+            {
+                token = _cts.Token;
+            }
+
+            var progress = new ChdSharpProgressLogger(LogMessage, "Compressing");
+            BlankHdCreateResult result;
+            try
+            {
+                result = await Task.Run(
+                    () =>
+                        ChdBlankHdService.Create(
+                            stagingRequest,
+                            cores,
+                            progress.ReportHunk,
+                            token
+                        ),
+                    token
+                );
+            }
+            catch (OperationCanceledException)
+            {
+                LogMessage(" Blank HD CHD creation canceled.");
+                _wasCancelled = true;
+                return;
+            }
+            catch (Exception ex)
+                when (ex is ArgumentException or InvalidDataException or IOException
+                    or UnauthorizedAccessException
+                )
+            {
+                _failedCount = 1;
+                LogMessage($" Failed to create blank HD CHD: {ex.Message}");
+                return;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _failedCount = 1;
+                var codecs = ChdBlankHdService.DescribeCodecs(request.Compression);
+                var sectorSize = ResolveRequestedSectorSize(request);
+                var context = EncoderDiagnostics.BuildChdSharpContext(
+                    "createhd",
+                    outputPath,
+                    null,
+                    cores,
+                    codecs,
+                    codecs,
+                    "none",
+                    request.HunkBytes,
+                    sectorSize,
+                    false,
+                    null,
+                    ex.Message,
+                    null,
+                    null,
+                    File.Exists(staging)
+                        ? EncoderDiagnostics.DescribeChdFile(staging)
+                        : null,
+                    null,
+                    null
+                );
+                LogError(
+                    EncoderDiagnostics.Append(
+                        $" CHDSharp blank HD creation failed: {ex.Message}",
+                        context
+                    ),
+                    ex
+                );
+                return;
+            }
+
+            if (!File.Exists(staging))
+            {
+                _failedCount = 1;
+                LogMessage(
+                    $" Blank HD CHD creation produced no output file at '{staging}'."
+                );
+                return;
+            }
+
+            long stagingLength;
+            try
+            {
+                stagingLength = new FileInfo(staging).Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _failedCount = 1;
+                LogMessage(
+                    $" The blank HD CHD output could not be read: {ex.Message}"
+                );
+                return;
+            }
+
+            if (stagingLength == 0)
+            {
+                _failedCount = 1;
+                LogMessage(" Blank HD CHD creation produced an empty output file.");
+                return;
+            }
+
+            ChdResult check;
+            try
+            {
+                ChdSharpLoggerFactory.TakeLastWarning();
+                check = await Task.Run(
+                    () =>
+                    {
+                        using var stream = File.OpenRead(staging);
+                        return Chd.CheckFile(
+                            stream,
+                            Path.GetFileName(staging),
+                            true,
+                            cancellationToken: token
+                        );
+                    },
+                    token
+                );
+            }
+            catch (OperationCanceledException)
+            {
+                LogMessage(" Blank HD CHD creation canceled.");
+                _wasCancelled = true;
+                return;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _failedCount = 1;
+                var detail = ChdSharpLoggerFactory.TakeLastWarning();
+                var reason = string.IsNullOrWhiteSpace(detail)
+                    ? ex.Message
+                    : $"{ex.Message} ({detail})";
+                var context = BuildBlankHdDiagnostics(
+                    request,
+                    outputPath,
+                    staging,
+                    cores,
+                    reason
+                );
+                LogError(
+                    EncoderDiagnostics.Append(
+                        $" CHDSharp blank HD CHD output could not be validated: {reason}",
+                        context
+                    ),
+                    ex
+                );
+                return;
+            }
+
+            if (!check.IsSuccess)
+            {
+                _failedCount = 1;
+                var detail = ChdSharpLoggerFactory.TakeLastWarning();
+                var reason = string.IsNullOrWhiteSpace(detail)
+                    ? check.Error.GetMessage()
+                    : $"{check.Error.GetMessage()} ({detail})";
+                var context = BuildBlankHdDiagnostics(
+                    request,
+                    outputPath,
+                    staging,
+                    cores,
+                    reason
+                );
+                LogError(
+                    EncoderDiagnostics.Append(
+                        $" CHDSharp blank HD CHD failed verification: {reason}",
+                        context
+                    )
+                );
+                return;
+            }
+
+            var moved = await RetryingFileOperations
+                .TryMoveAsync(staging, outputPath, token, overwrite: true)
+                .ConfigureAwait(false);
+            if (!moved || !File.Exists(outputPath))
+            {
+                _failedCount = 1;
+                LogMessage(
+                    $" Failed to move the blank HD CHD to '{outputPath}'. Check that the destination is writable and not in use."
+                );
+                return;
+            }
+
+            _processedOkCount = 1;
+            UpdateProgressDisplay(
+                1,
+                1,
+                Path.GetFileName(outputPath),
+                "Creating blank HD"
+            );
+            LogMessage(
+                $" Created blank HD CHD: {Path.GetFileName(outputPath)} (CHD V{check.Version}, {result.TotalBytes.ToString("N0", CultureInfo.InvariantCulture)} bytes, CHS {result.Cylinders}/{result.Heads}/{result.Sectors}, sector {result.SectorSize.ToString("N0", CultureInfo.InvariantCulture)}, hunk {result.HunkBytes.ToString("N0", CultureInfo.InvariantCulture)}, codecs {result.Codecs})"
+            );
+            UpdateStatusBarMessage("Blank HD CHD created");
+        }
+        finally
+        {
+            TryBestEffortDelete(staging);
+            if (operationStarted) await FinishOperationAsync("Blank HD creation");
+        }
+    }
+
+    /// <summary>Resolves the sector size requested for encoder diagnostics.</summary>
+    /// <param name="request">Creation request.</param>
+    /// <returns>The sector size in bytes.</returns>
+    private static uint ResolveRequestedSectorSize(BlankHdCreateRequest request)
+    {
+        if (
+            request.GeometryMode == BlankHdGeometryMode.Template
+            && request.TemplateId is { } templateId
+            && templateId >= 0
+            && templateId < HardDiskTemplates.Templates.Length
+        )
+        {
+            return HardDiskTemplates.GetTemplate(templateId).SectorSize;
+        }
+
+        return request.SectorSize;
+    }
+
+    /// <summary>Builds CHDSharp diagnostics for a blank hard-disk creation failure.</summary>
+    /// <param name="request">Creation request.</param>
+    /// <param name="outputPath">Final output path.</param>
+    /// <param name="staging">Staged CHD path.</param>
+    /// <param name="cores">Worker count.</param>
+    /// <param name="reason">Verification failure reason.</param>
+    /// <returns>The diagnostic context.</returns>
+    private static string BuildBlankHdDiagnostics(
+        BlankHdCreateRequest request,
+        string outputPath,
+        string staging,
+        int cores,
+        string reason
+    )
+    {
+        var codecs = ChdBlankHdService.DescribeCodecs(request.Compression);
+        return EncoderDiagnostics.BuildChdSharpContext(
+            "createhd",
+            outputPath,
+            null,
+            cores,
+            codecs,
+            codecs,
+            "none",
+            request.HunkBytes,
+            ResolveRequestedSectorSize(request),
+            false,
+            null,
+            reason,
+            null,
+            null,
+            EncoderDiagnostics.DescribeChdFile(staging),
+            null,
+            null
+        );
+    }
+
     /// <summary>Validates the conversion inputs and options and runs the batch conversion.</summary>
     private async void StartConversionButton_ClickAsync(object sender, RoutedEventArgs e)
     {
@@ -2915,6 +3263,7 @@ internal partial class MainWindow : Window, IDisposable
         SearchSubfoldersConversionCheckBox.IsEnabled = enabled;
         DeleteOriginalsCheckBox.IsEnabled = enabled;
         ProcessSmallerFirstCheckBox.IsEnabled = enabled;
+        CreateBlankHdButton.IsEnabled = enabled;
         StartConversionButton.IsEnabled = enabled;
         SelectFailedConversionButton.IsEnabled =
             enabled
@@ -2957,9 +3306,13 @@ internal partial class MainWindow : Window, IDisposable
         DeleteOriginalChdCheckBox.IsEnabled = enabled;
         ExtractAutoRadioButton.IsEnabled = enabled;
         ExtractCdRadioButton.IsEnabled = enabled;
+        ExtractCdSplitRadioButton.IsEnabled = enabled;
+        ExtractTocRadioButton.IsEnabled = enabled;
         ExtractDvdRadioButton.IsEnabled = enabled;
         ExtractGdiRadioButton.IsEnabled = enabled;
         ExtractHdRadioButton.IsEnabled = enabled;
+        ExtractAviRadioButton.IsEnabled = enabled;
+        ExtractRawFramesCheckBox.IsEnabled = enabled;
         StartExtractionButton.IsEnabled = enabled;
         ExtractionParentChdTextBox.IsEnabled = enabled;
         BrowseExtractionParentButton.IsEnabled = enabled;
@@ -7305,44 +7658,38 @@ internal partial class MainWindow : Window, IDisposable
         }
 
         // Get extraction type based on user-selected output format
+        var selectedFormat = GetSelectedExtractionFormat();
         var extractCommand = await GetSelectedExtractCommandAsync(chdFile, parentPath, token);
+        var isGdRom =
+            string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
+            && await IsGdRomChdAsync(chdFile, parentPath, token);
+        var rawFrames = ExtractRawFramesCheckBox.IsChecked == true;
+        var cdLayout =
+            string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
+                ? ChdExtractionService.ResolveLayout(
+                    selectedFormat,
+                    extractCommand,
+                    isGdRom
+                )
+                : (ChdExtractionLayout?)null;
 
         // Determine output extension based on selection or detected command
-        var outputExt = FileExtensions.Cue; // Default for extractcd
-        if (ExtractGdiRadioButton.IsChecked == true)
+        var outputExt = selectedFormat switch
         {
-            outputExt = FileExtensions.Gdi;
-        }
-        else if (ExtractDvdRadioButton.IsChecked == true)
-        {
-            outputExt = FileExtensions.Iso;
-        }
-        else if (ExtractHdRadioButton.IsChecked == true)
-        {
-            outputExt = FileExtensions.Img;
-        }
-        else if (ExtractAviRadioButton.IsChecked == true)
-        {
-            outputExt = FileExtensions.Avi;
-        }
-        else if (ExtractAutoRadioButton.IsChecked == true)
-        {
-            outputExt = extractCommand switch
+            ChdExtractionFormat.Gdi => FileExtensions.Gdi,
+            ChdExtractionFormat.Dvd => FileExtensions.Iso,
+            ChdExtractionFormat.Hd => FileExtensions.Img,
+            ChdExtractionFormat.Avi => FileExtensions.Avi,
+            ChdExtractionFormat.Toc => FileExtensions.Toc,
+            ChdExtractionFormat.Cd or ChdExtractionFormat.CdSplit => FileExtensions.Cue,
+            _ => extractCommand switch
             {
                 "extractdvd" => FileExtensions.Iso,
                 "extracthd" => FileExtensions.Img,
                 "extractld" => FileExtensions.Avi,
-                _ => FileExtensions.Cue
-            };
-
-            if (
-                string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
-                && await IsGdiChdAsync(chdFile, parentPath, token)
-            )
-            {
-                outputExt = FileExtensions.Gdi;
+                _ => isGdRom ? FileExtensions.Gdi : FileExtensions.Cue
             }
-        }
+        };
 
         var outputFile = Path.Combine(targetDir, fileName + outputExt);
 
@@ -7463,6 +7810,11 @@ internal partial class MainWindow : Window, IDisposable
                                     chdFile,
                                     targetDir,
                                     fileName,
+                                    cdLayout
+                                        ?? throw new InvalidOperationException(
+                                            "No CD extraction layout was selected."
+                                        ),
+                                    rawFrames,
                                     progress,
                                     token
                                 );
@@ -7581,6 +7933,8 @@ internal partial class MainWindow : Window, IDisposable
                             fileName,
                             extractCommand,
                             outputExt,
+                            cdLayout,
+                            rawFrames,
                             parentPath,
                             token
                         )
@@ -7653,7 +8007,7 @@ internal partial class MainWindow : Window, IDisposable
     {
         if (File.Exists(Path.Combine(targetDir, fileName + outputExt))) return true;
 
-        return outputExt is FileExtensions.Cue or FileExtensions.Gdi
+        return outputExt is FileExtensions.Cue or FileExtensions.Gdi or FileExtensions.Toc
             && File.Exists(Path.Combine(targetDir, fileName + FileExtensions.Bin));
     }
 
@@ -7701,6 +8055,8 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="chdFile">Full path of the CHD file.</param>
     /// <param name="targetDir">Directory that receives the extracted tracks.</param>
     /// <param name="baseFileName">Base name for the extracted files.</param>
+    /// <param name="layout">CD/GD-ROM extraction layout.</param>
+    /// <param name="rawFrames">True to write raw 2448-byte frames instead of cooked sectors.</param>
     /// <param name="progress">Receives per-hunk extraction progress.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>A task that completes when the tracks have been extracted.</returns>
@@ -7709,6 +8065,8 @@ internal partial class MainWindow : Window, IDisposable
         string chdFile,
         string targetDir,
         string baseFileName,
+        ChdExtractionLayout layout,
+        bool rawFrames,
         ChdSharpProgressLogger progress,
         CancellationToken token
     )
@@ -7729,33 +8087,15 @@ internal partial class MainWindow : Window, IDisposable
         try
         {
             token.ThrowIfCancellationRequested();
-            // chdman extractcd writes cooked sectors (DataSize bytes per frame, 96-byte
-            // subcode omitted, audio byte-swapped), so the built-in reader must do the
-            // same: cooked:true strips each 2448-byte frame to its DataSize. The default
-            // (cooked:false) writes full 2448-byte raw frames, producing a BIN that is
-            // larger than the Redump original (e.g. 546,178,176 instead of 524,759,424
-            // for a single-track MODE2_RAW disc) and a CUE that looks identical.
-            var result = chd.ExtractToDirectoryWithReporting(
+            var extractedFiles = ChdExtractionService.ExtractCdToDirectory(
+                chd,
+                layout,
+                rawFrames,
                 tempExtractDir,
                 baseFileName,
                 progress,
-                token,
-                cooked: true
+                token
             );
-            if (!result.IsCompleteSuccess)
-            {
-                var builder = new StringBuilder("Extraction failed");
-                if (result.Error != ChdError.Chderrnone)
-                    builder.Append(": ").Append(result.Error);
-                foreach (var track in result.TrackResults.Where(static r => !r.IsSuccess))
-                {
-                    builder.Append("; track ").Append(track.TrackNumber).Append(": ").Append(track.Error);
-                }
-
-                throw new InvalidDataException(builder.ToString());
-            }
-
-            var extractedFiles = result.CreatedFiles;
 
             if (extractedFiles.Count == 0)
             {
@@ -7971,12 +8311,12 @@ internal partial class MainWindow : Window, IDisposable
         return "extractcd";
     }
 
-    /// <summary>Returns whether the CHD's metadata identifies a GD-ROM image.</summary>
+    /// <summary>Returns whether the CHD is a GD-ROM image.</summary>
     /// <param name="chdFile">Full path of the CHD file.</param>
     /// <param name="parentPath">Optional parent CHD for a differential child image.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>True when the CHD is a GD-ROM image.</returns>
-    private static Task<bool> IsGdiChdAsync(
+    private static Task<bool> IsGdRomChdAsync(
         string chdFile,
         string? parentPath,
         CancellationToken token
@@ -7993,19 +8333,8 @@ internal partial class MainWindow : Window, IDisposable
 
                     using (chd)
                     {
-                        foreach (var meta in chd.Metadata)
-                        {
-                            if (
-                                meta.ToString()
-                                .Contains("gd-rom", StringComparison.OrdinalIgnoreCase)
-                            )
-                            {
-                                return true;
-                            }
-                        }
+                        return chd.IsGdRom;
                     }
-
-                    return false;
                 }
                 catch (OperationCanceledException)
                 {
@@ -10282,31 +10611,60 @@ internal partial class MainWindow : Window, IDisposable
 
     /// <summary>
     ///     Builds the chdman argument string for an extraction command, matching the app's existing
-    ///     chdman arg style (short -i/-o flags, -f to force overwrite). extractcd also pins the bin
-    ///     output name (-ob) so the app knows exactly where the data file lands.
+    ///     chdman arg style (short -i/-o flags, -f to force overwrite). extractcd pins the bin
+    ///     output name (-ob); split-bin output uses a track-number template and -sb.
     /// </summary>
+    /// <param name="command">chdman extraction command.</param>
+    /// <param name="inputFile">Input CHD file.</param>
+    /// <param name="outputPath">Descriptor or single-file output path.</param>
+    /// <param name="parentPath">Optional parent CHD path.</param>
+    /// <param name="splitBin">True to request one binary file per track for extractcd.</param>
+    /// <returns>The chdman argument string.</returns>
     internal static string BuildChdmanExtractArgs(
         string command,
         string inputFile,
         string outputPath,
-        string? parentPath = null
+        string? parentPath = null,
+        bool splitBin = false
     )
     {
         var parentArgument = string.IsNullOrWhiteSpace(parentPath)
             ? string.Empty
             : $" -ip \"{parentPath}\"";
 
-        return string.Equals(command, "extractcd", StringComparison.Ordinal)
-            ? $"extractcd -i \"{inputFile}\" -o \"{outputPath}\" -ob \"{Path.ChangeExtension(outputPath, FileExtensions.Bin)}\" -f{parentArgument}"
-            : $"{command} -i \"{inputFile}\" -o \"{outputPath}\" -f{parentArgument}";
+        if (!string.Equals(command, "extractcd", StringComparison.Ordinal))
+            return $"{command} -i \"{inputFile}\" -o \"{outputPath}\" -f{parentArgument}";
+
+        if (splitBin)
+        {
+            var outputDir = Path.GetDirectoryName(outputPath) ?? string.Empty;
+            var template = Path.Combine(
+                outputDir,
+                Path.GetFileNameWithoutExtension(outputPath) + "%02t" + FileExtensions.Bin
+            );
+            return $"extractcd -i \"{inputFile}\" -o \"{outputPath}\" -ob \"{template}\" -sb -f{parentArgument}";
+        }
+
+        return $"extractcd -i \"{inputFile}\" -o \"{outputPath}\" -ob \"{Path.ChangeExtension(outputPath, FileExtensions.Bin)}\" -f{parentArgument}";
     }
 
     /// <summary>
     ///     Attempts to extract a CHD with chdman after the built-in CHDSharp reader failed.
     ///     A/V (laserdisc) CHDs — which have no CD/DVD/HDD metadata — are extracted with
     ///     <c>extractld</c> (AVI, MAME 0.285+); if that command is unavailable, <c>extractraw</c>
-    ///     (raw dump) is tried. Returns true when chdman produced the output file(s).
+    ///     (raw dump) is tried. Returns true when chdman produced the expected output file(s).
     /// </summary>
+    /// <param name="chdmanPath">Path of the chdman executable.</param>
+    /// <param name="chdFile">Input CHD path.</param>
+    /// <param name="targetDir">Output directory.</param>
+    /// <param name="fileName">Base output name.</param>
+    /// <param name="extractCommand">Selected chdman extraction command.</param>
+    /// <param name="outputExt">Output descriptor or file extension.</param>
+    /// <param name="cdLayout">CD/GD-ROM extraction layout, or null for non-CD commands.</param>
+    /// <param name="rawFrames">True when raw 2448-byte frames were requested.</param>
+    /// <param name="parentPath">Optional parent CHD path.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>True when chdman produced the expected output.</returns>
     private async Task<bool> TryExtractWithChdmanAsync(
         string chdmanPath,
         string chdFile,
@@ -10314,6 +10672,8 @@ internal partial class MainWindow : Window, IDisposable
         string fileName,
         string extractCommand,
         string outputExt,
+        ChdExtractionLayout? cdLayout,
+        bool rawFrames,
         string? parentPath,
         CancellationToken token
     )
@@ -10326,7 +10686,7 @@ internal partial class MainWindow : Window, IDisposable
 
         if (
             string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
-            && string.Equals(outputExt, FileExtensions.Gdi, StringComparison.Ordinal)
+            && cdLayout == ChdExtractionLayout.Gdi
         )
         {
             LogWarning(
@@ -10335,6 +10695,20 @@ internal partial class MainWindow : Window, IDisposable
             return false;
         }
 
+        if (
+            string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
+            && rawFrames
+            && cdLayout != ChdExtractionLayout.Toc
+        )
+        {
+            LogWarning(
+                " chdman cannot write raw 2448-byte frames; the built-in CHDSharp reader is required for raw-frame extraction."
+            );
+            return false;
+        }
+
+        var splitBin = cdLayout is ChdExtractionLayout.SplitCd or ChdExtractionLayout.GdRomCue;
+
         // Laserdisc CHDs have no CD/DVD/HDD metadata, so the selected extract command
         // (extractcd/dvd/hd) cannot handle them. Try the user's format first, then — when
         // the CHD is A/V — extractld (AVI, MAME 0.285+) and extractraw (raw dump).
@@ -10342,14 +10716,7 @@ internal partial class MainWindow : Window, IDisposable
 
         var attempts = new List<(string Command, string OutputPath)>
         {
-            // chdman extractcd always writes a CUE sheet (plus BIN), even when the app's
-            // auto-detection would have produced a .gdi descriptor for GD-ROM CHDs.
-            (
-                extractCommand,
-                string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
-                    ? Path.Combine(targetDir, fileName + FileExtensions.Cue)
-                    : Path.Combine(targetDir, fileName + outputExt)
-            )
+            (extractCommand, Path.Combine(targetDir, fileName + outputExt))
         };
 
         if (isAvChd)
@@ -10380,45 +10747,34 @@ internal partial class MainWindow : Window, IDisposable
                 if (
                     await RunChdmanExtractAsync(
                             chdmanPath,
-                            BuildChdmanExtractArgs(command, chdFile, outputPath, parentPath),
+                            BuildChdmanExtractArgs(
+                                command,
+                                chdFile,
+                                outputPath,
+                                parentPath,
+                                splitBin && string.Equals(command, "extractcd", StringComparison.Ordinal)
+                            ),
                             token
                         )
                         .ConfigureAwait(false)
                 )
                 {
-                    var expectedOutputs = new List<string> { outputPath };
-                    if (string.Equals(command, "extractcd", StringComparison.Ordinal))
-                    {
-                        expectedOutputs.Add(Path.ChangeExtension(outputPath, FileExtensions.Bin));
-                    }
-
-                    if (
-                        expectedOutputs.Any(static output =>
-                            !File.Exists(output) || new FileInfo(output).Length == 0
-                        )
-                    )
+                    var extractedOutputs = GetVerifiedChdmanOutputs(
+                        command,
+                        outputPath,
+                        outputExt
+                    );
+                    if (extractedOutputs is null)
                     {
                         LogWarning(
                             $" chdman exited successfully but did not produce all expected files for {Path.GetFileName(chdFile)}; treating the attempt as failed."
                         );
-                        foreach (var expectedOutput in expectedOutputs)
-                        {
-                            TryBestEffortDelete(expectedOutput);
-                        }
-
+                        CleanupChdmanOutputs(command, outputPath, outputExt);
                         continue;
                     }
 
-                    if (string.Equals(command, "extractcd", StringComparison.Ordinal))
-                    {
-                        LogMessage(
-                            $" Extracted: {Path.GetFileName(outputPath)} and {Path.GetFileName(Path.ChangeExtension(outputPath, FileExtensions.Bin))}"
-                        );
-                    }
-                    else
-                    {
-                        LogMessage($" Extracted: {Path.GetFileName(outputPath)}");
-                    }
+                    foreach (var extractedOutput in extractedOutputs)
+                        LogMessage($" Extracted: {Path.GetFileName(extractedOutput)}");
 
                     return true;
                 }
@@ -10426,22 +10782,98 @@ internal partial class MainWindow : Window, IDisposable
             catch (OperationCanceledException)
             {
                 // chdman ran with -f, so a cancelled run may have left truncated output behind.
-                TryBestEffortDelete(outputPath);
-                if (string.Equals(command, "extractcd", StringComparison.Ordinal))
-                    TryBestEffortDelete(Path.ChangeExtension(outputPath, FileExtensions.Bin));
-
+                CleanupChdmanOutputs(command, outputPath, outputExt);
                 throw;
             }
 
             // chdman ran with -f, so a failed attempt may have left truncated output behind.
             // Plain single-shot deletes only: the retrying delete would kill every chdman
             // process by name on lock, and our chdman has already exited.
-            TryBestEffortDelete(outputPath);
-            if (string.Equals(command, "extractcd", StringComparison.Ordinal))
-                TryBestEffortDelete(Path.ChangeExtension(outputPath, FileExtensions.Bin));
+            CleanupChdmanOutputs(command, outputPath, outputExt);
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Verifies the files a chdman extraction should have produced and returns their paths, or
+    ///     null when an expected output is missing or empty.
+    /// </summary>
+    /// <param name="command">Executed chdman extraction command.</param>
+    /// <param name="outputPath">Descriptor or single-file output path.</param>
+    /// <param name="outputExt">Selected output extension.</param>
+    /// <returns>The verified output paths, or null.</returns>
+    internal static IReadOnlyList<string>? GetVerifiedChdmanOutputs(
+        string command,
+        string outputPath,
+        string outputExt
+    )
+    {
+        if (!IsNonEmptyFile(outputPath))
+            return null;
+
+        if (!string.Equals(command, "extractcd", StringComparison.Ordinal))
+            return [outputPath];
+
+        if (string.Equals(outputExt, FileExtensions.Toc, StringComparison.OrdinalIgnoreCase))
+        {
+            var binPath = Path.ChangeExtension(outputPath, FileExtensions.Bin);
+            return IsNonEmptyFile(binPath) ? [outputPath, binPath] : null;
+        }
+
+        if (string.Equals(outputExt, FileExtensions.Gdi, StringComparison.OrdinalIgnoreCase))
+            return [outputPath];
+
+        var referencedFiles = ChdExtractionService.GetCueReferencedFiles(outputPath);
+        if (referencedFiles.Count == 0 || referencedFiles.Any(static path => !IsNonEmptyFile(path)))
+            return null;
+
+        var outputs = new List<string> { outputPath };
+        outputs.AddRange(referencedFiles);
+        return outputs;
+    }
+
+    /// <summary>Deletes partial chdman extraction outputs, including CUE-referenced files.</summary>
+    /// <param name="command">Executed chdman extraction command.</param>
+    /// <param name="outputPath">Descriptor or single-file output path.</param>
+    /// <param name="outputExt">Selected output extension.</param>
+    private static void CleanupChdmanOutputs(
+        string command,
+        string outputPath,
+        string outputExt
+    )
+    {
+        if (string.Equals(command, "extractcd", StringComparison.Ordinal))
+        {
+            if (string.Equals(outputExt, FileExtensions.Cue, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var referencedFile in ChdExtractionService.GetCueReferencedFiles(outputPath))
+                    TryBestEffortDelete(referencedFile);
+            }
+
+            TryBestEffortDelete(Path.ChangeExtension(outputPath, FileExtensions.Bin));
+        }
+
+        TryBestEffortDelete(outputPath);
+    }
+
+    /// <summary>Returns whether a file exists and is non-empty.</summary>
+    /// <param name="path">File path to check.</param>
+    /// <returns>True when the file exists and has at least one byte.</returns>
+    private static bool IsNonEmptyFile(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists && info.Length > 0;
+        }
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException
+            )
+        {
+            return false;
+        }
     }
 
     /// <summary>
