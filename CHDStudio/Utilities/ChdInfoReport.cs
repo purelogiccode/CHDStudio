@@ -65,7 +65,10 @@ internal static class ChdInfoReport
             .Append("Unit count:  ")
             .AppendLine(header.UnitCount.ToString("N0", CultureInfo.InvariantCulture));
         builder.Append("Header:      ").AppendLine(FormatBytes(header.Length));
-        builder.Append("Flags:       ").AppendLine($"0x{header.Flags:X8}");
+        builder
+            .Append("Flags:       ")
+            .Append("0x")
+            .AppendLine($"{header.Flags:X8} ({DescribeHeaderFlags(header)})");
         builder.Append("SHA-1:       ").AppendLine(HexOrUnavailable(header.Sha1));
         builder.Append("Raw SHA-1:   ").AppendLine(HexOrUnavailable(header.RawSha1));
         builder.Append("MD5:         ").AppendLine(HexOrUnavailable(header.Md5));
@@ -93,6 +96,7 @@ internal static class ChdInfoReport
         using (chd)
         {
             builder.Append("Type:        ").AppendLine(DescribeType(chd));
+            builder.Append("Image flags: ").AppendLine(DescribeImageFlags(chd));
             builder.Append("Codecs:      ").AppendLine(DescribeCodecs(chd));
 
             var detection = ChdPlatformMapping.TryDetect(chdPath, parentPath);
@@ -104,11 +108,197 @@ internal static class ChdInfoReport
             }
 
             AppendMetadata(builder, chd);
+            AppendSpecialMetadata(builder, chd);
             AppendTracks(builder, chd);
             AppendHunkDistribution(builder, chd);
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>Describes the raw header flag bits for the report.</summary>
+    /// <param name="header">Parsed CHD header.</param>
+    /// <returns>A short human-readable flag description.</returns>
+    private static string DescribeHeaderFlags(ChdHeaderInfo header)
+    {
+        if (header.Version >= 5)
+            return "V5 has no on-disk header flags";
+
+        var flags = new List<string>();
+        if ((header.Flags & 0x1) != 0)
+            flags.Add("has parent");
+        if ((header.Flags & 0x2) != 0)
+            flags.Add("writable");
+        return flags.Count == 0 ? "none" : string.Join(", ", flags);
+    }
+
+    /// <summary>Describes the image property flags exposed by CHDSharp's opened CHD.</summary>
+    /// <param name="chd">The opened CHD.</param>
+    /// <returns>The flag list.</returns>
+    private static string DescribeImageFlags(ChdFile chd)
+    {
+        var flags = new List<string>();
+        if (chd.IsGdRom)
+            flags.Add("GD-ROM");
+        else if (chd.IsCd)
+            flags.Add("CD");
+        if (chd.IsDvd)
+            flags.Add("DVD");
+        if (chd.IsHdd)
+            flags.Add("hard disk");
+        if (!chd.IsCd && !chd.IsGdRom && !chd.IsDvd && !chd.IsHdd)
+            flags.Add("A/V (laserdisc)");
+        if (chd.RequiresParent)
+            flags.Add("differential child");
+        if (chd.IsLittleEndianAudio)
+            flags.Add("legacy little-endian CDDA");
+
+        return flags.Count == 0 ? "none" : string.Join(", ", flags);
+    }
+
+    /// <summary>Appends decoded ATA IDENTIFY, KEY and PCMCIA CIS metadata when present.</summary>
+    /// <param name="builder">Report builder.</param>
+    /// <param name="chd">The opened CHD.</param>
+    private static void AppendSpecialMetadata(StringBuilder builder, ChdFile chd)
+    {
+        if (chd.IdentData is { } ident)
+            AppendIdent(builder, ident);
+        if (chd.KeyData is { } key)
+            AppendHexMetadata(builder, "KEY (encryption key)", key);
+        if (chd.PcmciaCisData is { } cis)
+            AppendHexMetadata(builder, "PCMCIA CIS", cis);
+    }
+
+    /// <summary>Appends decoded fields from an ATA IDENTIFY DEVICE payload.</summary>
+    /// <param name="builder">Report builder.</param>
+    /// <param name="ident">ATA IDENTIFY DEVICE bytes.</param>
+    private static void AppendIdent(StringBuilder builder, byte[] ident)
+    {
+        builder.AppendLine();
+        builder.AppendLine("ATA IDENTIFY (IDNT):");
+        if (ident.Length < 512)
+        {
+            builder
+                .Append("  Payload:     ")
+                .Append(ident.Length.ToString("N0", CultureInfo.InvariantCulture))
+                .AppendLine(" bytes (expected 512)");
+            return;
+        }
+
+        var model = DecodeAtaString(ident, 27, 20);
+        var serial = DecodeAtaString(ident, 10, 10);
+        var firmware = DecodeAtaString(ident, 23, 4);
+        var cylinders = ReadUInt16LittleEndian(ident, 1 * 2);
+        var heads = ReadUInt16LittleEndian(ident, 3 * 2);
+        var sectors = ReadUInt16LittleEndian(ident, 6 * 2);
+        var capabilities = ReadUInt16LittleEndian(ident, 49 * 2);
+        var lba28 = ReadUInt32LittleEndian(ident, 60 * 2);
+        var lba48 = ReadUInt64LittleEndian(ident, 100 * 2);
+
+        builder
+            .Append("  Model:       ")
+            .AppendLine(model.Length == 0 ? "(unavailable)" : model);
+        builder
+            .Append("  Serial:      ")
+            .AppendLine(serial.Length == 0 ? "(unavailable)" : serial);
+        builder
+            .Append("  Firmware:    ")
+            .AppendLine(firmware.Length == 0 ? "(unavailable)" : firmware);
+        builder
+            .Append("  Geometry:    ")
+            .Append(cylinders.ToString(CultureInfo.InvariantCulture))
+            .Append(" cylinders, ")
+            .Append(heads.ToString(CultureInfo.InvariantCulture))
+            .Append(" heads, ")
+            .Append(sectors.ToString(CultureInfo.InvariantCulture))
+            .AppendLine(" sectors/track");
+
+        if (lba48 > 0)
+        {
+            builder
+                .Append("  LBA48 sectors: ")
+                .AppendLine(lba48.ToString("N0", CultureInfo.InvariantCulture));
+        }
+        else if (lba28 > 0 || (capabilities & 0x0200) != 0)
+        {
+            builder
+                .Append("  LBA28 sectors: ")
+                .AppendLine(lba28.ToString("N0", CultureInfo.InvariantCulture));
+        }
+    }
+
+    /// <summary>Decodes a byte-swapped ASCII string field from an ATA IDENTIFY payload.</summary>
+    /// <param name="data">ATA IDENTIFY payload.</param>
+    /// <param name="startWord">Zero-based starting word index.</param>
+    /// <param name="wordCount">Number of words to decode.</param>
+    /// <returns>The trimmed ASCII string.</returns>
+    private static string DecodeAtaString(byte[] data, int startWord, int wordCount)
+    {
+        var chars = new char[wordCount * 2];
+        var offset = startWord * 2;
+        for (var index = 0; index < chars.Length; index += 2)
+        {
+            var high = data[offset + index + 1];
+            var low = data[offset + index];
+            chars[index] = high is >= 32 and <= 126 ? (char)high : high == 0 ? ' ' : '?';
+            chars[index + 1] = low is >= 32 and <= 126 ? (char)low : low == 0 ? ' ' : '?';
+        }
+
+        return new string(chars).Trim(' ');
+    }
+
+    /// <summary>Reads a little-endian 16-bit word from a byte array.</summary>
+    /// <param name="data">Source bytes.</param>
+    /// <param name="offset">Byte offset.</param>
+    /// <returns>The word value.</returns>
+    private static ushort ReadUInt16LittleEndian(byte[] data, int offset)
+    {
+        return (ushort)(data[offset] | (data[offset + 1] << 8));
+    }
+
+    /// <summary>Reads a little-endian 32-bit value from two ATA words.</summary>
+    /// <param name="data">Source bytes.</param>
+    /// <param name="offset">Byte offset of the first word.</param>
+    /// <returns>The 32-bit value.</returns>
+    private static uint ReadUInt32LittleEndian(byte[] data, int offset)
+    {
+        return ReadUInt16LittleEndian(data, offset)
+               | ((uint)ReadUInt16LittleEndian(data, offset + 2) << 16);
+    }
+
+    /// <summary>Reads a little-endian 64-bit value from four ATA words.</summary>
+    /// <param name="data">Source bytes.</param>
+    /// <param name="offset">Byte offset of the first word.</param>
+    /// <returns>The 64-bit value.</returns>
+    private static ulong ReadUInt64LittleEndian(byte[] data, int offset)
+    {
+        return ReadUInt32LittleEndian(data, offset)
+               | ((ulong)ReadUInt32LittleEndian(data, offset + 4) << 32);
+    }
+
+    /// <summary>Appends a binary metadata payload as a bounded hex preview.</summary>
+    /// <param name="builder">Report builder.</param>
+    /// <param name="label">Section label.</param>
+    /// <param name="data">Binary metadata payload.</param>
+    private static void AppendHexMetadata(StringBuilder builder, string label, byte[] data)
+    {
+        const int previewBytes = 256;
+        builder.AppendLine();
+        builder.Append(label).AppendLine(":");
+        builder
+            .Append("  Length:      ")
+            .Append(data.Length.ToString("N0", CultureInfo.InvariantCulture))
+            .AppendLine(" bytes");
+        builder
+            .Append("  Data:        ")
+            .AppendLine(Convert.ToHexString(data.AsSpan(0, Math.Min(data.Length, previewBytes))));
+        if (data.Length > previewBytes)
+        {
+            builder
+                .Append("               ... (")
+                .Append((data.Length - previewBytes).ToString("N0", CultureInfo.InvariantCulture))
+                .AppendLine(" more bytes)");
+        }
     }
 
     /// <summary>Describes the image type from the CHD's own flags.</summary>

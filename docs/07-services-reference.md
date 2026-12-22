@@ -180,7 +180,7 @@ In-process CHD encoder backed by the [CHDSharp](https://www.nuget.org/packages/C
 
 | Member | Purpose |
 |--------|---------|
-| `Encode(command, inputPath, outputPath, rawUnits2352, taskCount, token, onHunkCompleted = null, conservativeCodecs = false, codecTags = null, parentPath = null, hunkBytesOverride = null)` (static) | Encodes `inputPath` to `outputPath` using chdman's commands and defaults. `codecTags` overrides the command's default codec list; `parentPath` writes a delta child; `hunkBytesOverride` selects the PSP 2048-byte hunk after validation. Writes to the caller's staging path; throws `ArgumentException` for an unsupported command, `OperationCanceledException` on cancellation, and encoding exceptions on failure. Output is byte-identical to `chdman` 0.289 when using the default codec list. `onHunkCompleted` is forwarded to `ChdEncodeOptions.HunkCompleted` for progress logging. |
+| `Encode(command, inputPath, outputPath, rawUnits2352, taskCount, token, onHunkCompleted = null, conservativeCodecs = false, codecTags = null, parentPath = null, hunkBytesOverride = null, inputStartBytes = 0, inputLengthBytes = null, inputStartFrame = 0, inputLengthFrames = null)` (static) | Encodes `inputPath` to `outputPath` using chdman's commands and defaults. `codecTags` overrides the command's default codec list; `parentPath` writes a delta child; `hunkBytesOverride` selects the PSP 2048-byte hunk after validation. `inputStartBytes`/`inputLengthBytes` encode a byte slice of raw/HDD/DVD inputs (`-isb`/`-ib`) and `inputStartFrame`/`inputLengthFrames` encode a frame slice of AVI laserdisc inputs (`-isf`/`-if`). Writes to the caller's staging path; throws `ArgumentException` for an unsupported command or slice option, `OperationCanceledException` on cancellation, and encoding exceptions on failure. Output is byte-identical to `chdman` 0.289 when using the default codec list. `onHunkCompleted` is forwarded to `ChdEncodeOptions.HunkCompleted` for progress logging. |
 | `DescribeCodecs(command, conservativeCodecs, codecTags)` (static) | Returns the comma-separated codec names an attempt uses, for `[encoder diagnostics: ...]`. |
 | `DescribeUncompressedCodecs(command)` (static) | Returns `none` for the raw-map retry, or the laserdisc codec when uncompressed mode does not exist. |
 | `ResolveGeometry(command, rawUnits2352, hunkBytesOverride)` (static) | Returns the effective `(HunkBytes, UnitBytes)` for diagnostics, or zeroes for the frame-dynamic laserdisc command. |
@@ -199,7 +199,7 @@ In-process CHD encoder backed by the [CHDSharp](https://www.nuget.org/packages/C
 
 The codec column is the **Default** preset. The Convert tab's Compression selector overrides it through `codecTags`; `parentPath` adds `-op`/`ChdEncodeOptions.ParentPath` for delta output. The conservative retry always uses the compatible set.
 
-`hunkBytesOverride` replaces the command's default hunk size after validation against the unit size. The **PSP 2048 hunk** option passes `2048` for `createdvd` (`-hs 2048`), matching PPSSPP's recommended PSP layout; the same value is reused by the verification retries. Delta output keeps the parent's hunk size, which is why the UI rejects the PSP option together with a delta CHD.
+`hunkBytesOverride` replaces the command's default hunk size after validation against the unit size. The **PSP 2048 hunk** option passes `2048` for `createdvd` (`-hs 2048`), matching PPSSPP's recommended PSP layout; the same value is reused by the verification retries. Delta output keeps the parent's hunk size, which is why the UI rejects the PSP option together with a delta CHD. The Convert tab's slice fields pass byte ranges for raw/HDD/DVD inputs and frame ranges for AVI laserdisc inputs; `createhd` guesses CHS geometry from the sliced length.
 
 ### Integration
 
@@ -219,7 +219,7 @@ Recompresses an existing CHD with CHDSharp's `ChdEncoder.Copy`. It preserves met
 
 | Member | Purpose |
 |--------|---------|
-| `Recompress(sourcePath, outputPath, preset, parentPath, upgradeMetadata, taskCount, token, onHunkCompleted = null)` (static) | Opens the source (with `parentPath` when it is a child), chooses codec tags for the selected `ChdCompressionPreset`, and calls `ChdEncoder.Copy`. Throws `InvalidDataException` when the source cannot be opened. Uncompressed laserdisc output falls back to the compatible AVHuff codec set; CD output supports `none`. |
+| `Recompress(sourcePath, outputPath, preset, parentPath, upgradeMetadata, taskCount, token, onHunkCompleted = null, outputParentPath = null, hunkBytes = null)` (static) | Opens the source (with `parentPath` when it is a child), chooses codec tags for the selected `ChdCompressionPreset`, and calls `ChdEncoder.Copy`. `outputParentPath` writes a delta child (`copy -op`) and `hunkBytes` overrides the output hunk size (`copy -hs`). Throws `InvalidDataException` when the source cannot be opened. Uncompressed laserdisc output falls back to the compatible AVHuff codec set; CD output supports `none`. |
 
 The command used for preset selection is derived from the source flags (`createcd`, `createdvd`, `createhd`, `createraw`, or `createld` when the source carries `AVAV` metadata). `Auto` only detects a platform for CD/DVD sources, and auto-preset codecs whose media type does not match the command are rejected in favour of the defaults.
 
@@ -337,7 +337,8 @@ CHDSharp performs the actual rewrite atomically: it copies the existing file to 
 | Member | Purpose |
 |--------|---------|
 | `ResolveLayout(format, extractCommand, isGdRom)` (static) | Maps the selected format and GD-ROM flag to `SingleCd`, `SplitCd`, `GdRomCue`, `Gdi` or `Toc` (`Auto` follows the detected command; CD/CDSplit on GD-ROM use `GdRomCue`). |
-| `ExtractCdToDirectory(chd, layout, rawFrames, outputDir, baseFileName, progress, token)` (static) | Runs the selected layout and returns created file paths. `SingleCd`/`Gdi` delegate to CHDSharp's `ExtractToDirectoryWithReporting(cooked: !rawFrames)`; `SplitCd` uses per-track `WriteTrackToFile` plus a generated multi-FILE CUE; `GdRomCue` uses `GetTracksForCue`, `WriteGdRomTrack`/`WriteTrackToFile`, and `GenerateGdRomCueSheet`; `Toc` uses `ExtractToc`. |
+| `ExtractCdToDirectory(chd, layout, rawFrames, outputDir, baseFileName, progress, token, cueStyle = Chdman)` (static) | Runs the selected layout and returns created file paths. `SingleCd`/`Gdi` delegate to CHDSharp's `ExtractToDirectoryWithReporting(cooked: !rawFrames)` (single-CD descriptors are rewritten with `GenerateCueSheet(..., CueStyle)` for non-default styles); `SplitCd` uses per-track `WriteTrackToFile` plus a generated multi-FILE CUE; `GdRomCue` uses `GetTracksForCue`, `WriteGdRomTrack`/`WriteTrackToFile`, and `GenerateGdRomCueSheet`; `Toc` uses `ExtractToc`. |
+| `ApplyCueStyle(cueText, style)` (static) | Converts a generated CUE sheet to `Chdman`, `Redump` or `RedumpCatalog` via `CueConverter.ConvertCue`; chdman-style single-FILE cues are left untouched so their referenced filename does not change. |
 | `BuildSplitCueSheet(tracks, trackFiles)` (static) | Builds the multi-FILE CUE with `PREGAP`/`INDEX 00`/`INDEX 01`/`POSTGAP` from CHD track metadata. |
 | `GetCueReferencedFiles(cuePath)` (static) | Parses `FILE` lines (quoted or unquoted) for chdman fallback output validation and cleanup. |
 

@@ -90,6 +90,15 @@ internal partial class MetadataEditorWindow : Window
     /// <summary>Gets a value indicating whether any metadata edit was applied.</summary>
     internal bool Changed => ChangeCount > 0;
 
+    /// <summary>Optional test hook replacing the delete confirmation dialog.</summary>
+    internal Func<string, Task<MessageBoxResult>>? ConfirmDeleteAsync { get; set; }
+
+    /// <summary>Optional test hook replacing the binary value file picker.</summary>
+    internal Func<Task<string?>>? PickValueFileAsync { get; set; }
+
+    /// <summary>Optional test hook replacing the export destination file picker.</summary>
+    internal Func<Task<string?>>? PickExportPathAsync { get; set; }
+
     /// <summary>
     ///     Replaces the displayed entries with <paramref name="snapshot" /> and selects the
     ///     requested tag/index when present.
@@ -330,27 +339,46 @@ internal partial class MetadataEditorWindow : Window
         if (_busy || !_canEdit)
             return;
 
-        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storage is null)
+        string? path;
+        if (PickValueFileAsync is { } pickValueFile)
         {
-            ShowStatus("The file picker is not available.", true);
-            return;
-        }
-
-        try
-        {
-            var files = await storage.OpenFilePickerAsync(
-                new FilePickerOpenOptions
-                {
-                    Title = "Select a metadata value file",
-                    AllowMultiple = false,
-                    FileTypeFilter = [FilePickerFileTypes.All]
-                }
-            );
-            if (files.Count == 0)
+            path = await pickValueFile();
+            if (string.IsNullOrEmpty(path))
                 return;
+        }
+        else
+        {
+            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (storage is null)
+            {
+                ShowStatus("The file picker is not available.", true);
+                return;
+            }
 
-            var path = files[0].TryGetLocalPath();
+            try
+            {
+                var files = await storage.OpenFilePickerAsync(
+                    new FilePickerOpenOptions
+                    {
+                        Title = "Select a metadata value file",
+                        AllowMultiple = false,
+                        FileTypeFilter = [FilePickerFileTypes.All]
+                    }
+                );
+                if (files.Count == 0)
+                    return;
+
+                path = files[0].TryGetLocalPath();
+            }
+            catch (Exception ex)
+                when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                    or NotSupportedException
+                )
+            {
+                ShowStatus($"Could not read the file: {ex.Message}", true);
+                return;
+            }
+
             if (string.IsNullOrEmpty(path))
             {
                 ShowStatus(
@@ -359,7 +387,10 @@ internal partial class MetadataEditorWindow : Window
                 );
                 return;
             }
+        }
 
+        try
+        {
             var info = new FileInfo(path);
             if (!info.Exists)
             {
@@ -496,13 +527,18 @@ internal partial class MetadataEditorWindow : Window
         if (_busy || !_canEdit || _selectedEntry is not { } entry)
             return;
 
-        var confirmation = await MessageBox.ShowAsync(
-            this,
-            $"Delete metadata entry '{entry.Tag}' (index {entry.Index}, {entry.Length.ToString("N0", CultureInfo.InvariantCulture)} bytes)?\n\nThe CHD file will be rewritten with its metadata chain updated.",
-            "Delete metadata",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning
-        );
+        var confirmationMessage =
+            $"Delete metadata entry '{entry.Tag}' (index {entry.Index}, {entry.Length.ToString("N0", CultureInfo.InvariantCulture)} bytes)?\n\nThe CHD file will be rewritten with its metadata chain updated.";
+        var confirmation =
+            ConfirmDeleteAsync is { } confirmDelete
+                ? await confirmDelete(confirmationMessage)
+                : await MessageBox.ShowAsync(
+                    this,
+                    confirmationMessage,
+                    "Delete metadata",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning
+                );
         if (confirmation != MessageBoxResult.Yes || _busy)
             return;
 
@@ -540,33 +576,52 @@ internal partial class MetadataEditorWindow : Window
         if (_busy || _selectedEntry is not { } entry)
             return;
 
-        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storage is null)
+        string? path;
+        if (PickExportPathAsync is { } pickExportPath)
         {
-            ShowStatus("The file picker is not available.", true);
-            return;
-        }
-
-        try
-        {
-            var file = await storage.SaveFilePickerAsync(
-                new FilePickerSaveOptions
-                {
-                    Title = "Export metadata entry",
-                    SuggestedFileName = BuildExportFileName(entry),
-                    DefaultExtension = "bin",
-                    FileTypeChoices =
-                    [
-                        new FilePickerFileType("Binary file") { Patterns = ["*.bin"] },
-                        FilePickerFileTypes.All
-                    ],
-                    ShowOverwritePrompt = true
-                }
-            );
-            if (file is null)
+            path = await pickExportPath();
+            if (string.IsNullOrEmpty(path))
                 return;
+        }
+        else
+        {
+            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (storage is null)
+            {
+                ShowStatus("The file picker is not available.", true);
+                return;
+            }
 
-            var path = file.TryGetLocalPath();
+            try
+            {
+                var file = await storage.SaveFilePickerAsync(
+                    new FilePickerSaveOptions
+                    {
+                        Title = "Export metadata entry",
+                        SuggestedFileName = BuildExportFileName(entry),
+                        DefaultExtension = "bin",
+                        FileTypeChoices =
+                        [
+                            new FilePickerFileType("Binary file") { Patterns = ["*.bin"] },
+                            FilePickerFileTypes.All
+                        ],
+                        ShowOverwritePrompt = true
+                    }
+                );
+                if (file is null)
+                    return;
+
+                path = file.TryGetLocalPath();
+            }
+            catch (Exception ex)
+                when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                    or NotSupportedException
+                )
+            {
+                ShowStatus($"Could not open the save dialog: {ex.Message}", true);
+                return;
+            }
+
             if (string.IsNullOrEmpty(path))
             {
                 ShowStatus(
@@ -575,7 +630,10 @@ internal partial class MetadataEditorWindow : Window
                 );
                 return;
             }
+        }
 
+        try
+        {
             SetBusy(true);
             ShowStatus($"Exporting {entry.Tag} (index {entry.Index})...");
             try

@@ -40,7 +40,7 @@ Everything the application persists lives under the per-user AppData folder:
 
 ## 12.4 Saved Options
 
-- `options.json` stores the option controls from the Convert, Verify, Extract and Recompress tabs: subfolder search, delete-originals toggles, smaller-files-first, the per-file time limit, Force CD/DVD and PSP hunk mode, compression presets, checksum and header-repair choices, the parent auto-detection toggles, the extraction output format, and the delta-child option.
+- `options.json` stores the option controls from the Convert, Verify, Extract and Recompress tabs: subfolder search, delete-originals toggles, smaller-files-first, the per-file time limit, Force CD/DVD and PSP hunk mode, conversion slice start/length, compression presets, checksum and header-repair choices, the parent auto-detection toggles, the extraction output format, raw-frame mode, CUE style, the delta-child option, the recompression hunk-size override, and recompression delta output.
 - `AppOptionsStore` writes the file when the window closes and applies it at startup before the window is shown. Selected folders and parent CHD paths are intentionally not persisted.
 - A missing or unreadable file falls back to the defaults (recursive search off, originals kept, 15-minute time limit, Default compression, Auto extraction format, parent auto-detection on). Read and write failures are logged at warning level and never block startup or shutdown.
 - Deleting the file restores the defaults.

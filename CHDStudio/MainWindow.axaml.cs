@@ -155,6 +155,8 @@ internal partial class MainWindow : Window, IDisposable
     private string? _conversionParentPath;
     private bool _createDeltaChd;
     private bool _pspHunkSize;
+    private long _conversionSliceStart;
+    private long? _conversionSliceLength;
 
     // Tracks whether a close was requested while an operation was running
     private bool _pendingClose;
@@ -246,6 +248,8 @@ internal partial class MainWindow : Window, IDisposable
         ConversionCompressionComboBox.SelectedIndex = 0;
         RecompressCompressionComboBox.ItemsSource = ChdCompressionPresetInfo.All;
         RecompressCompressionComboBox.SelectedIndex = 0;
+        ExtractCueStyleComboBox.ItemsSource = ChdCueStyleInfo.All;
+        ExtractCueStyleComboBox.SelectedIndex = 0;
 
         var appDirectory = AppDomain.CurrentDomain.BaseDirectory;
 
@@ -2968,10 +2972,29 @@ internal partial class MainWindow : Window, IDisposable
                 return;
             }
 
+            if (
+                !TryParseConversionSlice(
+                    ConversionSliceStartTextBox.Text,
+                    ConversionSliceLengthTextBox.Text,
+                    out var sliceStart,
+                    out var sliceLength,
+                    out var sliceError
+                )
+            )
+            {
+                ShowError(
+                    sliceError
+                        ?? "The slice start/length values are not valid."
+                );
+                return;
+            }
+
             _conversionCompressionPreset = compressionPreset;
             _createDeltaChd = createDelta;
             _conversionParentPath = createDelta ? parentPath : null;
             _pspHunkSize = pspHunk;
+            _conversionSliceStart = sliceStart;
+            _conversionSliceLength = sliceLength;
 
             RenewCancellationTokenSource();
 
@@ -3082,6 +3105,115 @@ internal partial class MainWindow : Window, IDisposable
         {
             LogError("StartConversionButton_Click error", ex);
         }
+    }
+
+    /// <summary>
+    ///     Parses the optional conversion slice fields. Values are bytes for raw/HDD/DVD inputs and
+    ///     frames for AVI laserdisc inputs.
+    /// </summary>
+    /// <param name="startText">Starting byte/frame offset text.</param>
+    /// <param name="lengthText">Length text, or blank to encode to the end.</param>
+    /// <param name="start">Receives the parsed start offset.</param>
+    /// <param name="length">Receives the parsed length, or null when blank.</param>
+    /// <param name="error">Receives a user-facing validation error, or null on success.</param>
+    /// <returns>True when both values are valid.</returns>
+    internal static bool TryParseConversionSlice(
+        string? startText,
+        string? lengthText,
+        out long start,
+        out long? length,
+        out string? error
+    )
+    {
+        start = 0;
+        length = null;
+        error = null;
+
+        var trimmedStart = startText?.Trim() ?? string.Empty;
+        if (trimmedStart.Length > 0)
+        {
+            if (
+                !long.TryParse(
+                    trimmedStart,
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out start
+                )
+                || start < 0
+            )
+            {
+                error =
+                    "Slice start must be a whole number of bytes or frames (0 or greater), or blank for 0.";
+                return false;
+            }
+        }
+
+        var trimmedLength = lengthText?.Trim() ?? string.Empty;
+        if (trimmedLength.Length > 0)
+        {
+            if (
+                !long.TryParse(
+                    trimmedLength,
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var parsedLength
+                )
+                || parsedLength <= 0
+            )
+            {
+                error =
+                    "Slice length must be a whole number of bytes or frames greater than zero, or blank to encode to the end.";
+                return false;
+            }
+
+            length = parsedLength;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Builds the chdman slice option string for a conversion command. Raw/HDD/DVD commands use
+    ///     <c>-isb</c>/<c>-ib</c> in bytes; <c>createld</c> uses <c>-isf</c>/<c>-if</c> in frames.
+    /// </summary>
+    /// <param name="command">chdman creation command.</param>
+    /// <param name="start">Start byte or frame offset.</param>
+    /// <param name="length">Optional length in bytes or frames.</param>
+    /// <returns>The argument suffix, or an empty string when slicing does not apply.</returns>
+    internal static string BuildChdmanCreateSliceArguments(
+        string command,
+        long start,
+        long? length
+    )
+    {
+        var builder = new StringBuilder();
+        if (command is "createraw" or "createhd" or "createdvd")
+        {
+            if (start > 0)
+                builder
+                    .Append(" -isb ")
+                    .Append(start.ToString(CultureInfo.InvariantCulture));
+            if (length is { } byteLength)
+                builder
+                    .Append(" -ib ")
+                    .Append(byteLength.ToString(CultureInfo.InvariantCulture));
+        }
+        else if (
+            string.Equals(command, "createld", StringComparison.Ordinal)
+            && (start > 0 || length is not null)
+        )
+        {
+            if (start > 0)
+                builder
+                    .Append(" -isf ")
+                    .Append(start.ToString(CultureInfo.InvariantCulture));
+            if (length is { } frameLength)
+                builder
+                    .Append(" -if ")
+                    .Append(frameLength.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>Validates the verification inputs and options and runs the batch CHD verification.</summary>
@@ -3288,6 +3420,8 @@ internal partial class MainWindow : Window, IDisposable
         CreateDeltaChdCheckBox.IsEnabled = enabled;
         ConversionParentChdTextBox.IsEnabled = enabled;
         BrowseConversionParentButton.IsEnabled = enabled;
+        ConversionSliceStartTextBox.IsEnabled = enabled;
+        ConversionSliceLengthTextBox.IsEnabled = enabled;
         VerificationInputFolderTextBox.IsEnabled = enabled;
         BrowseVerificationInputButton.IsEnabled = enabled;
         SearchSubfoldersVerificationCheckBox.IsEnabled = enabled;
@@ -3313,6 +3447,7 @@ internal partial class MainWindow : Window, IDisposable
         ExtractHdRadioButton.IsEnabled = enabled;
         ExtractAviRadioButton.IsEnabled = enabled;
         ExtractRawFramesCheckBox.IsEnabled = enabled;
+        ExtractCueStyleComboBox.IsEnabled = enabled;
         StartExtractionButton.IsEnabled = enabled;
         ExtractionParentChdTextBox.IsEnabled = enabled;
         BrowseExtractionParentButton.IsEnabled = enabled;
@@ -3322,6 +3457,10 @@ internal partial class MainWindow : Window, IDisposable
         RecompressOutputFolderTextBox.IsEnabled = enabled;
         BrowseRecompressOutputButton.IsEnabled = enabled;
         RecompressCompressionComboBox.IsEnabled = enabled;
+        RecompressHunkSizeTextBox.IsEnabled = enabled;
+        RecompressCreateDeltaCheckBox.IsEnabled = enabled;
+        RecompressDeltaParentChdTextBox.IsEnabled = enabled;
+        BrowseRecompressDeltaParentButton.IsEnabled = enabled;
         RecompressVerifyCheckBox.IsEnabled = enabled;
         RecompressDeleteOriginalCheckBox.IsEnabled = enabled;
         RecompressUpgradeMetadataCheckBox.IsEnabled = enabled;
@@ -7664,6 +7803,7 @@ internal partial class MainWindow : Window, IDisposable
             string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
             && await IsGdRomChdAsync(chdFile, parentPath, token);
         var rawFrames = ExtractRawFramesCheckBox.IsChecked == true;
+        var cueStyle = GetSelectedCueStyle(ExtractCueStyleComboBox);
         var cdLayout =
             string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
                 ? ChdExtractionService.ResolveLayout(
@@ -7815,6 +7955,7 @@ internal partial class MainWindow : Window, IDisposable
                                             "No CD extraction layout was selected."
                                         ),
                                     rawFrames,
+                                    cueStyle,
                                     progress,
                                     token
                                 );
@@ -7935,6 +8076,7 @@ internal partial class MainWindow : Window, IDisposable
                             outputExt,
                             cdLayout,
                             rawFrames,
+                            cueStyle,
                             parentPath,
                             token
                         )
@@ -8057,6 +8199,7 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="baseFileName">Base name for the extracted files.</param>
     /// <param name="layout">CD/GD-ROM extraction layout.</param>
     /// <param name="rawFrames">True to write raw 2448-byte frames instead of cooked sectors.</param>
+    /// <param name="cueStyle">CUE sheet style for extracted CD/GD-ROM descriptors.</param>
     /// <param name="progress">Receives per-hunk extraction progress.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>A task that completes when the tracks have been extracted.</returns>
@@ -8067,6 +8210,7 @@ internal partial class MainWindow : Window, IDisposable
         string baseFileName,
         ChdExtractionLayout layout,
         bool rawFrames,
+        ChdCueStyle cueStyle,
         ChdSharpProgressLogger progress,
         CancellationToken token
     )
@@ -8094,7 +8238,8 @@ internal partial class MainWindow : Window, IDisposable
                 tempExtractDir,
                 baseFileName,
                 progress,
-                token
+                token,
+                cueStyle
             );
 
             if (extractedFiles.Count == 0)
@@ -8658,6 +8803,12 @@ internal partial class MainWindow : Window, IDisposable
             // and createdvd/createhd reject "-us" ("Option '-us' not valid for this command").
             args += " -us 2352";
         }
+
+        args += BuildChdmanCreateSliceArguments(
+            command,
+            _conversionSliceStart,
+            _conversionSliceLength
+        );
 
         if (pspHunk)
             args += " -hs 2048";
@@ -9699,7 +9850,29 @@ internal partial class MainWindow : Window, IDisposable
                             progress.ReportHunk,
                             codecTags: codecTags,
                             parentPath: _createDeltaChd ? _conversionParentPath : null,
-                            hunkBytesOverride: pspHunk ? 2048u : null
+                            hunkBytesOverride: pspHunk ? 2048u : null,
+                            inputStartBytes: command
+                                is "createraw" or "createhd" or "createdvd"
+                                    ? _conversionSliceStart
+                                    : 0,
+                            inputLengthBytes: command
+                                is "createraw" or "createhd" or "createdvd"
+                                    ? _conversionSliceLength
+                                    : null,
+                            inputStartFrame: string.Equals(
+                                command,
+                                "createld",
+                                StringComparison.Ordinal
+                            )
+                                ? _conversionSliceStart
+                                : 0,
+                            inputLengthFrames: string.Equals(
+                                command,
+                                "createld",
+                                StringComparison.Ordinal
+                            )
+                                ? _conversionSliceLength
+                                : null
                         ),
                     fallbackTimeoutCts.Token
                 );
@@ -10014,7 +10187,29 @@ internal partial class MainWindow : Window, IDisposable
                                 progress.ReportHunk,
                                 conservativeCodecs: true,
                                 parentPath: _createDeltaChd ? _conversionParentPath : null,
-                                hunkBytesOverride: pspHunk ? 2048u : null
+                                hunkBytesOverride: pspHunk ? 2048u : null,
+                                inputStartBytes: command
+                                    is "createraw" or "createhd" or "createdvd"
+                                        ? _conversionSliceStart
+                                        : 0,
+                                inputLengthBytes: command
+                                    is "createraw" or "createhd" or "createdvd"
+                                        ? _conversionSliceLength
+                                        : null,
+                                inputStartFrame: string.Equals(
+                                    command,
+                                    "createld",
+                                    StringComparison.Ordinal
+                                )
+                                    ? _conversionSliceStart
+                                    : 0,
+                                inputLengthFrames: string.Equals(
+                                    command,
+                                    "createld",
+                                    StringComparison.Ordinal
+                                )
+                                    ? _conversionSliceLength
+                                    : null
                             ),
                         fallbackTimeoutCts.Token
                     );
@@ -10108,7 +10303,29 @@ internal partial class MainWindow : Window, IDisposable
                                     conservativeCodecs: false,
                                     codecTags: [CodecTags.None],
                                     parentPath: null,
-                                    hunkBytesOverride: pspHunk ? 2048u : null
+                                    hunkBytesOverride: pspHunk ? 2048u : null,
+                                    inputStartBytes: command
+                                        is "createraw" or "createhd" or "createdvd"
+                                            ? _conversionSliceStart
+                                            : 0,
+                                    inputLengthBytes: command
+                                        is "createraw" or "createhd" or "createdvd"
+                                            ? _conversionSliceLength
+                                            : null,
+                                    inputStartFrame: string.Equals(
+                                        command,
+                                        "createld",
+                                        StringComparison.Ordinal
+                                    )
+                                        ? _conversionSliceStart
+                                        : 0,
+                                    inputLengthFrames: string.Equals(
+                                        command,
+                                        "createld",
+                                        StringComparison.Ordinal
+                                    )
+                                        ? _conversionSliceLength
+                                        : null
                                 ),
                             fallbackTimeoutCts.Token
                         );
@@ -10662,6 +10879,7 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="outputExt">Output descriptor or file extension.</param>
     /// <param name="cdLayout">CD/GD-ROM extraction layout, or null for non-CD commands.</param>
     /// <param name="rawFrames">True when raw 2448-byte frames were requested.</param>
+    /// <param name="cueStyle">CUE sheet style for CD/GD-ROM extraction.</param>
     /// <param name="parentPath">Optional parent CHD path.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>True when chdman produced the expected output.</returns>
@@ -10674,6 +10892,7 @@ internal partial class MainWindow : Window, IDisposable
         string outputExt,
         ChdExtractionLayout? cdLayout,
         bool rawFrames,
+        ChdCueStyle cueStyle,
         string? parentPath,
         CancellationToken token
     )
@@ -10776,6 +10995,19 @@ internal partial class MainWindow : Window, IDisposable
                     foreach (var extractedOutput in extractedOutputs)
                         LogMessage($" Extracted: {Path.GetFileName(extractedOutput)}");
 
+                    if (
+                        string.Equals(extractCommand, "extractcd", StringComparison.Ordinal)
+                        && string.Equals(
+                            outputExt,
+                            FileExtensions.Cue,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                        && cueStyle != ChdCueStyle.Chdman
+                    )
+                    {
+                        ApplyCueStyleToExtractedCue(outputPath, cueStyle);
+                    }
+
                     return true;
                 }
             }
@@ -10855,6 +11087,42 @@ internal partial class MainWindow : Window, IDisposable
         }
 
         TryBestEffortDelete(outputPath);
+    }
+
+    /// <summary>
+    ///     Rewrites a CUE sheet produced by chdman in the selected output style. If the style change
+    ///     also changes a referenced single-track file name, the extracted file is renamed to keep
+    ///     the descriptor valid.
+    /// </summary>
+    /// <param name="cuePath">Path of the extracted CUE sheet.</param>
+    /// <param name="cueStyle">Requested CUE style.</param>
+    private static void ApplyCueStyleToExtractedCue(string cuePath, ChdCueStyle cueStyle)
+    {
+        if (cueStyle == ChdCueStyle.Chdman)
+            return;
+
+        var originalText = File.ReadAllText(cuePath);
+        var converted = ChdExtractionService.ApplyCueStyle(originalText, cueStyle);
+        if (string.Equals(originalText, converted, StringComparison.Ordinal))
+            return;
+
+        var originalReferences = ChdExtractionService.GetCueReferencedFiles(cuePath);
+        File.WriteAllText(cuePath, converted, new UTF8Encoding(false));
+        var newReferences = ChdExtractionService.GetCueReferencedFiles(cuePath);
+        if (
+            originalReferences.Count == 1
+            && newReferences.Count == 1
+            && !string.Equals(
+                originalReferences[0],
+                newReferences[0],
+                StringComparison.OrdinalIgnoreCase
+            )
+            && File.Exists(originalReferences[0])
+            && !File.Exists(newReferences[0])
+        )
+        {
+            File.Move(originalReferences[0], newReferences[0]);
+        }
     }
 
     /// <summary>Returns whether a file exists and is non-empty.</summary>

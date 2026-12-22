@@ -36,6 +36,12 @@ internal sealed class AppOptions
     /// <summary>Gets or sets a value indicating whether conversion creates a delta (child) CHD.</summary>
     public bool ConversionCreateDelta { get; set; }
 
+    /// <summary>Gets or sets the conversion slice start (bytes, or frames for AVI laserdisc inputs).</summary>
+    public string ConversionSliceStart { get; set; } = "0";
+
+    /// <summary>Gets or sets the conversion slice length (bytes, or frames for AVI laserdisc inputs); empty encodes to the end.</summary>
+    public string ConversionSliceLength { get; set; } = string.Empty;
+
     /// <summary>Gets or sets a value indicating whether verification searches subfolders.</summary>
     public bool VerificationSearchSubfolders { get; set; }
 
@@ -66,6 +72,9 @@ internal sealed class AppOptions
     /// <summary>Gets or sets a value indicating whether raw 2448-byte CD frames are written.</summary>
     public bool ExtractionRawFrames { get; set; }
 
+    /// <summary>Gets or sets the CUE sheet style used for extracted CD images.</summary>
+    public ChdCueStyle ExtractionCueStyle { get; set; } = ChdCueStyle.Chdman;
+
     /// <summary>Gets or sets a value indicating whether extraction finds a child's parent automatically.</summary>
     public bool ExtractionAutoDetectParent { get; set; } = true;
 
@@ -83,4 +92,10 @@ internal sealed class AppOptions
 
     /// <summary>Gets or sets a value indicating whether recompression finds a child's parent automatically.</summary>
     public bool RecompressAutoDetectParent { get; set; } = true;
+
+    /// <summary>Gets or sets the optional recompression hunk size override, as entered by the user.</summary>
+    public string RecompressHunkSize { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether recompression writes a delta (child) CHD.</summary>
+    public bool RecompressCreateDelta { get; set; }
 }

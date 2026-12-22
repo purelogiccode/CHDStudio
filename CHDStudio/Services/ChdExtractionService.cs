@@ -60,6 +60,7 @@ internal static class ChdExtractionService
     /// <param name="baseFileName">Base file name for extracted tracks and descriptors.</param>
     /// <param name="progress">Optional progress reporter.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="cueStyle">CUE sheet style for extracted CD/GD-ROM descriptors.</param>
     /// <returns>The paths of the created files.</returns>
     /// <exception cref="InvalidDataException">Extraction failed or the image type is unsupported.</exception>
     internal static IReadOnlyList<string> ExtractCdToDirectory(
@@ -69,7 +70,8 @@ internal static class ChdExtractionService
         string outputDir,
         string baseFileName,
         IProgress<ChdProgress>? progress,
-        CancellationToken token
+        CancellationToken token,
+        ChdCueStyle cueStyle = ChdCueStyle.Chdman
     )
     {
         ArgumentNullException.ThrowIfNull(chd);
@@ -84,7 +86,8 @@ internal static class ChdExtractionService
                 outputDir,
                 baseFileName,
                 progress,
-                token
+                token,
+                cueStyle
             ),
             ChdExtractionLayout.SplitCd => ExtractSplitCd(
                 chd,
@@ -92,7 +95,8 @@ internal static class ChdExtractionService
                 outputDir,
                 baseFileName,
                 progress,
-                token
+                token,
+                cueStyle
             ),
             ChdExtractionLayout.GdRomCue => ExtractGdRomCue(
                 chd,
@@ -100,7 +104,8 @@ internal static class ChdExtractionService
                 outputDir,
                 baseFileName,
                 progress,
-                token
+                token,
+                cueStyle
             ),
             ChdExtractionLayout.Gdi => ExtractGdi(
                 chd,
@@ -181,6 +186,48 @@ internal static class ChdExtractionService
         return builder.ToString();
     }
 
+    /// <summary>Converts a generated CUE sheet to the selected output style.</summary>
+    /// <param name="cueText">Generated CUE sheet text.</param>
+    /// <param name="style">Selected CUE style.</param>
+    /// <returns>The CUE sheet in the requested style.</returns>
+    internal static string ApplyCueStyle(string cueText, ChdCueStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(cueText);
+        if (style == ChdCueStyle.Chdman && CountFileLines(cueText) <= 1)
+            return cueText;
+
+        return CueConverter.ConvertCue(cueText, MapCueStyle(style));
+    }
+
+    /// <summary>Maps the application CUE style to CHDSharp's <see cref="CueStyle" />.</summary>
+    /// <param name="style">Application CUE style.</param>
+    /// <returns>The matching CHDSharp CUE style.</returns>
+    internal static CueStyle MapCueStyle(ChdCueStyle style)
+    {
+        return style switch
+        {
+            ChdCueStyle.Chdman => CueStyle.Chdman,
+            ChdCueStyle.Redump => CueStyle.Redump,
+            ChdCueStyle.RedumpCatalog => CueStyle.RedumpCatalog,
+            _ => throw new ArgumentOutOfRangeException(nameof(style), style, null)
+        };
+    }
+
+    /// <summary>Counts FILE lines in a CUE sheet.</summary>
+    /// <param name="cueText">CUE sheet text.</param>
+    /// <returns>The number of FILE lines.</returns>
+    private static int CountFileLines(string cueText)
+    {
+        var count = 0;
+        foreach (var rawLine in cueText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (rawLine.TrimStart().StartsWith("FILE ", StringComparison.Ordinal))
+                count++;
+        }
+
+        return count;
+    }
+
     /// <summary>
     ///     Returns the binary files referenced by a CUE sheet's <c>FILE</c> lines, resolved against
     ///     the cue file's directory.
@@ -243,6 +290,7 @@ internal static class ChdExtractionService
     /// <param name="baseFileName">Base output name.</param>
     /// <param name="progress">Optional progress reporter.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="cueStyle">CUE sheet style.</param>
     /// <returns>The created file paths.</returns>
     private static IReadOnlyList<string> ExtractSingleCd(
         ChdFile chd,
@@ -250,7 +298,8 @@ internal static class ChdExtractionService
         string outputDir,
         string baseFileName,
         IProgress<ChdProgress>? progress,
-        CancellationToken token
+        CancellationToken token,
+        ChdCueStyle cueStyle
     )
     {
         EnsureCdImage(chd);
@@ -263,6 +312,20 @@ internal static class ChdExtractionService
             cooked: !rawFrames
         );
         ThrowIfFailed(result);
+
+        if (cueStyle != ChdCueStyle.Chdman)
+        {
+            var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
+            var binName = Path.GetFileName(
+                Path.Combine(outputDir, baseFileName + FileExtensions.Bin)
+            );
+            File.WriteAllText(
+                cuePath,
+                chd.GenerateCueSheet(binName, MapCueStyle(cueStyle)),
+                new UTF8Encoding(false)
+            );
+        }
+
         return result.CreatedFiles;
     }
 
@@ -273,6 +336,7 @@ internal static class ChdExtractionService
     /// <param name="baseFileName">Base output name.</param>
     /// <param name="progress">Optional progress reporter.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="cueStyle">CUE sheet style.</param>
     /// <returns>The created file paths.</returns>
     private static IReadOnlyList<string> ExtractSplitCd(
         ChdFile chd,
@@ -280,7 +344,8 @@ internal static class ChdExtractionService
         string outputDir,
         string baseFileName,
         IProgress<ChdProgress>? progress,
-        CancellationToken token
+        CancellationToken token,
+        ChdCueStyle cueStyle
     )
     {
         EnsureCdImage(chd);
@@ -293,7 +358,8 @@ internal static class ChdExtractionService
                 outputDir,
                 baseFileName,
                 progress,
-                token
+                token,
+                cueStyle
             );
         }
 
@@ -325,7 +391,7 @@ internal static class ChdExtractionService
         var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
         File.WriteAllText(
             cuePath,
-            BuildSplitCueSheet(tracks, trackFiles),
+            ApplyCueStyle(BuildSplitCueSheet(tracks, trackFiles), cueStyle),
             new UTF8Encoding(false)
         );
         created.Add(cuePath);
@@ -339,6 +405,7 @@ internal static class ChdExtractionService
     /// <param name="baseFileName">Base output name.</param>
     /// <param name="progress">Optional progress reporter.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="cueStyle">CUE sheet style.</param>
     /// <returns>The created file paths.</returns>
     private static IReadOnlyList<string> ExtractGdRomCue(
         ChdFile chd,
@@ -346,7 +413,8 @@ internal static class ChdExtractionService
         string outputDir,
         string baseFileName,
         IProgress<ChdProgress>? progress,
-        CancellationToken token
+        CancellationToken token,
+        ChdCueStyle cueStyle
     )
     {
         if (!chd.IsGdRom)
@@ -387,7 +455,7 @@ internal static class ChdExtractionService
         var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
         File.WriteAllText(
             cuePath,
-            chd.GenerateGdRomCueSheet(trackFiles.ToArray()),
+            ApplyCueStyle(chd.GenerateGdRomCueSheet(trackFiles.ToArray()), cueStyle),
             new UTF8Encoding(false)
         );
         created.Add(cuePath);

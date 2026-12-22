@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using CHDSharp;
 using CHDStudio.Dialogs;
 using CHDStudio.Models;
@@ -248,5 +249,182 @@ public class MetadataEditorUiTests : IDisposable
         var added = Assert.Single(ChdMetadataService.Load(chdPath).Entries);
         Assert.Equal("gauntlet", added.GetEditableText());
         Assert.Equal("gauntlet\0"u8.ToArray(), added.Data);
+    }
+
+    [Fact]
+    public void MetadataEditorWindow_DeleteRequiresConfirmationAndDeletesOnYes()
+    {
+        var chdPath = CreateRawChd();
+        ChdMetadataService.SetEntry(chdPath, "GAME", "gauntlet\0"u8.ToArray(), 0, true);
+        var snapshot = ChdMetadataService.Load(chdPath);
+
+        UiTestSession.RunAsync(async () =>
+        {
+            var dialog = new MetadataEditorWindow(chdPath, snapshot);
+            try
+            {
+                dialog.Show();
+                var prompts = new List<string>();
+                dialog.ConfirmDeleteAsync = message =>
+                {
+                    prompts.Add(message);
+                    return Task.FromResult(MessageBoxResult.No);
+                };
+
+                Click(dialog, "DeleteEntryButton");
+                for (var attempt = 0; attempt < 100 && prompts.Count == 0; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+
+                Assert.Single(prompts);
+                Assert.Contains("GAME", prompts[0], StringComparison.Ordinal);
+                Assert.Contains("index 0", prompts[0], StringComparison.Ordinal);
+                for (var attempt = 0; attempt < 100 && prompts.Count < 2; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+
+                Assert.Equal(0, dialog.ChangeCount);
+                Assert.Single(dialog.Entries);
+
+                dialog.ConfirmDeleteAsync = message =>
+                {
+                    prompts.Add(message);
+                    return Task.FromResult(MessageBoxResult.Yes);
+                };
+                Click(dialog, "DeleteEntryButton");
+                for (var attempt = 0; attempt < 100 && dialog.ChangeCount == 0; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+
+                Assert.Equal(1, dialog.ChangeCount);
+                Assert.True(dialog.Changed);
+                Assert.Empty(dialog.Entries);
+                Assert.Contains(
+                    "Deleted GAME",
+                    Find<TextBlock>(dialog, "MetadataStatusText").Text,
+                    StringComparison.Ordinal
+                );
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+
+        Assert.Empty(ChdMetadataService.Load(chdPath).Entries);
+        using var stream = File.OpenRead(chdPath);
+        var verification = Chd.CheckFile(stream, Path.GetFileName(chdPath), true);
+        Assert.True(
+            verification.IsSuccess,
+            $"CHD verification failed: {verification.Error.GetMessage()}"
+        );
+    }
+
+    [Fact]
+    public void MetadataEditorWindow_AddsBinaryFromFileAndExportsPayload()
+    {
+        var chdPath = CreateRawChd();
+        var snapshot = ChdMetadataService.Load(chdPath);
+        var sourcePath = PathFor("value.bin");
+        var exportPath = PathFor("exported.bin");
+        var payload = new byte[] { 0, 1, 2, 255 };
+        File.WriteAllBytes(sourcePath, payload);
+
+        UiTestSession.RunAsync(async () =>
+        {
+            var dialog = new MetadataEditorWindow(chdPath, snapshot);
+            try
+            {
+                dialog.Show();
+                var pickerCalled = false;
+                dialog.PickValueFileAsync = () =>
+                {
+                    pickerCalled = true;
+                    return Task.FromResult<string?>(sourcePath);
+                };
+                dialog.PickExportPathAsync = () => Task.FromResult<string?>(exportPath);
+
+                Click(dialog, "NewEntryButton");
+                Find<TextBox>(dialog, "TagTextBox").Text = "BIN ";
+                Find<RadioButton>(dialog, "FileValueRadioButton").IsChecked = true;
+                Assert.True(
+                    Find<Button>(dialog, "BrowseValueFileButton").IsEnabled,
+                    "Browse button should be enabled in binary mode."
+                );
+                Click(dialog, "BrowseValueFileButton");
+                Assert.True(pickerCalled, "Binary file picker hook should run.");
+                for (
+                    var attempt = 0;
+                    attempt < 100
+                    && !Find<TextBlock>(dialog, "MetadataStatusText")
+                        .Text!.Contains("Selected value.bin", StringComparison.Ordinal);
+                    attempt++
+                )
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+
+                Assert.Contains(
+                    "value.bin (4 bytes) will be stored.",
+                    Find<TextBlock>(dialog, "FileValueHintText").Text,
+                    StringComparison.Ordinal
+                );
+                Assert.Contains(
+                    "Selected value.bin (4 bytes).",
+                    Find<TextBlock>(dialog, "MetadataStatusText").Text,
+                    StringComparison.Ordinal
+                );
+
+                Click(dialog, "ApplyEntryButton");
+                for (
+                    var attempt = 0;
+                    attempt < 100 && (dialog.ChangeCount == 0 || dialog.Entries.Count == 0);
+                    attempt++
+                )
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+
+                Assert.Equal(1, dialog.ChangeCount);
+                var entry = Assert.Single(dialog.Entries);
+                Assert.Equal("BIN ", entry.Tag);
+                Assert.False(entry.IsText);
+                Assert.Contains(
+                    "Current binary payload: 4 bytes",
+                    Find<TextBlock>(dialog, "FileValueHintText").Text,
+                    StringComparison.Ordinal
+                );
+
+                Click(dialog, "ExportEntryButton");
+                for (var attempt = 0; attempt < 100 && !File.Exists(exportPath); attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+
+                Assert.True(File.Exists(exportPath));
+                Assert.Equal(payload, File.ReadAllBytes(exportPath));
+                Assert.Contains(
+                    "Exported BIN ",
+                    Find<TextBlock>(dialog, "MetadataStatusText").Text,
+                    StringComparison.Ordinal
+                );
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+
+        var stored = Assert.Single(ChdMetadataService.Load(chdPath).Entries);
+        Assert.Equal(payload, stored.Data);
     }
 }

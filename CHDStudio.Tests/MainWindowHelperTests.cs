@@ -68,6 +68,127 @@ public class MainWindowHelperTests : IDisposable
         );
     }
 
+    [Fact]
+    public void BuildChdmanCopyArguments_IncludesOutputParentAndHunkSize()
+    {
+        var args = MainWindow.BuildChdmanCopyArguments(
+            @"C:\in\game.chd",
+            @"C:\out\game.chd",
+            @"C:\in\source-parent.chd",
+            "zlib",
+            4,
+            @"C:\in\output-parent.chd",
+            8192
+        );
+
+        Assert.Equal(
+            "copy -i \"C:\\in\\game.chd\" -o \"C:\\out\\game.chd\" -f -np 4 -ip \"C:\\in\\source-parent.chd\" -op \"C:\\in\\output-parent.chd\" -hs 8192 -c zlib",
+            args
+        );
+    }
+
+    [Fact]
+    public void BuildChdmanCreateSliceArguments_UsesBytesForRawAndFramesForLd()
+    {
+        Assert.Equal(
+            " -isb 2048 -ib 65536",
+            MainWindow.BuildChdmanCreateSliceArguments("createdvd", 2048, 65536)
+        );
+        Assert.Equal(
+            " -isb 512",
+            MainWindow.BuildChdmanCreateSliceArguments("createraw", 512, null)
+        );
+        Assert.Equal(
+            " -isf 10 -if 25",
+            MainWindow.BuildChdmanCreateSliceArguments("createld", 10, 25)
+        );
+        Assert.Equal(
+            string.Empty,
+            MainWindow.BuildChdmanCreateSliceArguments("createcd", 2048, 4096)
+        );
+    }
+
+    [Theory]
+    [InlineData(null, null, 0L, null)]
+    [InlineData("", "", 0L, null)]
+    [InlineData("0", "", 0L, null)]
+    [InlineData("2048", "65536", 2048L, 65536L)]
+    [InlineData(" 12 ", " 34 ", 12L, 34L)]
+    public void TryParseConversionSlice_AcceptsValidValues(
+        string? startText,
+        string? lengthText,
+        long expectedStart,
+        long? expectedLength
+    )
+    {
+        Assert.True(
+            MainWindow.TryParseConversionSlice(
+                startText,
+                lengthText,
+                out var start,
+                out var length,
+                out var error
+            )
+        );
+        Assert.Null(error);
+        Assert.Equal(expectedStart, start);
+        Assert.Equal(expectedLength, length);
+    }
+
+    [Theory]
+    [InlineData("-1", "", "start")]
+    [InlineData("abc", "", "start")]
+    [InlineData("0", "0", "length")]
+    [InlineData("0", "-5", "length")]
+    [InlineData("0", "abc", "length")]
+    public void TryParseConversionSlice_RejectsInvalidValues(
+        string startText,
+        string lengthText,
+        string expectedErrorPart
+    )
+    {
+        Assert.False(
+            MainWindow.TryParseConversionSlice(
+                startText,
+                lengthText,
+                out _,
+                out _,
+                out var error
+            )
+        );
+        Assert.Contains(expectedErrorPart, error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("16", 16u)]
+    [InlineData("4096", 4096u)]
+    [InlineData("1048576", 1048576u)]
+    public void TryParseOptionalHunkSize_AcceptsBlankAndValidSizes(string? text, uint? expected)
+    {
+        Assert.True(
+            MainWindow.TryParseOptionalHunkSize(text, out var hunkBytes, out var error)
+        );
+        Assert.Null(error);
+        Assert.Equal(expected, hunkBytes);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("15")]
+    [InlineData("1048577")]
+    [InlineData("-4096")]
+    [InlineData("abc")]
+    public void TryParseOptionalHunkSize_RejectsInvalidSizes(string text)
+    {
+        Assert.False(
+            MainWindow.TryParseOptionalHunkSize(text, out _, out var error)
+        );
+        Assert.Contains("hunk size", error, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(59, false)]
     [InlineData(61, true)]

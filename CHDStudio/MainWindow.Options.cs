@@ -31,6 +31,10 @@ internal partial class MainWindow
         ForceCreateDvdCheckBox.IsChecked = options.ConversionForceDvd;
         PspHunkSizeCheckBox.IsChecked = options.ConversionPspHunkSize;
         CreateDeltaChdCheckBox.IsChecked = options.ConversionCreateDelta;
+        ConversionSliceStartTextBox.Text = string.IsNullOrWhiteSpace(options.ConversionSliceStart)
+            ? "0"
+            : options.ConversionSliceStart;
+        ConversionSliceLengthTextBox.Text = options.ConversionSliceLength;
         SelectCompressionPreset(ConversionCompressionComboBox, options.ConversionCompression);
 
         SearchSubfoldersVerificationCheckBox.IsChecked = options.VerificationSearchSubfolders;
@@ -44,12 +48,15 @@ internal partial class MainWindow
         SearchSubfoldersExtractionCheckBox.IsChecked = options.ExtractionSearchSubfolders;
         DeleteOriginalChdCheckBox.IsChecked = options.ExtractionDeleteOriginal;
         ExtractRawFramesCheckBox.IsChecked = options.ExtractionRawFrames;
+        SelectCueStyle(ExtractCueStyleComboBox, options.ExtractionCueStyle);
         AutoDetectExtractionParentCheckBox.IsChecked = options.ExtractionAutoDetectParent;
 
         SelectCompressionPreset(RecompressCompressionComboBox, options.RecompressCompression);
         RecompressVerifyCheckBox.IsChecked = options.RecompressVerify;
         RecompressDeleteOriginalCheckBox.IsChecked = options.RecompressDeleteOriginal;
         RecompressUpgradeMetadataCheckBox.IsChecked = options.RecompressUpgradeMetadata;
+        RecompressHunkSizeTextBox.Text = options.RecompressHunkSize;
+        RecompressCreateDeltaCheckBox.IsChecked = options.RecompressCreateDelta;
         AutoDetectRecompressParentCheckBox.IsChecked = options.RecompressAutoDetectParent;
     }
 
@@ -69,6 +76,8 @@ internal partial class MainWindow
             ConversionForceDvd = ForceCreateDvdCheckBox.IsChecked == true,
             ConversionPspHunkSize = PspHunkSizeCheckBox.IsChecked == true,
             ConversionCreateDelta = CreateDeltaChdCheckBox.IsChecked == true,
+            ConversionSliceStart = ConversionSliceStartTextBox.Text ?? "0",
+            ConversionSliceLength = ConversionSliceLengthTextBox.Text ?? string.Empty,
             ConversionCompression = GetSelectedCompressionPreset(ConversionCompressionComboBox),
             VerificationSearchSubfolders = SearchSubfoldersVerificationCheckBox.IsChecked == true,
             VerificationMoveSuccessFiles = MoveSuccessFilesCheckBox.IsChecked == true,
@@ -80,12 +89,15 @@ internal partial class MainWindow
             ExtractionSearchSubfolders = SearchSubfoldersExtractionCheckBox.IsChecked == true,
             ExtractionDeleteOriginal = DeleteOriginalChdCheckBox.IsChecked == true,
             ExtractionRawFrames = ExtractRawFramesCheckBox.IsChecked == true,
+            ExtractionCueStyle = GetSelectedCueStyle(ExtractCueStyleComboBox),
             ExtractionAutoDetectParent = AutoDetectExtractionParentCheckBox.IsChecked == true,
             RecompressCompression = GetSelectedCompressionPreset(RecompressCompressionComboBox),
             RecompressVerify = RecompressVerifyCheckBox.IsChecked == true,
             RecompressDeleteOriginal = RecompressDeleteOriginalCheckBox.IsChecked == true,
             RecompressUpgradeMetadata = RecompressUpgradeMetadataCheckBox.IsChecked == true,
-            RecompressAutoDetectParent = AutoDetectRecompressParentCheckBox.IsChecked == true
+            RecompressAutoDetectParent = AutoDetectRecompressParentCheckBox.IsChecked == true,
+            RecompressHunkSize = RecompressHunkSizeTextBox.Text ?? string.Empty,
+            RecompressCreateDelta = RecompressCreateDeltaCheckBox.IsChecked == true
         };
     }
 
@@ -147,6 +159,24 @@ internal partial class MainWindow
                 ExtractAutoRadioButton.IsChecked = true;
                 break;
         }
+    }
+
+    /// <summary>Selects a CUE style in a combo box, falling back to the chdman style.</summary>
+    /// <param name="comboBox">CUE style combo box to update.</param>
+    /// <param name="style">Style to select.</param>
+    private static void SelectCueStyle(ComboBox comboBox, ChdCueStyle style)
+    {
+        comboBox.SelectedItem =
+            ChdCueStyleInfo.All.FirstOrDefault(info => info.Style == style)
+            ?? ChdCueStyleInfo.All[0];
+    }
+
+    /// <summary>Returns the CUE style selected in a combo box.</summary>
+    /// <param name="comboBox">Combo box to read.</param>
+    /// <returns>The selected style, or <see cref="ChdCueStyle.Chdman" /> when nothing is selected.</returns>
+    private static ChdCueStyle GetSelectedCueStyle(ComboBox comboBox)
+    {
+        return (comboBox.SelectedItem as ChdCueStyleInfo)?.Style ?? ChdCueStyle.Chdman;
     }
 
     /// <summary>Returns the extraction format selected by the radio buttons.</summary>

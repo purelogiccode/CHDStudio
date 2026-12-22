@@ -352,7 +352,7 @@ The 10%-step rule matches `EcmImageDecoder`, so a CD-sized image produces about 
 
 ### ChdInfoReport (`Utilities/ChdInfoReport.cs`)
 
-`Build(chdPath, parentPath = null)` produces the Explorer's Image Info text: header fields (`Chd.ReadHeader`), unit count, header/map/metadata offsets, raw and combined SHA-1, image type, codec list, metadata tags with short text previews, the track table (start frame, pregap/postgap, padding), the per-codec hunk distribution with stored bytes from `ChdFile.GetHunkInfo` (capped at the first 1,000,000 hunks), and the detected platform/title/serial from `DiscDetector`. It never throws - an unreadable header or failed open is described in the text.
+`Build(chdPath, parentPath = null)` produces the Explorer's Image Info text: header fields (`Chd.ReadHeader`), unit count, header/map/metadata offsets, raw and combined SHA-1, image type and image flags (CD/GD-ROM/DVD/HDD/A-V, differential child, legacy little-endian CDDA), raw header flag decoding, codec list, metadata tags with short text previews, decoded ATA IDENTIFY (`IDNT`) model/serial/firmware/geometry/LBA fields and bounded hex previews for `KEY` and PCMCIA `CIS` metadata, the track table (start frame, pregap/postgap, padding), the per-codec hunk distribution with stored bytes from `ChdFile.GetHunkInfo` (capped at the first 1,000,000 hunks), and the detected platform/title/serial from `DiscDetector`. It never throws - an unreadable header or failed open is described in the text.
 
 ### ChdCompressionPresets (`Utilities/ChdCompressionPresets.cs`)
 
@@ -406,6 +406,6 @@ Bindable row for the file list DataGrids: `FileName` (relative path when searchi
 
 `BlankHdGeometryMode` (`Size`, `Chs`, `Template`) selects how the blank disk geometry is derived. `BlankHdCreateRequest` carries the output path, geometry fields, sector/hunk sizes, optional template ID, optional 512-byte IDENT data and compression preset. `BlankHdCreateResult` reports the resolved logical size, CHS geometry, sector/hunk sizes and codec names.
 
-### Extraction format models (`Models/ChdExtractionFormat.cs`, `Models/ChdExtractionLayout.cs`)
+### Extraction format models (`Models/ChdExtractionFormat.cs`, `Models/ChdExtractionLayout.cs`, `Models/ChdCueStyle.cs`)
 
-`ChdExtractionFormat` is the UI selection: `Auto`, `Cd`, `CdSplit`, `Toc`, `Dvd`, `Gdi`, `Hd`, `Avi`. `ChdExtractionLayout` is the concrete CD/GD-ROM layout: `SingleCd`, `SplitCd`, `GdRomCue`, `Gdi`, `Toc`; `ChdExtractionService.ResolveLayout` maps between them.
+`ChdExtractionFormat` is the UI selection: `Auto`, `Cd`, `CdSplit`, `Toc`, `Dvd`, `Gdi`, `Hd`, `Avi`. `ChdExtractionLayout` is the concrete CD/GD-ROM layout: `SingleCd`, `SplitCd`, `GdRomCue`, `Gdi`, `Toc`; `ChdExtractionService.ResolveLayout` maps between them. `ChdCueStyle` selects the generated CUE sheet style (`Chdman`, `Redump`, `RedumpCatalog`); `ChdCueStyleInfo` provides the UI display list.

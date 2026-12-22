@@ -284,4 +284,71 @@ public class ChdRecompressServiceTests : IDisposable
             Assert.False(standalone!.RequiresParent);
         }
     }
+
+    [Fact]
+    public void Recompress_WithHunkOverride_WritesRequestedHunkSize()
+    {
+        var sourceInput = PathFor("hunk-source.bin");
+        File.WriteAllBytes(sourceInput, new byte[4096 * 32]);
+        var sourcePath = PathFor("hunk-source.chd");
+        ChdEncoder.EncodeRaw(sourceInput, sourcePath);
+
+        var outputPath = PathFor("hunk-8192.chd");
+        ChdRecompressService.Recompress(
+            sourcePath,
+            outputPath,
+            ChdCompressionPreset.Default,
+            null,
+            true,
+            2,
+            CancellationToken.None,
+            hunkBytes: 8192
+        );
+
+        AssertVerifies(outputPath);
+        Assert.Equal(ChdError.Chderrnone, Chd.ReadHeader(outputPath, out var header));
+        Assert.Equal(8192u, header!.HunkBytes);
+    }
+
+    [Fact]
+    public void Recompress_WithOutputParent_CreatesDeltaChild()
+    {
+        var parentInput = PathFor("delta-parent.bin");
+        var parentBytes = new byte[4096 * 16];
+        for (var i = 0; i < parentBytes.Length; i++)
+            parentBytes[i] = (byte)(i * 17);
+        File.WriteAllBytes(parentInput, parentBytes);
+        var parentPath = PathFor("delta-parent.chd");
+        ChdEncoder.EncodeRaw(parentInput, parentPath);
+
+        var sourceBytes = (byte[])parentBytes.Clone();
+        for (var i = 0; i < 4096; i++)
+            sourceBytes[i] = (byte)(255 - sourceBytes[i]);
+        var sourceInput = PathFor("delta-source.bin");
+        File.WriteAllBytes(sourceInput, sourceBytes);
+        var sourcePath = PathFor("delta-source.chd");
+        ChdEncoder.EncodeRaw(sourceInput, sourcePath);
+
+        var outputPath = PathFor("delta-output.chd");
+        ChdRecompressService.Recompress(
+            sourcePath,
+            outputPath,
+            ChdCompressionPreset.Default,
+            null,
+            true,
+            2,
+            CancellationToken.None,
+            outputParentPath: parentPath
+        );
+
+        Assert.Equal(ChdError.Chderrnone, Chd.ReadHeader(outputPath, out var header));
+        Assert.True(header!.HasParent);
+        Assert.Equal(
+            ChdError.Chderrnone,
+            Chd.ReadHeader(parentPath, out var parentHeader)
+        );
+        Assert.Equal(parentHeader!.Sha1, header.ParentSha1);
+        var check = Chd.CheckFileWithParent(outputPath, parentPath);
+        Assert.True(check.IsSuccess, $"Delta CHD verification failed: {check.Error.GetMessage()}");
+    }
 }

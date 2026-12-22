@@ -260,6 +260,154 @@ public class ChdSharpEncoderServiceTests : IDisposable
     }
 
     [Fact]
+    public void CreateDvd_ByteSlice_EncodesOnlyRequestedRange()
+    {
+        var source = new byte[2048 * 8];
+        for (var i = 0; i < source.Length; i++)
+            source[i] = (byte)((i * 13) % 251);
+        var inputPath = PathFor("slice.iso");
+        File.WriteAllBytes(inputPath, source);
+        var chdPath = PathFor("slice.chd");
+
+        ChdSharpEncoderService.Encode(
+            "createdvd",
+            inputPath,
+            chdPath,
+            false,
+            2,
+            CancellationToken.None,
+            inputStartBytes: 2048 * 2,
+            inputLengthBytes: 2048 * 3
+        );
+
+        AssertVerifies(chdPath);
+        Assert.Equal(2048UL * 3UL, ReadHeader(chdPath).TotalBytes);
+        Assert.Equal(ChdError.Chderrnone, ChdFile.Open(chdPath, out var chd));
+        using (chd)
+        {
+            Assert.NotNull(chd);
+            var extracted = new byte[2048 * 3];
+            Assert.Equal(
+                ChdError.Chderrnone,
+                chd.Read(0, extracted, 0, extracted.Length, CancellationToken.None)
+            );
+            Assert.Equal(source.AsSpan(2048 * 2, 2048 * 3).ToArray(), extracted);
+        }
+    }
+
+    [Fact]
+    public void CreateHd_ByteSlice_UsesSliceLengthForGeometry()
+    {
+        var source = new byte[512 * 256];
+        for (var i = 0; i < source.Length; i++)
+            source[i] = (byte)(i % 251);
+        var inputPath = PathFor("slice-hd.img");
+        File.WriteAllBytes(inputPath, source);
+        var chdPath = PathFor("slice-hd.chd");
+
+        ChdSharpEncoderService.Encode(
+            "createhd",
+            inputPath,
+            chdPath,
+            false,
+            2,
+            CancellationToken.None,
+            inputStartBytes: 512 * 32,
+            inputLengthBytes: 512 * 64
+        );
+
+        AssertVerifies(chdPath);
+        var expected = MetadataWriter.GuessChs(512UL * 64UL, 512);
+        var header = ReadHeader(chdPath);
+        Assert.Equal(
+            (ulong)expected.Cylinders * expected.Heads * expected.Sectors * 512UL,
+            header.TotalBytes
+        );
+    }
+
+    [Fact]
+    public void CreateLd_FrameSlice_EncodesRequestedFrames()
+    {
+        var aviPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "Fixtures",
+            "laserdisc-small.avi"
+        );
+        Assert.True(File.Exists(aviPath), $"AVI fixture missing: {aviPath}");
+        var chdPath = PathFor("laserdisc-slice.chd");
+
+        ChdSharpEncoderService.Encode(
+            "createld",
+            aviPath,
+            chdPath,
+            false,
+            2,
+            CancellationToken.None,
+            inputStartFrame: 1,
+            inputLengthFrames: 2
+        );
+
+        AssertVerifies(chdPath);
+        Assert.Equal(2u, ReadHeader(chdPath).TotalHunks);
+    }
+
+    [Fact]
+    public void Encode_ByteSliceNotDivisibleByUnit_Throws()
+    {
+        File.WriteAllBytes(PathFor("slice-bad.iso"), new byte[2048 * 4]);
+        var chdPath = PathFor("slice-bad.chd");
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ChdSharpEncoderService.Encode(
+                "createdvd",
+                PathFor("slice-bad.iso"),
+                chdPath,
+                false,
+                1,
+                CancellationToken.None,
+                inputLengthBytes: 2049
+            )
+        );
+
+        Assert.Contains("not divisible", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(chdPath));
+    }
+
+    [Fact]
+    public void Encode_SliceOnUnsupportedCommand_Throws()
+    {
+        File.WriteAllBytes(PathFor("slice-cd.bin"), new byte[2352 * 2]);
+        var cuePath = PathFor("slice-cd.cue");
+        File.WriteAllText(
+            cuePath,
+            "FILE \"slice-cd.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+        );
+
+        Assert.Throws<ArgumentException>(() =>
+            ChdSharpEncoderService.Encode(
+                "createcd",
+                cuePath,
+                PathFor("slice-cd.chd"),
+                false,
+                1,
+                CancellationToken.None,
+                inputStartBytes: 1
+            )
+        );
+        Assert.Throws<ArgumentException>(() =>
+            ChdSharpEncoderService.Encode(
+                "createdvd",
+                PathFor("slice-cd.bin"),
+                PathFor("slice-cd-dvd.chd"),
+                false,
+                1,
+                CancellationToken.None,
+                inputStartFrame: 1
+            )
+        );
+    }
+
+    [Fact]
     public void CreateDvd_ReportsHunkProgress()
     {
         File.WriteAllBytes(PathFor("disc.iso"), new byte[2048 * 20]);

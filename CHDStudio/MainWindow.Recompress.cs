@@ -138,6 +138,14 @@ internal partial class MainWindow
             RecompressParentChdTextBox.Text = path;
     }
 
+    /// <summary>Selects the parent CHD for delta output.</summary>
+    private async void BrowseRecompressDeltaParentButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        var path = await SelectChdFileAsync("Select the parent CHD for the delta output");
+        if (!string.IsNullOrEmpty(path))
+            RecompressDeltaParentChdTextBox.Text = path;
+    }
+
     /// <summary>Selects every CHD in the recompression list.</summary>
     private void SelectAllRecompress_Click(object? sender, RoutedEventArgs e)
     {
@@ -208,6 +216,33 @@ internal partial class MainWindow
             var verify = RecompressVerifyCheckBox.IsChecked ?? true;
             var deleteOriginal = RecompressDeleteOriginalCheckBox.IsChecked ?? false;
             var upgradeMetadata = RecompressUpgradeMetadataCheckBox.IsChecked ?? true;
+            if (
+                !TryParseOptionalHunkSize(
+                    RecompressHunkSizeTextBox.Text,
+                    out var hunkBytes,
+                    out var hunkError
+                )
+            )
+            {
+                ShowError(hunkError ?? "The hunk size is not valid.");
+                return;
+            }
+
+            var createDelta = RecompressCreateDeltaCheckBox.IsChecked == true;
+            var deltaParentPath = createDelta
+                ? RecompressDeltaParentChdTextBox.Text?.Trim() ?? string.Empty
+                : null;
+            if (createDelta && deltaParentPath!.Length == 0)
+            {
+                ShowError("Select an output parent CHD before creating a delta CHD.");
+                return;
+            }
+
+            if (createDelta && !File.Exists(deltaParentPath))
+            {
+                ShowError($"The selected output parent CHD does not exist:\n\n{deltaParentPath}");
+                return;
+            }
 
             RenewCancellationTokenSource();
 
@@ -239,6 +274,8 @@ internal partial class MainWindow
                     verify,
                     deleteOriginal,
                     upgradeMetadata,
+                    deltaParentPath,
+                    hunkBytes,
                     token
                 );
             }
@@ -273,6 +310,8 @@ internal partial class MainWindow
         bool verify,
         bool deleteOriginal,
         bool upgradeMetadata,
+        string? deltaParentPath,
+        uint? hunkBytes,
         CancellationToken token
     )
     {
@@ -312,6 +351,8 @@ internal partial class MainWindow
                 verify,
                 deleteOriginal,
                 upgradeMetadata,
+                deltaParentPath,
+                hunkBytes,
                 token
             );
 
@@ -342,6 +383,8 @@ internal partial class MainWindow
     /// <param name="verify">True to verify each recompressed CHD.</param>
     /// <param name="deleteOriginal">True to delete the source after a successful recompression.</param>
     /// <param name="upgradeMetadata">True to upgrade the CHD metadata while recompressing.</param>
+    /// <param name="deltaParentPath">Optional parent CHD for delta output.</param>
+    /// <param name="hunkBytes">Optional output hunk size override.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>True when the file was recompressed successfully.</returns>
     private async Task<bool> RecompressSingleFileAsync(
@@ -353,6 +396,8 @@ internal partial class MainWindow
         bool verify,
         bool deleteOriginal,
         bool upgradeMetadata,
+        string? deltaParentPath,
+        uint? hunkBytes,
         CancellationToken token
     )
     {
@@ -475,7 +520,9 @@ internal partial class MainWindow
                                 upgradeMetadata,
                                 cores,
                                 token,
-                                progress.ReportHunk
+                                progress.ReportHunk,
+                                deltaParentPath,
+                                hunkBytes
                             ),
                         token
                     );
@@ -497,6 +544,8 @@ internal partial class MainWindow
                             staging,
                             preset,
                             resolution.ParentPath,
+                            deltaParentPath,
+                            hunkBytes,
                             cores,
                             token
                         )
@@ -541,16 +590,7 @@ internal partial class MainWindow
             if (verify || deleteOriginal)
             {
                 var check = await Task.Run(
-                    () =>
-                    {
-                        using var stream = File.OpenRead(staging);
-                        return Chd.CheckFile(
-                            stream,
-                            Path.GetFileName(staging),
-                            true,
-                            cancellationToken: token
-                        );
-                    },
+                    () => ValidateStagedChd(staging, deltaParentPath, token),
                     token
                 );
 
@@ -599,22 +639,68 @@ internal partial class MainWindow
     /// <param name="parentPath">Parent of a child source, or null.</param>
     /// <param name="codecArgument">Value for chdman's -c option, or null to keep the source codecs.</param>
     /// <param name="processors">Worker count for chdman's -np option.</param>
+    /// <param name="outputParentPath">Optional parent CHD for delta output (<c>-op</c>).</param>
+    /// <param name="hunkBytes">Optional output hunk size in bytes (<c>-hs</c>).</param>
     /// <returns>The argument string.</returns>
     internal static string BuildChdmanCopyArguments(
         string sourcePath,
         string outputPath,
         string? parentPath,
         string? codecArgument,
-        int processors
+        int processors,
+        string? outputParentPath = null,
+        uint? hunkBytes = null
     )
     {
         var args =
             $"copy -i \"{sourcePath}\" -o \"{outputPath}\" -f -np {Math.Clamp(processors, 1, 64)}";
         if (!string.IsNullOrWhiteSpace(parentPath))
             args += $" -ip \"{parentPath}\"";
+        if (!string.IsNullOrWhiteSpace(outputParentPath))
+            args += $" -op \"{outputParentPath}\"";
+        if (hunkBytes is { } size)
+            args += string.Create(CultureInfo.InvariantCulture, $" -hs {size}");
         if (!string.IsNullOrWhiteSpace(codecArgument))
             args += $" -c {codecArgument}";
         return args;
+    }
+
+    /// <summary>
+    ///     Parses the optional recompression hunk size field.
+    /// </summary>
+    /// <param name="text">Text entered by the user; blank keeps the source hunk size.</param>
+    /// <param name="hunkBytes">Receives the parsed hunk size, or null when blank.</param>
+    /// <param name="error">Receives a user-facing validation error, or null on success.</param>
+    /// <returns>True when the text is blank or a valid hunk size.</returns>
+    internal static bool TryParseOptionalHunkSize(
+        string? text,
+        out uint? hunkBytes,
+        out string? error
+    )
+    {
+        hunkBytes = null;
+        error = null;
+        var trimmed = text?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return true;
+
+        if (
+            !uint.TryParse(
+                trimmed,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var parsed
+            )
+            || parsed is < 16 or > 1024 * 1024
+        )
+        {
+            error =
+                "Hunk size must be a whole number between 16 bytes and 1,048,576 bytes (1 MiB), or blank to keep the source hunk size.";
+            return false;
+        }
+
+        hunkBytes = parsed;
+        return true;
     }
 
     /// <summary>
@@ -625,6 +711,8 @@ internal partial class MainWindow
     /// <param name="outputPath">Staging path for the recompressed CHD.</param>
     /// <param name="preset">Selected compression preset.</param>
     /// <param name="parentPath">Parent of a child source, or null.</param>
+    /// <param name="outputParentPath">Optional parent CHD for delta output.</param>
+    /// <param name="hunkBytes">Optional output hunk size override.</param>
     /// <param name="cores">Worker count.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>True when chdman produced the output file.</returns>
@@ -633,6 +721,8 @@ internal partial class MainWindow
         string outputPath,
         ChdCompressionPreset preset,
         string? parentPath,
+        string? outputParentPath,
+        uint? hunkBytes,
         int cores,
         CancellationToken token
     )
@@ -673,7 +763,9 @@ internal partial class MainWindow
             outputPath,
             parentPath,
             codecArgument,
-            cores
+            cores,
+            outputParentPath,
+            hunkBytes
         );
         LogMessage($" Retrying with {_chdmanResolvedName}: copy {Path.GetFileName(sourcePath)}");
 

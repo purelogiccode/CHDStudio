@@ -299,6 +299,94 @@ public class ChdExtractionServiceTests : IDisposable
     }
 
     [Fact]
+    public void ExtractGdi_OnGdRom_ProducesDescriptorAndTrackFiles()
+    {
+        var chdPath = CreateGdRomChd();
+        using var chd = Open(chdPath);
+        var outputDir = PathFor("gdi");
+        Directory.CreateDirectory(outputDir);
+
+        var created = ChdExtractionService.ExtractCdToDirectory(
+            chd,
+            ChdExtractionLayout.Gdi,
+            rawFrames: false,
+            outputDir,
+            "dreamcast",
+            null,
+            CancellationToken.None
+        );
+
+        Assert.Equal(4, created.Count);
+        var gdiPath = Path.Combine(outputDir, "dreamcast.gdi");
+        Assert.True(File.Exists(gdiPath));
+        Assert.StartsWith("3\r\n", File.ReadAllText(gdiPath), StringComparison.Ordinal);
+        Assert.All(created, path => Assert.True(new FileInfo(path).Length > 0));
+    }
+
+    [Fact]
+    public void ExtractSingleCd_RedumpCatalogStyle_AddsCatalogAndKeepsBinReference()
+    {
+        var chdPath = CreateCdChd();
+        using var chd = Open(chdPath);
+        var outputDir = PathFor("single-redump-catalog");
+        Directory.CreateDirectory(outputDir);
+
+        ChdExtractionService.ExtractCdToDirectory(
+            chd,
+            ChdExtractionLayout.SingleCd,
+            rawFrames: false,
+            outputDir,
+            "disc",
+            null,
+            CancellationToken.None,
+            ChdCueStyle.RedumpCatalog
+        );
+
+        var cue = File.ReadAllText(Path.Combine(outputDir, "disc.cue"));
+        Assert.StartsWith("CATALOG 0000000000000\r\n", cue, StringComparison.Ordinal);
+        Assert.Contains("FILE \"disc.bin\" BINARY", cue, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExtractSplitCd_RedumpCatalogStyle_AddsCatalogToMultiFileCue()
+    {
+        var chdPath = CreateCdChd();
+        using var chd = Open(chdPath);
+        var outputDir = PathFor("split-redump-catalog");
+        Directory.CreateDirectory(outputDir);
+
+        ChdExtractionService.ExtractCdToDirectory(
+            chd,
+            ChdExtractionLayout.SplitCd,
+            rawFrames: false,
+            outputDir,
+            "disc",
+            null,
+            CancellationToken.None,
+            ChdCueStyle.RedumpCatalog
+        );
+
+        var cue = File.ReadAllText(Path.Combine(outputDir, "disc.cue"));
+        Assert.StartsWith("CATALOG 0000000000000\r\n", cue, StringComparison.Ordinal);
+        Assert.Contains("FILE \"disc01.bin\" BINARY", cue, StringComparison.Ordinal);
+        Assert.Contains("FILE \"disc02.bin\" BINARY", cue, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ApplyCueStyle_ChdmanSingleFileDoesNotRenameReference()
+    {
+        const string singleTrack =
+            "FILE \"disc.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\n";
+        var applied = ChdExtractionService.ApplyCueStyle(singleTrack, ChdCueStyle.Chdman);
+
+        Assert.Equal(singleTrack, applied);
+        Assert.Equal(
+            CueStyle.RedumpCatalog,
+            ChdExtractionService.MapCueStyle(ChdCueStyle.RedumpCatalog)
+        );
+    }
+
+    [Fact]
     public void ExtractGdRomCue_Cooked_ProducesRedumpCueAndSequentialTrackFiles()
     {
         var chdPath = CreateGdRomChd();

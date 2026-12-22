@@ -365,6 +365,38 @@
                                                         Click="BrowseConversionParentButton_ClickAsync"
                                                         ToolTip.Tip="Select the parent CHD for delta creation" />
                                                 </Grid>
+                                                <StackPanel
+                                                    Orientation="Horizontal"
+                                                    Spacing="5"
+                                                    ToolTip.Tip="Encode only a slice of each raw, hard-disk, DVD or AVI laserdisc input (chdman -isb/-ib or -isf/-if)">
+                                                    <TextBlock
+                                                        Text="Slice start:"
+                                                        Foreground="#e6edf3"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Starting byte offset (raw/HDD/DVD) or starting frame (AVI laserdisc)" />
+                                                    <TextBox
+                                                        x:Name="ConversionSliceStartTextBox"
+                                                        Width="90"
+                                                        Text="0"
+                                                        VerticalContentAlignment="Center"
+                                                        ToolTip.Tip="Starting byte offset for raw/HDD/DVD inputs, or starting frame for AVI laserdisc inputs (default: 0)" />
+                                                    <TextBlock
+                                                        Text="Length:"
+                                                        Foreground="#e6edf3"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Number of bytes (raw/HDD/DVD) or frames (AVI laserdisc); blank encodes to the end" />
+                                                    <TextBox
+                                                        x:Name="ConversionSliceLengthTextBox"
+                                                        Width="90"
+                                                        VerticalContentAlignment="Center"
+                                                        ToolTip.Tip="Number of bytes for raw/HDD/DVD inputs, or frames for AVI laserdisc inputs; leave blank to encode to the end" />
+                                                    <TextBlock
+                                                        Text="(bytes; frames for AVI laserdisc)"
+                                                        FontSize="11"
+                                                        Foreground="#8b949e"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Slice values are bytes for raw/HDD/DVD inputs and frames for AVI laserdisc inputs" />
+                                                </StackPanel>
                                             </StackPanel>
                                         </Border>
                                     </Expander>
@@ -843,6 +875,20 @@
                                                         Content="Write raw 2448-byte frames (include subcode)"
                                                         HorizontalAlignment="Left"
                                                         ToolTip.Tip="Keep full 2448-byte CD frames (data + 96-byte subcode) for CD, GDI and split-BIN extraction instead of cooked sectors; TOC output always preserves subcode" />
+                                                    <StackPanel
+                                                        Orientation="Horizontal"
+                                                        Spacing="5"
+                                                        ToolTip.Tip="Choose the CUE sheet style written for extracted CD images (Redump + CATALOG adds a CATALOG line)">
+                                                        <TextBlock
+                                                            Text="CUE style:"
+                                                            Foreground="#e6edf3"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="CUE sheet style for extracted CD images" />
+                                                        <ComboBox
+                                                            x:Name="ExtractCueStyleComboBox"
+                                                            MinWidth="190"
+                                                            ToolTip.Tip="chdman = chdman-compatible; Redump = no CATALOG line; Redump + CATALOG = Redump style with a CATALOG line" />
+                                                    </StackPanel>
                                                     <TextBlock
                                                         Text="Parent CHD (for child/differential images):"
                                                         Margin="0,6,0,0"
@@ -1021,6 +1067,21 @@
                                                     MinWidth="280"
                                                     HorizontalAlignment="Left"
                                                     ToolTip.Tip="Default = chdman defaults; Smallest = zstd/cdzs; Compatible = zlib/cdzl; Auto = per-platform preset; Uncompressed = no compression" />
+                                                <StackPanel
+                                                    Orientation="Horizontal"
+                                                    Spacing="5"
+                                                    ToolTip.Tip="Override the output hunk size (chdman copy -hs); blank keeps the source hunk size">
+                                                    <TextBlock
+                                                        Text="Hunk size (bytes):"
+                                                        Foreground="#e6edf3"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Output hunk size in bytes (16 to 1,048,576 and a multiple of the unit size); leave blank to keep the source hunk size" />
+                                                    <TextBox
+                                                        x:Name="RecompressHunkSizeTextBox"
+                                                        Width="110"
+                                                        VerticalContentAlignment="Center"
+                                                        ToolTip.Tip="Optional output hunk size in bytes; blank keeps the source hunk size" />
+                                                </StackPanel>
                                                 <CheckBox
                                                     x:Name="RecompressVerifyCheckBox"
                                                     Content="Deep-verify each recompressed CHD before replacing the destination"
@@ -1039,11 +1100,11 @@
                                                     HorizontalAlignment="Left"
                                                     ToolTip.Tip="Convert CHCD/CHTR/CHGT tags to their modern CHT2/CHGD equivalents" />
                                                 <TextBlock
-                                                    Text="Parent CHD (for child/differential source images):"
+                                                    Text="Input parent CHD (for child/differential source images):"
                                                     Margin="0,6,0,0"
                                                     Foreground="#e6edf3"
                                                     ToolTip.Tip="A child CHD stores only the data that differs from its parent. Selecting the parent also lets the output be a standalone CHD." />
-                                                <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="Optional parent CHD selection">
+                                                <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="Optional input parent CHD selection">
                                                     <TextBox
                                                         x:Name="RecompressParentChdTextBox"
                                                         Grid.Column="0"
@@ -1065,6 +1126,29 @@
                                                     IsChecked="True"
                                                     HorizontalAlignment="Left"
                                                     ToolTip.Tip="Search sibling .chd files for the parent SHA-1/MD5 stored in a child CHD" />
+                                                <CheckBox
+                                                    x:Name="RecompressCreateDeltaCheckBox"
+                                                    Content="Write as a delta (child) CHD against an output parent"
+                                                    Margin="0,6,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    ToolTip.Tip="Store only the hunks that differ from the selected output parent (chdman copy -op)" />
+                                                <StackPanel
+                                                    Orientation="Horizontal"
+                                                    Spacing="5"
+                                                    ToolTip.Tip="Output parent CHD for delta output">
+                                                    <TextBox
+                                                        x:Name="RecompressDeltaParentChdTextBox"
+                                                        Width="400"
+                                                        IsReadOnly="True"
+                                                        VerticalContentAlignment="Center"
+                                                        ToolTip.Tip="Parent CHD used when writing a delta (child) output" />
+                                                    <Button
+                                                        x:Name="BrowseRecompressDeltaParentButton"
+                                                        Classes="primary"
+                                                        Content="_Browse"
+                                                        Click="BrowseRecompressDeltaParentButton_ClickAsync"
+                                                        ToolTip.Tip="Select the parent CHD for delta output" />
+                                                </StackPanel>
                                             </StackPanel>
                                         </Border>
                                     </Expander>

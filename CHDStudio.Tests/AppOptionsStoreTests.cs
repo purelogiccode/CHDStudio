@@ -43,6 +43,8 @@ public class AppOptionsStoreTests : IDisposable
             ConversionPspHunkSize = true,
             ConversionCompression = ChdCompressionPreset.Smallest,
             ConversionCreateDelta = true,
+            ConversionSliceStart = "2048",
+            ConversionSliceLength = "65536",
             VerificationSearchSubfolders = true,
             VerificationMoveSuccessFiles = true,
             VerificationMoveFailedFiles = true,
@@ -53,12 +55,15 @@ public class AppOptionsStoreTests : IDisposable
             ExtractionSearchSubfolders = true,
             ExtractionDeleteOriginal = true,
             ExtractionRawFrames = true,
+            ExtractionCueStyle = ChdCueStyle.RedumpCatalog,
             ExtractionAutoDetectParent = false,
             RecompressCompression = ChdCompressionPreset.Uncompressed,
             RecompressVerify = false,
             RecompressDeleteOriginal = true,
             RecompressUpgradeMetadata = false,
-            RecompressAutoDetectParent = false
+            RecompressAutoDetectParent = false,
+            RecompressHunkSize = "8192",
+            RecompressCreateDelta = true
         };
 
         AppOptionsStore.Save(original, OptionsPath);
@@ -74,6 +79,8 @@ public class AppOptionsStoreTests : IDisposable
         Assert.Equal(original.ConversionPspHunkSize, loaded.ConversionPspHunkSize);
         Assert.Equal(original.ConversionCompression, loaded.ConversionCompression);
         Assert.Equal(original.ConversionCreateDelta, loaded.ConversionCreateDelta);
+        Assert.Equal(original.ConversionSliceStart, loaded.ConversionSliceStart);
+        Assert.Equal(original.ConversionSliceLength, loaded.ConversionSliceLength);
         Assert.Equal(original.VerificationSearchSubfolders, loaded.VerificationSearchSubfolders);
         Assert.Equal(original.VerificationMoveSuccessFiles, loaded.VerificationMoveSuccessFiles);
         Assert.Equal(original.VerificationMoveFailedFiles, loaded.VerificationMoveFailedFiles);
@@ -84,12 +91,15 @@ public class AppOptionsStoreTests : IDisposable
         Assert.Equal(original.ExtractionSearchSubfolders, loaded.ExtractionSearchSubfolders);
         Assert.Equal(original.ExtractionDeleteOriginal, loaded.ExtractionDeleteOriginal);
         Assert.Equal(original.ExtractionRawFrames, loaded.ExtractionRawFrames);
+        Assert.Equal(original.ExtractionCueStyle, loaded.ExtractionCueStyle);
         Assert.Equal(original.ExtractionAutoDetectParent, loaded.ExtractionAutoDetectParent);
         Assert.Equal(original.RecompressCompression, loaded.RecompressCompression);
         Assert.Equal(original.RecompressVerify, loaded.RecompressVerify);
         Assert.Equal(original.RecompressDeleteOriginal, loaded.RecompressDeleteOriginal);
         Assert.Equal(original.RecompressUpgradeMetadata, loaded.RecompressUpgradeMetadata);
         Assert.Equal(original.RecompressAutoDetectParent, loaded.RecompressAutoDetectParent);
+        Assert.Equal(original.RecompressHunkSize, loaded.RecompressHunkSize);
+        Assert.Equal(original.RecompressCreateDelta, loaded.RecompressCreateDelta);
     }
 
     [Fact]
@@ -120,14 +130,19 @@ public class AppOptionsStoreTests : IDisposable
         Assert.False(loaded.ConversionSearchSubfolders);
         Assert.False(loaded.ConversionDeleteOriginals);
         Assert.Equal("15", loaded.ConversionTimeoutMinutes);
+        Assert.Equal("0", loaded.ConversionSliceStart);
+        Assert.Equal(string.Empty, loaded.ConversionSliceLength);
         Assert.Equal(ChdCompressionPreset.Default, loaded.ConversionCompression);
         Assert.True(loaded.VerificationAutoDetectParent);
         Assert.Equal(ChdExtractionFormat.Auto, loaded.ExtractionFormat);
         Assert.False(loaded.ExtractionRawFrames);
+        Assert.Equal(ChdCueStyle.Chdman, loaded.ExtractionCueStyle);
         Assert.True(loaded.ExtractionAutoDetectParent);
         Assert.True(loaded.RecompressVerify);
         Assert.True(loaded.RecompressUpgradeMetadata);
         Assert.True(loaded.RecompressAutoDetectParent);
+        Assert.Equal(string.Empty, loaded.RecompressHunkSize);
+        Assert.False(loaded.RecompressCreateDelta);
     }
 
     [Fact]

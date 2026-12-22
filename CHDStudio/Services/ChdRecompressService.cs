@@ -25,6 +25,13 @@ internal static class ChdRecompressService
     /// <param name="taskCount">Parallel compression workers.</param>
     /// <param name="token">Cancellation token.</param>
     /// <param name="onHunkCompleted">Optional per-hunk progress callback.</param>
+    /// <param name="outputParentPath">
+    ///     Optional parent CHD for delta (child) output (<c>copy -op</c>). Null writes a standalone
+    ///     CHD.
+    /// </param>
+    /// <param name="hunkBytes">
+    ///     Optional output hunk size override (<c>copy -hs</c>). Null keeps the source hunk size.
+    /// </param>
     /// <exception cref="InvalidDataException">The source cannot be opened or is not a CHD.</exception>
     internal static void Recompress(
         string sourcePath,
@@ -34,7 +41,9 @@ internal static class ChdRecompressService
         bool upgradeMetadata,
         int taskCount,
         CancellationToken token,
-        Action<HunkProgress>? onHunkCompleted = null
+        Action<HunkProgress>? onHunkCompleted = null,
+        string? outputParentPath = null,
+        uint? hunkBytes = null
     )
     {
         var openError = ChdFile.Open(sourcePath, parentPath, out var source, token);
@@ -81,6 +90,8 @@ internal static class ChdRecompressService
             TaskCount = Math.Clamp(taskCount, 1, 64),
             HunkCompleted = onHunkCompleted,
             SourceParentPath = parentPath,
+            ParentPath = outputParentPath,
+            HunkBytes = hunkBytes,
             NoMetadataUpgrade = !upgradeMetadata
         };
 

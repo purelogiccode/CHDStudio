@@ -134,6 +134,7 @@ else command = "createraw";
 - `-np` (processors) comes from a UI/core setting.
 - **Compression presets** add `-c <codecs>` unless the Default preset is selected: Most compatible uses `cdzl`/`zlib`, Smallest adds `cdzs`/`zstd` (and the other available codecs), Auto uses `PlatformDetector.AutoCodecs` for CD/DVD, and Uncompressed uses `none` for raw/DVD/HDD and CD. Uncompressed laserdisc input falls back to the compatible AVHuff set with a warning.
 - **Delta output** adds `-op "<parent>"` when the Convert tab's delta option is enabled; the built-in encoder receives the same path through `ChdEncodeOptions.ParentPath`.
+- **Input slicing** adds `-isb <start>` / `-ib <length>` for `createraw`/`createhd`/`createdvd`, or `-isf <start>` / `-if <length>` for `createld`; the built-in CHDSharp encoder receives the same byte or frame range through `ChdEncodeOptions.InputStartBytes`/`InputLengthBytes` or `EncodeLaserDisc`.
 
 ### Pre-flight validations
 

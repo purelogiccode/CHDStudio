@@ -84,7 +84,22 @@ internal static class ChdSharpEncoderService
     ///     <c>createdvd -hs 2048</c> mode; the value must be a whole multiple of the command's unit
     ///     size. When null the command's chdman-compatible default is used.
     /// </param>
-    /// <exception cref="ArgumentException">The command or hunk size is not supported.</exception>
+    /// <param name="inputStartBytes">
+    ///     Starting byte offset into a raw/HDD/DVD source (<c>-isb</c>). Must be 0 for CD and AVI
+    ///     inputs.
+    /// </param>
+    /// <param name="inputLengthBytes">
+    ///     Number of source bytes to encode for raw/HDD/DVD inputs (<c>-ib</c>); null encodes through
+    ///     the end of the source.
+    /// </param>
+    /// <param name="inputStartFrame">
+    ///     First source frame to encode for AVI laserdisc input (<c>-isf</c>).
+    /// </param>
+    /// <param name="inputLengthFrames">
+    ///     Number of source frames to encode for AVI laserdisc input (<c>-if</c>); null encodes
+    ///     through the last frame.
+    /// </param>
+    /// <exception cref="ArgumentException">The command, hunk size or slice option is not supported.</exception>
     internal static void Encode(
         string command,
         string inputPath,
@@ -96,15 +111,65 @@ internal static class ChdSharpEncoderService
         bool conservativeCodecs = false,
         IReadOnlyList<uint>? codecTags = null,
         string? parentPath = null,
-        uint? hunkBytesOverride = null
+        uint? hunkBytesOverride = null,
+        long inputStartBytes = 0,
+        long? inputLengthBytes = null,
+        long inputStartFrame = 0,
+        long? inputLengthFrames = null
     )
     {
+        if (inputStartBytes < 0)
+            throw new ArgumentOutOfRangeException(
+                nameof(inputStartBytes),
+                "Input start byte must not be negative."
+            );
+        if (inputLengthBytes is < 0)
+            throw new ArgumentOutOfRangeException(
+                nameof(inputLengthBytes),
+                "Input length in bytes must not be negative."
+            );
+        if (inputStartFrame < 0)
+            throw new ArgumentOutOfRangeException(
+                nameof(inputStartFrame),
+                "Input start frame must not be negative."
+            );
+        if (inputLengthFrames is < 0)
+            throw new ArgumentOutOfRangeException(
+                nameof(inputLengthFrames),
+                "Input length in frames must not be negative."
+            );
+
+        var supportsByteSlice = command is "createdvd" or "createhd" or "createraw";
+        if (!supportsByteSlice && (inputStartBytes != 0 || inputLengthBytes.HasValue))
+        {
+            throw new ArgumentException(
+                $"Input byte slicing is not supported for '{command}'.",
+                nameof(command)
+            );
+        }
+
+        if (
+            !string.Equals(command, "createld", StringComparison.Ordinal)
+            && (inputStartFrame != 0 || inputLengthFrames.HasValue)
+        )
+        {
+            throw new ArgumentException(
+                $"Input frame slicing is not supported for '{command}'.",
+                nameof(command)
+            );
+        }
+
         var options = new ChdEncodeOptions
         {
             TaskCount = Math.Clamp(taskCount, 1, 64),
             HunkCompleted = onHunkCompleted,
             ParentPath = parentPath
         };
+        if (supportsByteSlice)
+        {
+            options.InputStartBytes = inputStartBytes;
+            options.InputLengthBytes = inputLengthBytes;
+        }
 
         var cdCodecs = conservativeCodecs ? CdCodecsCompatible : codecTags ?? CdCodecs;
         var rawCodecs = conservativeCodecs ? RawCodecsCompatible : codecTags ?? RawCodecs;
@@ -115,7 +180,8 @@ internal static class ChdSharpEncoderService
         // chdman refuses inputs whose size is not a whole number of units for the raw commands.
         // The built-in encoder has to reject them too: encoding a partial trailing unit would drop
         // the tail and still report success, after which the source could be deleted.
-        if (command is "createdvd" or "createhd" or "createraw")
+        long effectiveSize = 0;
+        if (supportsByteSlice)
         {
             var unitBytes = command switch
             {
@@ -124,11 +190,37 @@ internal static class ChdSharpEncoderService
                 _ => rawUnits2352 ? RawCdUnitBytes : HardDiskUnitBytes,
             };
 
-            var fileSize = (ulong)new FileInfo(inputPath).Length;
-            if (fileSize % unitBytes != 0)
+            var fileSize = new FileInfo(inputPath).Length;
+            if (inputStartBytes > fileSize)
             {
                 throw new InvalidDataException(
-                    $"Data size {fileSize:N0} is not divisible by sector size {unitBytes}."
+                    $"Input start offset {inputStartBytes:N0} is beyond end of input ({fileSize:N0} bytes)."
+                );
+            }
+
+            var available = fileSize - inputStartBytes;
+            if (inputLengthBytes is { } requestedLength)
+            {
+                if (requestedLength == 0)
+                    throw new InvalidDataException("Input length must be greater than zero.");
+                if (requestedLength > available)
+                {
+                    throw new InvalidDataException(
+                        $"Input length {requestedLength:N0} is larger than available input from start offset ({available:N0} bytes)."
+                    );
+                }
+
+                effectiveSize = requestedLength;
+            }
+            else
+            {
+                effectiveSize = available;
+            }
+
+            if (effectiveSize % unitBytes != 0)
+            {
+                throw new InvalidDataException(
+                    $"Data size {effectiveSize:N0} is not divisible by sector size {unitBytes}."
                 );
             }
         }
@@ -169,8 +261,10 @@ internal static class ChdSharpEncoderService
                 // chdman createhd guesses CHS geometry from the image size, writes 'GDDD' metadata
                 // and makes the logical size the geometry product (which rounds sub-geometry
                 // inputs up past the actual file length).
-                var fileSize = (ulong)new FileInfo(inputPath).Length;
-                var geometry = MetadataWriter.GuessChs(fileSize, HardDiskUnitBytes);
+                var geometry = MetadataWriter.GuessChs(
+                    (ulong)effectiveSize,
+                    HardDiskUnitBytes
+                );
                 options.Metadata =
                 [
                     MetadataWriter.BuildHardDiskMetadata(
@@ -222,8 +316,8 @@ internal static class ChdSharpEncoderService
                     0,
                     AvhuCodecs,
                     options,
-                    0,
-                    null,
+                    inputStartFrame,
+                    inputLengthFrames,
                     token
                 );
                 break;
