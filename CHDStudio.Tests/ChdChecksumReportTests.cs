@@ -58,17 +58,27 @@ public class ChdChecksumReportTests : IDisposable
 
         var reportPath = ChdChecksumReport.Write(chdPath, null, CancellationToken.None);
 
-        // The top SHA-1 must be the hash of the whole decompressed image, not the CHD header's
-        // combined hash (which differs for V4/V5).
-        var wholeImageSha1 = Chd
-            .ComputeHashes(chdPath, ChdHashType.Sha1, null, false, null, CancellationToken.None)
-            .First()
-            .ToHex(ChdHashType.Sha1);
+        // The top SHA-1/SHA-256 must be the hashes of the whole decompressed image, not the CHD
+        // header's combined hash (which differs for V4/V5).
+        var wholeImage = Chd
+            .ComputeHashes(
+                chdPath,
+                ChdHashType.Sha1 | ChdHashType.Sha256,
+                null,
+                false,
+                null,
+                CancellationToken.None
+            )
+            .First();
+        var wholeImageSha1 = wholeImage.ToHex(ChdHashType.Sha1);
+        var wholeImageSha256 = wholeImage.ToHex(ChdHashType.Sha256);
 
         Assert.Equal(Path.ChangeExtension(chdPath, ChdChecksumReport.ReportExtension), reportPath);
         var report = File.ReadAllText(reportPath);
         Assert.Contains($"SHA-1:      {wholeImageSha1}", report, StringComparison.Ordinal);
+        Assert.Contains($"SHA-256:    {wholeImageSha256}", report, StringComparison.Ordinal);
         Assert.Contains("Track 01", report, StringComparison.Ordinal);
+        Assert.Contains("    SHA-256: ", report, StringComparison.Ordinal);
         Assert.Contains("CRC-32:", report, StringComparison.Ordinal);
         Assert.Contains("XXH3-64:", report, StringComparison.Ordinal);
     }
@@ -92,6 +102,7 @@ public class ChdChecksumReportTests : IDisposable
         var report = File.ReadAllText(reportPath);
         Assert.DoesNotContain("Track 01", report, StringComparison.Ordinal);
         Assert.DoesNotContain("(not available)", report, StringComparison.Ordinal);
+        Assert.Contains("SHA-256:", report, StringComparison.Ordinal);
         Assert.Contains("CRC-32:", report, StringComparison.Ordinal);
         Assert.Contains("XXH3-64:", report, StringComparison.Ordinal);
     }

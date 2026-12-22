@@ -1174,24 +1174,35 @@
                                         </ComboBox>
                                     </Grid>
 
-                                    <Expander
-                                        Grid.Row="2"
-                                        Header="Image Info"
-                                        Margin="0,0,0,5"
-                                        IsExpanded="False"
-                                        ToolTip.Tip="CHD header, codecs, metadata, track and hunk details for the open image">
-                                        <TextBox
-                                            x:Name="ExplorerInfoTextBox"
-                                            Margin="0,5,0,0"
-                                            IsReadOnly="True"
-                                            AcceptsReturn="True"
-                                            TextWrapping="NoWrap"
-                                            FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
-                                            MaxHeight="220"
-                                            ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                            ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                            ToolTip.Tip="Read-only report generated from the CHD header and map" />
-                                    </Expander>
+                                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,5" ToolTip.Tip="Image information and metadata editing">
+                                        <Expander
+                                            Grid.Column="0"
+                                            Header="Image Info"
+                                            IsExpanded="False"
+                                            ToolTip.Tip="CHD header, codecs, metadata, track and hunk details for the open image">
+                                            <TextBox
+                                                x:Name="ExplorerInfoTextBox"
+                                                Margin="0,5,0,0"
+                                                IsReadOnly="True"
+                                                AcceptsReturn="True"
+                                                TextWrapping="NoWrap"
+                                                FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                                                MaxHeight="220"
+                                                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                                ToolTip.Tip="Read-only report generated from the CHD header and map" />
+                                        </Expander>
+                                        <Button
+                                            x:Name="ExplorerMetadataButton"
+                                            Grid.Column="1"
+                                            Classes="primary"
+                                            Content="_Edit Metadata..."
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Top"
+                                            IsEnabled="False"
+                                            Click="ExplorerMetadataButton_ClickAsync"
+                                            ToolTip.Tip="Add, replace, delete or export CHD metadata entries" />
+                                    </Grid>
 
                                     <Grid Grid.Row="3" Margin="0,0,0,5" ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="Explorer navigation bar">
                                         <Button

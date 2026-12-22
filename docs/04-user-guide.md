@@ -98,7 +98,7 @@ When CHDSharp reports an internal encoder defect during conversion - even if the
 - Verification is fully local: it uses the **CHDSharp** library (`Chd.CheckFile`, `Chd.CheckFileWithParent` or `Chd.CheckFileAndRepair`) to check structural integrity and checksums - no `chdman` process is launched.
 - A differential child is verified against its parent; if auto-detection cannot find the parent, select it explicitly. Header repair is standalone-only because a child's data is resolved through its parent.
 - Success lines show the CHD version and SHA-1, e.g. `V5 — SHA1: 1f2e3d...`.
-- **Checksum report**: when enabled, each verified CHD gets a `<name>.checksums.txt` next to it (following the file into the Success folder) with the whole-image SHA-1, CRC-32 and XXH3-64 plus SHA-1, CRC-32 and XXH3-64 for every track of a CD/GD-ROM image. The whole-image hashes cover the decompressed image (the CHD header's combined SHA-1 is not a content hash, so it is not reused). The hashing pass logs `CHDSHARP: Hashing, N% complete...` and a failure to write the report is a warning, never a verification failure.
+- **Checksum report**: when enabled, each verified CHD gets a `<name>.checksums.txt` next to it (following the file into the Success folder) with the whole-image SHA-1, SHA-256, CRC-32 and XXH3-64 plus SHA-1, SHA-256, CRC-32 and XXH3-64 for every track of a CD/GD-ROM image. The whole-image hashes cover the decompressed image (the CHD header's combined SHA-1 is not a content hash, so it is not reused). The hashing pass logs `CHDSHARP: Hashing, N% complete...` and a failure to write the report is a warning, never a verification failure.
 - Moved files land in `inputFolder\Success` and `inputFolder\Failed` (created automatically). These folders are excluded from subsequent recursive scans.
 - With subfolder search, the relative directory structure is preserved under `Success`/`Failed`.
 - Moving uses retry-with-backoff so transient locks (antivirus/indexer) don't fail the move; a persistent failure is logged and reported but does **not** abort the batch.
@@ -157,6 +157,14 @@ Recompression uses CHDSharp's `ChdEncoder.Copy`, so metadata is preserved (and l
 3. Browse folders in the grid; double-click a folder to enter it, a file to extract and open it, or use **Extract...** to save the selected file/folder.
 
 **Image Info** (expander under the parser drop-down) shows a read-only report built from the CHD header and map: version, hunk/unit sizes, logical size, unit count, header/map/metadata offsets, raw and combined SHA-1, image type, codecs, metadata tags, the CD/GD-ROM track table (including pregap/postgap/start/padding), the per-codec hunk distribution with stored bytes, and the detected platform/title/serial (the scan is capped at the first 1,000,000 hunks for very large images).
+
+**Edit Metadata...** (next to Image Info) opens the metadata editor. It lists each entry with its tag, occurrence index, byte size, checksum flag and a text/binary preview, and lets you:
+- add a new 4-character ASCII tag with a text value (stored as printable ASCII plus a trailing NUL like `chdman addmeta`) or a binary file value;
+- replace the selected entry's value and checksum flag (the tag and occurrence index stay fixed);
+- delete the selected entry after confirmation; or
+- export the selected entry's raw bytes to a file.
+
+Metadata editing requires CHD v3 or newer (v1/v2 files have no metadata section) and works on standalone images; consolidate a differential child on the Recompress tab first. Each change uses CHDSharp's atomic metadata rewrite: it copies the CHD to a temporary file, appends the new metadata chain, updates the combined SHA-1 for V4/V5 and replaces the original file, leaving the hunk map, image data and raw SHA-1 untouched. The dialog shows an indeterminate progress bar and blocks closing while the rewrite runs; the Explorer closes its image before editing and reopens it afterwards so the new metadata is reflected everywhere.
 
 A differential child CHD cannot be parsed directly by the Explorer; use the **Recompress CHD** tab to consolidate it with its parent into a standalone CHD first.
 

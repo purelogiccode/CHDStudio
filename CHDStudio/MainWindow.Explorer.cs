@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CHDSharp;
 using CHDSharp.Models;
+using CHDStudio.Dialogs;
 using CHDStudio.Models;
 using CHDStudio.Services;
 using CHDStudio.Utilities;
@@ -52,6 +53,9 @@ internal partial class MainWindow
 
     /// <summary>Whether the log column is currently collapsed for the Explorer tab.</summary>
     private bool _explorerLayoutActive;
+
+    /// <summary>Whether the Explorer tab is running an open, load or extraction operation.</summary>
+    private bool _explorerBusy;
 
     /// <summary>Log column width saved before the Explorer tab collapsed it.</summary>
     private GridLength _explorerSavedLogWidth = new(1, GridUnitType.Star);
@@ -695,6 +699,90 @@ internal partial class MainWindow
     }
 
     /// <summary>
+    ///     Opens the metadata editor for the CHD selected in the Explorer tab. The Explorer is
+    ///     retired first so CHDSharp's atomic metadata rewrite can replace the file without a
+    ///     handle conflict, and the image is re-opened afterwards to show the updated metadata.
+    /// </summary>
+    /// <param name="sender">Event sender.</param>
+    /// <param name="e">Click event arguments.</param>
+    // ReSharper disable once UnusedMember.Local
+    private async void ExplorerMetadataButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        var chdPath = ExplorerChdPathTextBox.Text;
+        if (string.IsNullOrWhiteSpace(chdPath) || !File.Exists(chdPath))
+        {
+            ShowError("Select an existing CHD image before editing its metadata.");
+            return;
+        }
+
+        try
+        {
+            SetExplorerBusy(true, "Loading metadata...");
+            ChdMetadataSnapshot snapshot;
+            try
+            {
+                snapshot = await Task.Run(
+                    () => ChdMetadataService.Load(chdPath),
+                    _explorerCts.Token
+                );
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+                when (ex is InvalidDataException or IOException or UnauthorizedAccessException
+                    or ArgumentException
+                )
+            {
+                LogMessage(
+                    $" Explorer: cannot open metadata editor for '{Path.GetFileName(chdPath)}': {ex.Message}"
+                );
+                ShowError($"Could not open the metadata editor:\n\n{ex.Message}");
+                return;
+            }
+
+            await RetireExplorerAsync();
+            var dialog = new MetadataEditorWindow(chdPath, snapshot);
+            await dialog.ShowDialog(this);
+
+            if (dialog.Changed)
+            {
+                LogMessage(
+                    $"Explorer: updated metadata for '{Path.GetFileName(chdPath)}' ({dialog.ChangeCount} change(s))."
+                );
+                UpdateStatusBarMessage("Metadata updated");
+            }
+
+            if (File.Exists(chdPath))
+                await OpenExplorerChdAsync(chdPath, autoDetectPlatform: false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Window is closing; nothing to report.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError($"Explorer: metadata editor failed: {ex.Message}", ex);
+            ShowError($"The metadata editor failed: {ex.Message}");
+        }
+        finally
+        {
+            SetExplorerBusy(false, null);
+        }
+    }
+
+    /// <summary>
+    ///     Returns whether the Explorer tab has a local CHD path whose metadata can be edited.
+    /// </summary>
+    /// <returns>True when a local CHD file is selected.</returns>
+    private bool IsExplorerMetadataAvailable()
+    {
+        var path = ExplorerChdPathTextBox.Text;
+        return !string.IsNullOrWhiteSpace(path) && File.Exists(path);
+    }
+
+    /// <summary>
     ///     Updates the navigation bar and action button state for the current path and selection.
     /// </summary>
     private void UpdateExplorerUiState()
@@ -704,6 +792,7 @@ internal partial class MainWindow
             !string.Equals(_explorerCurrentPath, "/", StringComparison.Ordinal) && _explorerService is not null;
         ExplorerExtractButton.IsEnabled =
             _explorerService is not null && ExplorerEntriesDataGrid.SelectedItem is ChdExplorerItem;
+        ExplorerMetadataButton.IsEnabled = !_explorerBusy && IsExplorerMetadataAvailable();
     }
 
     /// <summary>
@@ -713,6 +802,7 @@ internal partial class MainWindow
     /// <param name="status">Optional status message to show.</param>
     private void SetExplorerBusy(bool busy, string? status)
     {
+        _explorerBusy = busy;
         ExplorerProgressBar.IsVisible = busy;
         if (busy)
         {
@@ -728,6 +818,7 @@ internal partial class MainWindow
             && _explorerService is not null;
         ExplorerExtractButton.IsEnabled =
             !busy && _explorerService is not null && ExplorerEntriesDataGrid.SelectedItem is ChdExplorerItem;
+        ExplorerMetadataButton.IsEnabled = !busy && IsExplorerMetadataAvailable();
 
         if (!string.IsNullOrEmpty(status))
         {

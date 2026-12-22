@@ -7,13 +7,17 @@ namespace CHDStudio.Utilities;
 
 /// <summary>
 ///     Writes the checksum report produced after a successful verification: the whole-image
-///     SHA-1, CRC-32 and XXH3 plus per-track SHA-1, CRC-32 and XXH3 for CD/GD-ROM images.
+///     SHA-1, SHA-256, CRC-32 and XXH3 plus per-track SHA-1, SHA-256, CRC-32 and XXH3 for CD/GD-ROM
+///     images.
 /// </summary>
 internal static class ChdChecksumReport
 {
     /// <summary>Hash algorithms written into the report (computed in one decompression pass).</summary>
     private const ChdHashType ReportHashTypes =
-        ChdHashType.Sha1 | ChdHashType.Crc32 | ChdHashType.Xxh3;
+        ChdHashType.Sha1
+        | ChdHashType.Sha256
+        | ChdHashType.Crc32
+        | ChdHashType.Xxh3;
 
     /// <summary>Extension appended to the CHD name for the report file.</summary>
     internal const string ReportExtension = ".checksums.txt";
@@ -88,6 +92,9 @@ internal static class ChdChecksumReport
         builder
             .Append("SHA-1:      ")
             .AppendLine(NonEmptyOrUnavailable(wholeImage?.ToHex(ChdHashType.Sha1)));
+        builder
+            .Append("SHA-256:    ")
+            .AppendLine(NonEmptyOrUnavailable(wholeImage?.ToHex(ChdHashType.Sha256)));
         if (wholeImage is not null)
         {
             builder
@@ -115,6 +122,9 @@ internal static class ChdChecksumReport
                 builder
                     .Append("    SHA-1:   ")
                     .AppendLine(NonEmptyOrUnavailable(track.ToHex(ChdHashType.Sha1)));
+                builder
+                    .Append("    SHA-256: ")
+                    .AppendLine(NonEmptyOrUnavailable(track.ToHex(ChdHashType.Sha256)));
                 builder
                     .Append("    CRC-32:  ")
                     .AppendLine(NonEmptyOrUnavailable(track.ToHex(ChdHashType.Crc32)));

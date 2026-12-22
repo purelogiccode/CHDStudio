@@ -1,0 +1,215 @@
+<Window
+    x:Class="CHDStudio.Dialogs.MetadataEditorWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="CHD Metadata Editor"
+    Width="1000"
+    Height="660"
+    MinWidth="820"
+    MinHeight="560"
+    CanResize="True"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Background="#202020"
+    Icon="/Assets/chd.png"
+    ToolTip.Tip="CHD metadata editor dialog">
+    <Grid Margin="16" RowDefinitions="Auto,*,Auto" ToolTip.Tip="Metadata editor layout">
+        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10" ToolTip.Tip="Metadata editor header">
+            <TextBlock
+                x:Name="HeaderText"
+                Classes="headerTitle"
+                Text="Metadata"
+                ToolTip.Tip="CHD file and format version" />
+            <TextBlock
+                x:Name="HeaderHintText"
+                Classes="secondary"
+                TextWrapping="Wrap"
+                Text="Edit metadata entries with CHDSharp's atomic rewrite. Only the metadata chain and combined SHA-1 change; image data and raw SHA-1 stay identical."
+                ToolTip.Tip="How metadata editing affects the CHD file" />
+            <TextBlock
+                x:Name="ReadOnlyNoticeText"
+                IsVisible="False"
+                Foreground="#F9A825"
+                TextWrapping="Wrap"
+                Text="CHD v1/v2 files have no metadata section; metadata editing is unavailable."
+                ToolTip.Tip="Metadata editing requires CHD v3 or newer" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnDefinitions="3*,12,2*" ToolTip.Tip="Metadata list and editor">
+            <Grid Grid.Column="0" RowDefinitions="*,Auto" ToolTip.Tip="Metadata entries list">
+                <DataGrid
+                    x:Name="MetadataGrid"
+                    AutoGenerateColumns="False"
+                    CanUserSortColumns="False"
+                    IsReadOnly="True"
+                    SelectionMode="Single"
+                    SelectionChanged="MetadataGrid_SelectionChanged"
+                    ToolTip.Tip="Metadata entries stored in the CHD, in file order">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Tag" Binding="{Binding Tag}" Width="70" IsReadOnly="True" />
+                        <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="45" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Bytes" Binding="{Binding Length}" Width="65" IsReadOnly="True" />
+                        <DataGridCheckBoxColumn Header="Checksum" Binding="{Binding Checksummed}" Width="75" IsReadOnly="True" />
+                        <DataGridTextColumn Header="Preview" Binding="{Binding Preview}" Width="*" IsReadOnly="True" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <StackPanel
+                    Grid.Row="1"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Margin="0,8,0,0"
+                    ToolTip.Tip="Metadata entry actions">
+                    <Button
+                        x:Name="NewEntryButton"
+                        Classes="primary"
+                        Content="_New Entry"
+                        Click="NewEntryButton_Click"
+                        ToolTip.Tip="Clear the editor to add a new metadata entry" />
+                    <Button
+                        x:Name="DeleteEntryButton"
+                        Classes="danger"
+                        Content="_Delete Entry"
+                        IsEnabled="False"
+                        Click="DeleteEntryButton_ClickAsync"
+                        ToolTip.Tip="Delete the selected metadata entry" />
+                    <Button
+                        x:Name="ExportEntryButton"
+                        Classes="secondary"
+                        Content="_Export..."
+                        IsEnabled="False"
+                        Click="ExportEntryButton_ClickAsync"
+                        ToolTip.Tip="Save the selected entry's raw bytes to a file" />
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Column="2" Classes="groupBox" ToolTip.Tip="Metadata entry editor">
+                <ScrollViewer
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled"
+                    ToolTip.Tip="Scrollable metadata editor">
+                    <StackPanel Spacing="8" ToolTip.Tip="Metadata entry fields">
+                        <TextBlock
+                            x:Name="EditorTitleText"
+                            Classes="sectionLabel"
+                            Text="New Metadata Entry"
+                            ToolTip.Tip="Whether a new entry is being added or the selected one is being replaced" />
+                        <TextBlock Text="Tag" Foreground="#e6edf3" ToolTip.Tip="Metadata tag" />
+                        <TextBox
+                            x:Name="TagTextBox"
+                            MaxLength="4"
+                            PlaceholderText="GAME"
+                            AutomationProperties.Name="Metadata tag"
+                            ToolTip.Tip="Four-character printable ASCII tag (for example GAME)" />
+                        <TextBlock
+                            x:Name="TagHintText"
+                            Classes="secondary"
+                            FontSize="11"
+                            TextWrapping="Wrap"
+                            Text="Exactly 4 printable ASCII characters; existing entries keep their tag."
+                            ToolTip.Tip="Metadata tag rules" />
+                        <StackPanel Orientation="Horizontal" Spacing="14" ToolTip.Tip="Metadata value kind">
+                            <RadioButton
+                                x:Name="TextValueRadioButton"
+                                GroupName="MetadataValueKind"
+                                Content="_Text value"
+                                IsChecked="True"
+                                IsCheckedChanged="ValueMode_Changed"
+                                ToolTip.Tip="Store an ASCII text value (a trailing NUL is added like chdman addmeta)" />
+                            <RadioButton
+                                x:Name="FileValueRadioButton"
+                                GroupName="MetadataValueKind"
+                                Content="_Binary file"
+                                IsCheckedChanged="ValueMode_Changed"
+                                ToolTip.Tip="Store the raw bytes of a file" />
+                        </StackPanel>
+                        <TextBox
+                            x:Name="ValueTextBox"
+                            AcceptsReturn="True"
+                            TextWrapping="Wrap"
+                            MinHeight="120"
+                            MaxHeight="220"
+                            PlaceholderText="ASCII metadata value"
+                            AutomationProperties.Name="Metadata text value"
+                            ToolTip.Tip="Printable ASCII metadata value; a trailing NUL is stored" />
+                        <StackPanel
+                            x:Name="FileValuePanel"
+                            Spacing="5"
+                            IsVisible="False"
+                            ToolTip.Tip="Binary value file selection">
+                            <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="Binary value file path">
+                                <TextBox
+                                    x:Name="ValueFileTextBox"
+                                    Grid.Column="0"
+                                    IsReadOnly="True"
+                                    PlaceholderText="No file selected"
+                                    AutomationProperties.Name="Metadata binary file"
+                                    ToolTip.Tip="File whose raw bytes will be stored as the metadata value" />
+                                <Button
+                                    x:Name="BrowseValueFileButton"
+                                    Grid.Column="1"
+                                    Classes="primary"
+                                    Content="_Browse..."
+                                    Margin="6,0,0,0"
+                                    Click="BrowseValueFileButton_ClickAsync"
+                                    ToolTip.Tip="Select a file to use as the metadata value" />
+                            </Grid>
+                            <TextBlock
+                                x:Name="FileValueHintText"
+                                Classes="secondary"
+                                FontSize="11"
+                                TextWrapping="Wrap"
+                                ToolTip.Tip="Information about the selected binary value" />
+                        </StackPanel>
+                        <CheckBox
+                            x:Name="ChecksummedCheckBox"
+                            Content="Include in combined SHA-1 (checksummed)"
+                            IsChecked="True"
+                            ToolTip.Tip="Whether this entry participates in the CHD header's combined SHA-1 verification" />
+                        <TextBlock
+                            Classes="secondary"
+                            FontSize="11"
+                            TextWrapping="Wrap"
+                            Text="Each change rewrites the CHD file with a temporary copy, which can take a while for large images."
+                            ToolTip.Tip="Metadata rewrites copy the file to a temporary path before replacing it" />
+                        <Button
+                            x:Name="ApplyEntryButton"
+                            Classes="success"
+                            Content="_Add Entry"
+                            HorizontalAlignment="Stretch"
+                            Click="ApplyEntryButton_ClickAsync"
+                            ToolTip.Tip="Add or replace the metadata entry" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="0,12,0,0" ColumnDefinitions="*,Auto" ToolTip.Tip="Metadata editor status and close">
+            <StackPanel
+                Grid.Column="0"
+                Spacing="4"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Status of the metadata editor">
+                <TextBlock
+                    x:Name="MetadataStatusText"
+                    Foreground="#8b949e"
+                    TextWrapping="Wrap"
+                    Text="Select an entry to edit it, or choose New Entry to add one."
+                    ToolTip.Tip="Current metadata operation status" />
+                <ProgressBar
+                    x:Name="MetadataProgressBar"
+                    Height="4"
+                    IsIndeterminate="True"
+                    IsVisible="False"
+                    ToolTip.Tip="Metadata write progress" />
+            </StackPanel>
+            <Button
+                x:Name="CloseButton"
+                Grid.Column="1"
+                Classes="secondary"
+                Content="_Close"
+                Margin="12,0,0,0"
+                Click="CloseButton_Click"
+                ToolTip.Tip="Close the metadata editor" />
+        </Grid>
+    </Grid>
+</Window>

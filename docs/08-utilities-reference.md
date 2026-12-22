@@ -348,7 +348,7 @@ The 10%-step rule matches `EcmImageDecoder`, so a CD-sized image produces about 
 
 ### ChdChecksumReport (`Utilities/ChdChecksumReport.cs`)
 
-`Write(chdPath, progress, token)` and `Write(chdPath, parentPath, progress, token)` compute `SHA-1 | CRC-32 | XXH3-64` over the decompressed content with `Chd.ComputeHashes` and write `<name>.checksums.txt` next to the CHD. The parent overload resolves a differential child. Non-CD images get the whole-image hashes from a `perTrack: false` pass; CD/GD-ROM images get one block per track from a `perTrack: true` pass plus the whole-image hashes from a second `perTrack: false` pass, so the report's top hashes always describe the decompressed image (the CHD header's combined SHA-1 is not a content hash).
+`Write(chdPath, progress, token)` and `Write(chdPath, parentPath, progress, token)` compute `SHA-1 | SHA-256 | CRC-32 | XXH3-64` over the decompressed content with `Chd.ComputeHashes` and write `<name>.checksums.txt` next to the CHD. The parent overload resolves a differential child. Non-CD images get the whole-image hashes from a `perTrack: false` pass; CD/GD-ROM images get one block per track from a `perTrack: true` pass plus the whole-image hashes from a second `perTrack: false` pass, so the report's top hashes always describe the decompressed image (the CHD header's combined SHA-1 is not a content hash).
 
 ### ChdInfoReport (`Utilities/ChdInfoReport.cs`)
 
@@ -396,4 +396,8 @@ Bindable row for the file list DataGrids: `FileName` (relative path when searchi
 
 ### PbpExtractionResult (`Models/PbpExtractionResult.cs`)
 
-`Success`, `CueFilePaths` (list), `OutputFolder`, `ErrorCode` (`PbpError?` — distinguishes "not a PlayStation disc image" from real failures), `Error` (human-readable failure description preserved from PBPSharp).
+`Success`, `CueFilePaths` (list), `OutputFolder`, `ErrorCode` (`PbpError?` - distinguishes "not a PlayStation disc image" from real failures), `Error` (human-readable failure description preserved from PBPSharp).
+
+### ChdMetadataEntryItem and ChdMetadataSnapshot (`Models/ChdMetadataEntryItem.cs`, `Models/ChdMetadataSnapshot.cs`)
+
+`ChdMetadataEntryItem` is one metadata row in the metadata editor: `Tag`, `Index` (occurrence index among entries with the same tag), `Data`, `IsText`, `Checksummed`, `Length`, `Preview` (single-line text or hex preview), and `GetEditableText()` (ASCII text without trailing NULs). `ChdMetadataSnapshot` carries `Version`, `CanEdit` (V3+) and the ordered `Entries` list returned by `ChdMetadataService.Load`.

@@ -295,3 +295,20 @@ Maps a `ChdCompressionPreset` to codec tags and chdman `-c` arguments. Defaults 
 - `BuildChdSharpContext(...)` - CHDSharp version, command, input/effective input, hunk/unit geometry, default/compatible/uncompressed codec lists, workers, delta flag, optional `previousChdman` context, and each attempt's failure reason and raw staged CHD header.
 
 `MainWindow`'s CHDSharp conversion path logs recovered defects (verification retried with compatible codecs, unreadable hunk map retried uncompressed) at Warning level with diagnostics and offers an opt-in sample upload while the source still exists, once per input per batch. chdman failures receive the same diagnostic suffix and carry their context into any CHDSharp fallback report. See [Bug Reporting System](09-bug-reporting.md#chdsharp-encoder-diagnostics).
+
+---
+
+## 7.19 ChdMetadataService
+
+`internal static class ChdMetadataService` (`Services/ChdMetadataService.cs`) wraps CHDSharp's metadata API for the Explorer's **Edit Metadata...** dialog (`Dialogs/MetadataEditorWindow.axaml(.cs)`).
+
+| Member | Purpose |
+|--------|---------|
+| `Load(chdPath)` (static) | Opens the CHD, returns a `ChdMetadataSnapshot` (version, whether editing is available, and entries in file order with per-tag occurrence index, raw payload, text/binary flag, checksum flag and preview). Throws `InvalidDataException` with a friendly message for missing, invalid, unsupported or child CHDs. |
+| `SetEntry(chdPath, tag, data, index, checksummed)` (static) | Adds or replaces occurrence `index` of `tag` via `ChdFile.SetMetadata` (appending when `index` equals the existing occurrence count). Validates the 4-character printable ASCII tag and the 64 KiB payload limit first, then checks the `ChdError` result. |
+| `DeleteEntry(chdPath, tag, index = 0)` (static) | Deletes occurrence `index` via `ChdFile.DeleteMetadata`. |
+| `ReadEntry(chdPath, tag, index)` (static) | Reads the raw payload via `ChdFile.GetMetadata` for export. |
+| `TryValidateTag`, `TryEncodeText`, `TryValidateData` (static) | Shared validation: 4 printable ASCII tag characters; text is printable ASCII plus a trailing NUL (matching `chdman addmeta --valuetext`); payload maximum 64 KiB (CHDSharp's metadata reader limit). |
+| `MaxEntryBytes` (const) | `64 * 1024`. |
+
+CHDSharp performs the actual rewrite atomically: it copies the existing file to a temporary path, appends the new metadata chain, patches `metaoffset` and (for V4/V5) the combined SHA-1, replaces the original and reopens the instance. The hunk map, image data and raw SHA-1 are unchanged. The service maps library error codes to actionable messages (V1/V2 lacks a metadata section; child CHDs must be consolidated first; write failures name the read-only/locked/permission causes). Every operation runs on a background thread from the dialog because rewriting a multi-gigabyte CHD copies the whole file.
