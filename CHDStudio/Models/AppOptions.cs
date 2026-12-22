@@ -75,6 +75,12 @@ internal sealed class AppOptions
     /// <summary>Gets or sets the CUE sheet style used for extracted CD images.</summary>
     public ChdCueStyle ExtractionCueStyle { get; set; } = ChdCueStyle.Chdman;
 
+    /// <summary>Gets or sets the extraction slice start (bytes for raw/HDD/DVD, or frames for AVI laserdisc).</summary>
+    public string ExtractionSliceStart { get; set; } = "0";
+
+    /// <summary>Gets or sets the extraction slice length (bytes or frames); empty extracts to the end.</summary>
+    public string ExtractionSliceLength { get; set; } = string.Empty;
+
     /// <summary>Gets or sets a value indicating whether extraction finds a child's parent automatically.</summary>
     public bool ExtractionAutoDetectParent { get; set; } = true;
 
@@ -98,4 +104,10 @@ internal sealed class AppOptions
 
     /// <summary>Gets or sets a value indicating whether recompression writes a delta (child) CHD.</summary>
     public bool RecompressCreateDelta { get; set; }
+
+    /// <summary>Gets or sets the recompression slice start offset in bytes.</summary>
+    public string RecompressSliceStart { get; set; } = "0";
+
+    /// <summary>Gets or sets the recompression slice length in bytes; empty copies to the end.</summary>
+    public string RecompressSliceLength { get; set; } = string.Empty;
 }

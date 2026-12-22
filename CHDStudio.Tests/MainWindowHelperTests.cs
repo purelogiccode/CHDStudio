@@ -1,6 +1,8 @@
 using System.Text;
 using CHDSharp;
+using CHDSharp.Models;
 using CHDStudio.Services;
+using CHDStudio.Utilities;
 
 namespace CHDStudio.Tests;
 
@@ -83,6 +85,25 @@ public class MainWindowHelperTests : IDisposable
 
         Assert.Equal(
             "copy -i \"C:\\in\\game.chd\" -o \"C:\\out\\game.chd\" -f -np 4 -ip \"C:\\in\\source-parent.chd\" -op \"C:\\in\\output-parent.chd\" -hs 8192 -c zlib",
+            args
+        );
+    }
+
+    [Fact]
+    public void BuildChdmanCopyArguments_IncludesSliceRange()
+    {
+        var args = MainWindow.BuildChdmanCopyArguments(
+            @"C:\in\game.chd",
+            @"C:\out\game.chd",
+            null,
+            "zlib",
+            4,
+            inputStartBytes: 4096,
+            inputLengthBytes: 8192
+        );
+
+        Assert.Equal(
+            "copy -i \"C:\\in\\game.chd\" -o \"C:\\out\\game.chd\" -f -np 4 -isb 4096 -ib 8192 -c zlib",
             args
         );
     }
@@ -452,6 +473,106 @@ public class MainWindowHelperTests : IDisposable
         Assert.Contains("-ob \"D:\\out\\game%02t.bin\"", args, StringComparison.Ordinal);
         Assert.Contains("-sb", args, StringComparison.Ordinal);
         Assert.EndsWith("-f", args, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildChdmanExtractArgs_WithSlice_UsesFramesForLdAndBytesForBulk()
+    {
+        var ldArgs = MainWindow.BuildChdmanExtractArgs(
+            "extractld",
+            @"D:\roms\movie.chd",
+            @"D:\out\movie.avi",
+            sliceStart: 10,
+            sliceLength: 25
+        );
+        Assert.Contains("extractld -i \"D:\\roms\\movie.chd\"", ldArgs, StringComparison.Ordinal);
+        Assert.Contains("-isf 10", ldArgs, StringComparison.Ordinal);
+        Assert.Contains("-if 25", ldArgs, StringComparison.Ordinal);
+
+        foreach (var command in new[] { "extractdvd", "extracthd", "extractraw" })
+        {
+            var args = MainWindow.BuildChdmanExtractArgs(
+                command,
+                @"D:\roms\disc.chd",
+                @"D:\out\disc.img",
+                sliceStart: 2048,
+                sliceLength: 8192
+            );
+            Assert.Contains($"{command} -i \"D:\\roms\\disc.chd\"", args, StringComparison.Ordinal);
+            Assert.Contains("-isb 2048", args, StringComparison.Ordinal);
+            Assert.Contains("-ib 8192", args, StringComparison.Ordinal);
+        }
+
+        var cdArgs = MainWindow.BuildChdmanExtractArgs(
+            "extractcd",
+            @"D:\roms\disc.chd",
+            @"D:\out\disc.cue",
+            sliceStart: 2048,
+            sliceLength: 8192
+        );
+        Assert.DoesNotContain("-isb", cdArgs, StringComparison.Ordinal);
+        Assert.DoesNotContain("-ib", cdArgs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExtractChdToSingleFile_WithSlice_WritesExactByteRange()
+    {
+        var source = new byte[512 * 16];
+        for (var i = 0; i < source.Length; i++)
+            source[i] = (byte)((i * 11) % 251);
+        var inputPath = Path.Combine(_tempDir, "slice-input.raw");
+        File.WriteAllBytes(inputPath, source);
+        var chdPath = Path.Combine(_tempDir, "slice-input.chd");
+        ChdSharpEncoderService.Encode(
+            "createraw",
+            inputPath,
+            chdPath,
+            false,
+            2,
+            CancellationToken.None
+        );
+        var outputPath = Path.Combine(_tempDir, "slice-out.img");
+        Assert.Equal(ChdError.Chderrnone, ChdFile.Open(chdPath, out var chd));
+        Assert.NotNull(chd);
+        using (chd)
+        {
+            MainWindow.ExtractChdToSingleFile(
+                chd,
+                outputPath,
+                512 * 4,
+                512 * 8,
+                new ChdSharpProgressLogger(static _ => { }, "Extracting"),
+                CancellationToken.None
+            );
+        }
+
+        Assert.Equal(source.AsSpan(512 * 4, 512 * 8).ToArray(), File.ReadAllBytes(outputPath));
+
+        Assert.Equal(ChdError.Chderrnone, ChdFile.Open(chdPath, out var chd2));
+        Assert.NotNull(chd2);
+        using (chd2)
+        {
+            Assert.Throws<InvalidDataException>(() =>
+                MainWindow.ExtractChdToSingleFile(
+                    chd2,
+                    Path.Combine(_tempDir, "bad-start.img"),
+                    source.Length,
+                    null,
+                    new ChdSharpProgressLogger(static _ => { }, "Extracting"),
+                    CancellationToken.None
+                )
+            );
+            Assert.Throws<InvalidDataException>(() =>
+                MainWindow.ExtractChdToSingleFile(
+                    chd2,
+                    Path.Combine(_tempDir, "bad-length.img"),
+                    0,
+                    source.Length + 1L,
+                    new ChdSharpProgressLogger(static _ => { }, "Extracting"),
+                    CancellationToken.None
+                )
+            );
+        }
     }
 
     [Fact]

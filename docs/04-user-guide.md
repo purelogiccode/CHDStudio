@@ -146,7 +146,7 @@ When CHDSharp reports an internal encoder defect during conversion - even if the
 
 Auto-detection reads the CHD flags (via CHDSharp: `ChdFile.IsDvd`, `IsHdd`, `IsCd`/`IsGdRom`): DVD → `.iso`, hard disk → `.img`, CD/GD-ROM → `.cue` (or `.gdi` when `ChdFile.IsGdRom` is true), and a CHD with no CD/DVD/HDD metadata is treated as an **A/V (laserdisc)** image and extracted to `.avi`. Choosing **CD (.cue)** explicitly on a GD-ROM emits the Redump split CUE/BIN format with `REM SINGLE-DENSITY AREA` / `REM HIGH-DENSITY AREA` markers and track files numbered by sequence.
 
-The **Write raw 2448-byte frames (include subcode)** option under Options keeps full CD frames for CD, GD-ROM, GDI and split-BIN extraction instead of cooked sectors; TOC output always preserves subcode. GDI output and raw-frame output require the built-in CHDSharp reader (chdman cannot produce them). The **CUE style** selector writes generated CD/GD-ROM CUE sheets as **chdman** (default), **Redump** (no CATALOG line), or **Redump + CATALOG** (adds `CATALOG 0000000000000`).
+The **Write raw 2448-byte frames (include subcode)** option under Options keeps full CD frames for CD, GD-ROM, GDI and split-BIN extraction instead of cooked sectors; TOC output always preserves subcode. GDI output and raw-frame output require the built-in CHDSharp reader (chdman cannot produce them). The **CUE style** selector writes generated CD/GD-ROM CUE sheets as **chdman** (default), **Redump** (no CATALOG line), or **Redump + CATALOG** (adds `CATALOG 0000000000000`). **Slice start** / **Slice length** restrict raw/HDD/DVD extraction to a byte range and laserdisc AVI extraction to a frame range; blank length extracts to the end, and the chdman fallback receives the matching `-isb`/`-ib` or `-isf`/`-if` options.
 
 ### Notes
 
@@ -166,11 +166,11 @@ The **Write raw 2448-byte frames (include subcode)** option under Options keeps 
 2. **Output Folder** - where the recompressed CHDs go. If it is the same as the input folder, the output is named `<name>.recompressed.chd` so the source is never overwritten.
 3. Choose a **Compression** preset (Default, Smallest, Most compatible, Auto, or Uncompressed).
 4. For a differential child CHD, select its **Parent CHD** or leave auto-detection enabled. The output is written as a standalone CHD, which also makes it usable in the Explorer.
-5. *(Optional)* Enter a **Hunk size (bytes)** override (`copy -hs`; 16 to 1 MiB and a multiple of the source's unit size), or enable **Write as a delta (child) CHD against an output parent** and select the output parent CHD (`copy -op`). Delta output is verified against that parent.
+5. *(Optional)* Enter a **Hunk size (bytes)** override (`copy -hs`; 16 to 1 MiB and a multiple of the source's unit size), enable **Write as a delta (child) CHD against an output parent** and select the output parent CHD (`copy -op`), or set **Slice start** / **Slice length** (`copy -isb/-ib`) to recompress only a byte range of the decompressed source. Delta output is verified against that parent.
 6. Optionally enable deep verification, legacy metadata upgrade, or deleting the original after success.
 7. Click **Start Recompression**.
 
-Recompression uses CHDSharp's `ChdEncoder.Copy`, so metadata is preserved (and legacy CD/GD tags can be upgraded). A child source is resolved through its parent and consolidated into a standalone output unless delta output is selected. Uncompressed output is available for raw/DVD/HDD and CD CHDs; laserdisc sources fall back to the compatible AVHuff codec set.
+Recompression uses CHDSharp's `ChdEncoder.Copy`, so metadata is preserved (and legacy CD/GD tags can be upgraded). A child source is resolved through its parent and consolidated into a standalone output unless delta output is selected. Uncompressed output is available for raw/DVD/HDD and CD CHDs; laserdisc sources fall back to the compatible AVHuff codec set. A sliced output is a standalone CHD containing only the selected byte range and is verified as a normal image.
 
 ## 4.5 Explorer
 

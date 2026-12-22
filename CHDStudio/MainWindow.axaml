@@ -889,6 +889,38 @@
                                                             MinWidth="190"
                                                             ToolTip.Tip="chdman = chdman-compatible; Redump = no CATALOG line; Redump + CATALOG = Redump style with a CATALOG line" />
                                                     </StackPanel>
+                                                    <StackPanel
+                                                        Orientation="Horizontal"
+                                                        Spacing="5"
+                                                        ToolTip.Tip="Extract only a slice of a raw/HDD/DVD image (bytes) or a laserdisc AVI (frames)">
+                                                        <TextBlock
+                                                            Text="Slice start:"
+                                                            Foreground="#e6edf3"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="Starting byte offset (raw/HDD/DVD) or starting frame (laserdisc AVI)" />
+                                                        <TextBox
+                                                            x:Name="ExtractSliceStartTextBox"
+                                                            Width="80"
+                                                            Text="0"
+                                                            VerticalContentAlignment="Center"
+                                                            ToolTip.Tip="Starting byte offset for raw/HDD/DVD outputs, or starting frame for laserdisc AVI output (default: 0)" />
+                                                        <TextBlock
+                                                            Text="Length:"
+                                                            Foreground="#e6edf3"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="Number of bytes (raw/HDD/DVD) or frames (laserdisc AVI); blank extracts to the end" />
+                                                        <TextBox
+                                                            x:Name="ExtractSliceLengthTextBox"
+                                                            Width="80"
+                                                            VerticalContentAlignment="Center"
+                                                            ToolTip.Tip="Number of bytes for raw/HDD/DVD outputs, or frames for laserdisc AVI output; leave blank to extract to the end" />
+                                                        <TextBlock
+                                                            Text="(bytes; frames for AVI)"
+                                                            FontSize="11"
+                                                            Foreground="#8b949e"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="Slice values are bytes for raw/HDD/DVD outputs and frames for laserdisc AVI output" />
+                                                    </StackPanel>
                                                     <TextBlock
                                                         Text="Parent CHD (for child/differential images):"
                                                         Margin="0,6,0,0"
@@ -1081,6 +1113,38 @@
                                                         Width="110"
                                                         VerticalContentAlignment="Center"
                                                         ToolTip.Tip="Optional output hunk size in bytes; blank keeps the source hunk size" />
+                                                </StackPanel>
+                                                <StackPanel
+                                                    Orientation="Horizontal"
+                                                    Spacing="5"
+                                                    ToolTip.Tip="Copy only a byte slice of the source CHD (chdman copy -isb/-ib)">
+                                                    <TextBlock
+                                                        Text="Slice start:"
+                                                        Foreground="#e6edf3"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Starting byte offset within the source CHD" />
+                                                    <TextBox
+                                                        x:Name="RecompressSliceStartTextBox"
+                                                        Width="90"
+                                                        Text="0"
+                                                        VerticalContentAlignment="Center"
+                                                        ToolTip.Tip="Starting byte offset within the source CHD (default: 0)" />
+                                                    <TextBlock
+                                                        Text="Length:"
+                                                        Foreground="#e6edf3"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Number of bytes to copy; leave blank to copy to the end" />
+                                                    <TextBox
+                                                        x:Name="RecompressSliceLengthTextBox"
+                                                        Width="90"
+                                                        VerticalContentAlignment="Center"
+                                                        ToolTip.Tip="Number of bytes to copy from the source CHD; leave blank to copy to the end" />
+                                                    <TextBlock
+                                                        Text="(bytes; blank length = to end)"
+                                                        FontSize="11"
+                                                        Foreground="#8b949e"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Slice values are bytes within the decompressed source CHD" />
                                                 </StackPanel>
                                                 <CheckBox
                                                     x:Name="RecompressVerifyCheckBox"

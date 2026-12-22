@@ -49,6 +49,10 @@ internal partial class MainWindow
         DeleteOriginalChdCheckBox.IsChecked = options.ExtractionDeleteOriginal;
         ExtractRawFramesCheckBox.IsChecked = options.ExtractionRawFrames;
         SelectCueStyle(ExtractCueStyleComboBox, options.ExtractionCueStyle);
+        ExtractSliceStartTextBox.Text = string.IsNullOrWhiteSpace(options.ExtractionSliceStart)
+            ? "0"
+            : options.ExtractionSliceStart;
+        ExtractSliceLengthTextBox.Text = options.ExtractionSliceLength;
         AutoDetectExtractionParentCheckBox.IsChecked = options.ExtractionAutoDetectParent;
 
         SelectCompressionPreset(RecompressCompressionComboBox, options.RecompressCompression);
@@ -57,6 +61,10 @@ internal partial class MainWindow
         RecompressUpgradeMetadataCheckBox.IsChecked = options.RecompressUpgradeMetadata;
         RecompressHunkSizeTextBox.Text = options.RecompressHunkSize;
         RecompressCreateDeltaCheckBox.IsChecked = options.RecompressCreateDelta;
+        RecompressSliceStartTextBox.Text = string.IsNullOrWhiteSpace(options.RecompressSliceStart)
+            ? "0"
+            : options.RecompressSliceStart;
+        RecompressSliceLengthTextBox.Text = options.RecompressSliceLength;
         AutoDetectRecompressParentCheckBox.IsChecked = options.RecompressAutoDetectParent;
     }
 
@@ -90,6 +98,8 @@ internal partial class MainWindow
             ExtractionDeleteOriginal = DeleteOriginalChdCheckBox.IsChecked == true,
             ExtractionRawFrames = ExtractRawFramesCheckBox.IsChecked == true,
             ExtractionCueStyle = GetSelectedCueStyle(ExtractCueStyleComboBox),
+            ExtractionSliceStart = ExtractSliceStartTextBox.Text ?? "0",
+            ExtractionSliceLength = ExtractSliceLengthTextBox.Text ?? string.Empty,
             ExtractionAutoDetectParent = AutoDetectExtractionParentCheckBox.IsChecked == true,
             RecompressCompression = GetSelectedCompressionPreset(RecompressCompressionComboBox),
             RecompressVerify = RecompressVerifyCheckBox.IsChecked == true,
@@ -97,7 +107,9 @@ internal partial class MainWindow
             RecompressUpgradeMetadata = RecompressUpgradeMetadataCheckBox.IsChecked == true,
             RecompressAutoDetectParent = AutoDetectRecompressParentCheckBox.IsChecked == true,
             RecompressHunkSize = RecompressHunkSizeTextBox.Text ?? string.Empty,
-            RecompressCreateDelta = RecompressCreateDeltaCheckBox.IsChecked == true
+            RecompressCreateDelta = RecompressCreateDeltaCheckBox.IsChecked == true,
+            RecompressSliceStart = RecompressSliceStartTextBox.Text ?? "0",
+            RecompressSliceLength = RecompressSliceLengthTextBox.Text ?? string.Empty
         };
     }
 

@@ -311,6 +311,46 @@ public class ChdRecompressServiceTests : IDisposable
     }
 
     [Fact]
+    public void Recompress_WithByteSlice_WritesSlicedImageAndVerifies()
+    {
+        var source = new byte[4096 * 16];
+        for (var i = 0; i < source.Length; i++)
+            source[i] = (byte)((i * 19) % 251);
+        var sourceInput = PathFor("slice-source.bin");
+        File.WriteAllBytes(sourceInput, source);
+        var sourcePath = PathFor("slice-source.chd");
+        ChdEncoder.EncodeRaw(sourceInput, sourcePath);
+
+        var outputPath = PathFor("slice-output.chd");
+        ChdRecompressService.Recompress(
+            sourcePath,
+            outputPath,
+            ChdCompressionPreset.Default,
+            null,
+            true,
+            2,
+            CancellationToken.None,
+            inputStartBytes: 4096,
+            inputLengthBytes: 8192
+        );
+
+        AssertVerifies(outputPath);
+        Assert.Equal(ChdError.Chderrnone, Chd.ReadHeader(outputPath, out var header));
+        Assert.Equal(8192UL, header!.TotalBytes);
+        Assert.Equal(ChdError.Chderrnone, ChdFile.Open(outputPath, out var sliced));
+        Assert.NotNull(sliced);
+        using (sliced)
+        {
+            var extracted = new byte[8192];
+            Assert.Equal(
+                ChdError.Chderrnone,
+                sliced.Read(0, extracted, 0, extracted.Length, CancellationToken.None)
+            );
+            Assert.Equal(source.AsSpan(4096, 8192).ToArray(), extracted);
+        }
+    }
+
+    [Fact]
     public void Recompress_WithOutputParent_CreatesDeltaChild()
     {
         var parentInput = PathFor("delta-parent.bin");

@@ -56,6 +56,8 @@ public class AppOptionsStoreTests : IDisposable
             ExtractionDeleteOriginal = true,
             ExtractionRawFrames = true,
             ExtractionCueStyle = ChdCueStyle.RedumpCatalog,
+            ExtractionSliceStart = "1024",
+            ExtractionSliceLength = "2048",
             ExtractionAutoDetectParent = false,
             RecompressCompression = ChdCompressionPreset.Uncompressed,
             RecompressVerify = false,
@@ -63,7 +65,9 @@ public class AppOptionsStoreTests : IDisposable
             RecompressUpgradeMetadata = false,
             RecompressAutoDetectParent = false,
             RecompressHunkSize = "8192",
-            RecompressCreateDelta = true
+            RecompressCreateDelta = true,
+            RecompressSliceStart = "4096",
+            RecompressSliceLength = "16384"
         };
 
         AppOptionsStore.Save(original, OptionsPath);
@@ -92,6 +96,8 @@ public class AppOptionsStoreTests : IDisposable
         Assert.Equal(original.ExtractionDeleteOriginal, loaded.ExtractionDeleteOriginal);
         Assert.Equal(original.ExtractionRawFrames, loaded.ExtractionRawFrames);
         Assert.Equal(original.ExtractionCueStyle, loaded.ExtractionCueStyle);
+        Assert.Equal(original.ExtractionSliceStart, loaded.ExtractionSliceStart);
+        Assert.Equal(original.ExtractionSliceLength, loaded.ExtractionSliceLength);
         Assert.Equal(original.ExtractionAutoDetectParent, loaded.ExtractionAutoDetectParent);
         Assert.Equal(original.RecompressCompression, loaded.RecompressCompression);
         Assert.Equal(original.RecompressVerify, loaded.RecompressVerify);
@@ -100,6 +106,8 @@ public class AppOptionsStoreTests : IDisposable
         Assert.Equal(original.RecompressAutoDetectParent, loaded.RecompressAutoDetectParent);
         Assert.Equal(original.RecompressHunkSize, loaded.RecompressHunkSize);
         Assert.Equal(original.RecompressCreateDelta, loaded.RecompressCreateDelta);
+        Assert.Equal(original.RecompressSliceStart, loaded.RecompressSliceStart);
+        Assert.Equal(original.RecompressSliceLength, loaded.RecompressSliceLength);
     }
 
     [Fact]
@@ -137,12 +145,16 @@ public class AppOptionsStoreTests : IDisposable
         Assert.Equal(ChdExtractionFormat.Auto, loaded.ExtractionFormat);
         Assert.False(loaded.ExtractionRawFrames);
         Assert.Equal(ChdCueStyle.Chdman, loaded.ExtractionCueStyle);
+        Assert.Equal("0", loaded.ExtractionSliceStart);
+        Assert.Equal(string.Empty, loaded.ExtractionSliceLength);
         Assert.True(loaded.ExtractionAutoDetectParent);
         Assert.True(loaded.RecompressVerify);
         Assert.True(loaded.RecompressUpgradeMetadata);
         Assert.True(loaded.RecompressAutoDetectParent);
         Assert.Equal(string.Empty, loaded.RecompressHunkSize);
         Assert.False(loaded.RecompressCreateDelta);
+        Assert.Equal("0", loaded.RecompressSliceStart);
+        Assert.Equal(string.Empty, loaded.RecompressSliceLength);
     }
 
     [Fact]

@@ -36,6 +36,8 @@ public class AppOptionsUiTests
                 ExtractionDeleteOriginal = true,
                 ExtractionRawFrames = true,
                 ExtractionCueStyle = ChdCueStyle.RedumpCatalog,
+                ExtractionSliceStart = "1024",
+                ExtractionSliceLength = "2048",
                 ExtractionAutoDetectParent = false,
                 RecompressCompression = ChdCompressionPreset.Uncompressed,
                 RecompressVerify = false,
@@ -43,7 +45,9 @@ public class AppOptionsUiTests
                 RecompressUpgradeMetadata = false,
                 RecompressAutoDetectParent = false,
                 RecompressHunkSize = "8192",
-                RecompressCreateDelta = true
+                RecompressCreateDelta = true,
+                RecompressSliceStart = "4096",
+                RecompressSliceLength = "16384"
             };
 
             using var window = new MainWindow(new DonationState(), options, null);
@@ -80,6 +84,8 @@ public class AppOptionsUiTests
                 ChdCueStyle.RedumpCatalog,
                 GetSelectedCueStyle(window, "ExtractCueStyleComboBox")
             );
+            Assert.Equal("1024", Find<TextBox>(window, "ExtractSliceStartTextBox").Text);
+            Assert.Equal("2048", Find<TextBox>(window, "ExtractSliceLengthTextBox").Text);
             Assert.False(Find<CheckBox>(window, "AutoDetectExtractionParentCheckBox").IsChecked);
 
             Assert.Equal(
@@ -92,6 +98,8 @@ public class AppOptionsUiTests
             Assert.False(Find<CheckBox>(window, "AutoDetectRecompressParentCheckBox").IsChecked);
             Assert.Equal("8192", Find<TextBox>(window, "RecompressHunkSizeTextBox").Text);
             Assert.True(Find<CheckBox>(window, "RecompressCreateDeltaCheckBox").IsChecked);
+            Assert.Equal("4096", Find<TextBox>(window, "RecompressSliceStartTextBox").Text);
+            Assert.Equal("16384", Find<TextBox>(window, "RecompressSliceLengthTextBox").Text);
         });
     }
 
@@ -127,12 +135,16 @@ public class AppOptionsUiTests
             Find<CheckBox>(window, "ExtractRawFramesCheckBox").IsChecked = true;
             Find<ComboBox>(window, "ExtractCueStyleComboBox").SelectedItem =
                 FindCueStyleInfo(ChdCueStyle.Redump);
+            Find<TextBox>(window, "ExtractSliceStartTextBox").Text = "512";
+            Find<TextBox>(window, "ExtractSliceLengthTextBox").Text = "4096";
             Find<CheckBox>(window, "AutoDetectExtractionParentCheckBox").IsChecked = false;
 
             Find<ComboBox>(window, "RecompressCompressionComboBox").SelectedItem =
                 FindPresetInfo(ChdCompressionPreset.Smallest);
             Find<TextBox>(window, "RecompressHunkSizeTextBox").Text = "16384";
             Find<CheckBox>(window, "RecompressCreateDeltaCheckBox").IsChecked = true;
+            Find<TextBox>(window, "RecompressSliceStartTextBox").Text = "1024";
+            Find<TextBox>(window, "RecompressSliceLengthTextBox").Text = "32768";
             Find<CheckBox>(window, "RecompressVerifyCheckBox").IsChecked = false;
             Find<CheckBox>(window, "RecompressDeleteOriginalCheckBox").IsChecked = true;
             Find<CheckBox>(window, "RecompressUpgradeMetadataCheckBox").IsChecked = false;
@@ -165,6 +177,8 @@ public class AppOptionsUiTests
             Assert.True(captured.ExtractionDeleteOriginal);
             Assert.True(captured.ExtractionRawFrames);
             Assert.Equal(ChdCueStyle.Redump, captured.ExtractionCueStyle);
+            Assert.Equal("512", captured.ExtractionSliceStart);
+            Assert.Equal("4096", captured.ExtractionSliceLength);
             Assert.False(captured.ExtractionAutoDetectParent);
 
             Assert.Equal(ChdCompressionPreset.Smallest, captured.RecompressCompression);
@@ -174,6 +188,8 @@ public class AppOptionsUiTests
             Assert.False(captured.RecompressAutoDetectParent);
             Assert.Equal("16384", captured.RecompressHunkSize);
             Assert.True(captured.RecompressCreateDelta);
+            Assert.Equal("1024", captured.RecompressSliceStart);
+            Assert.Equal("32768", captured.RecompressSliceLength);
         });
     }
 

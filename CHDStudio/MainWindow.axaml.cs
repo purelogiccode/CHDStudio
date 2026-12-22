@@ -157,6 +157,8 @@ internal partial class MainWindow : Window, IDisposable
     private bool _pspHunkSize;
     private long _conversionSliceStart;
     private long? _conversionSliceLength;
+    private long _extractionSliceStart;
+    private long? _extractionSliceLength;
 
     // Tracks whether a close was requested while an operation was running
     private bool _pendingClose;
@@ -1414,6 +1416,22 @@ internal partial class MainWindow : Window, IDisposable
             var extractionParentPath = ExtractionParentChdTextBox.Text;
             var autoDetectExtractionParent =
                 AutoDetectExtractionParentCheckBox.IsChecked ?? true;
+            if (
+                !TryParseConversionSlice(
+                    ExtractSliceStartTextBox.Text,
+                    ExtractSliceLengthTextBox.Text,
+                    out var extractSliceStart,
+                    out var extractSliceLength,
+                    out var extractSliceError
+                )
+            )
+            {
+                ShowError(extractSliceError ?? "The slice start/length values are not valid.");
+                return;
+            }
+
+            _extractionSliceStart = extractSliceStart;
+            _extractionSliceLength = extractSliceLength;
 
             RenewCancellationTokenSource();
 
@@ -3448,6 +3466,8 @@ internal partial class MainWindow : Window, IDisposable
         ExtractAviRadioButton.IsEnabled = enabled;
         ExtractRawFramesCheckBox.IsEnabled = enabled;
         ExtractCueStyleComboBox.IsEnabled = enabled;
+        ExtractSliceStartTextBox.IsEnabled = enabled;
+        ExtractSliceLengthTextBox.IsEnabled = enabled;
         StartExtractionButton.IsEnabled = enabled;
         ExtractionParentChdTextBox.IsEnabled = enabled;
         BrowseExtractionParentButton.IsEnabled = enabled;
@@ -3461,6 +3481,8 @@ internal partial class MainWindow : Window, IDisposable
         RecompressCreateDeltaCheckBox.IsEnabled = enabled;
         RecompressDeltaParentChdTextBox.IsEnabled = enabled;
         BrowseRecompressDeltaParentButton.IsEnabled = enabled;
+        RecompressSliceStartTextBox.IsEnabled = enabled;
+        RecompressSliceLengthTextBox.IsEnabled = enabled;
         RecompressVerifyCheckBox.IsEnabled = enabled;
         RecompressDeleteOriginalCheckBox.IsEnabled = enabled;
         RecompressUpgradeMetadataCheckBox.IsEnabled = enabled;
@@ -7857,6 +7879,35 @@ internal partial class MainWindow : Window, IDisposable
             );
         }
 
+        if (
+            extractCommand is "extractdvd" or "extracthd" or "extractraw"
+            && (_extractionSliceStart > 0 || _extractionSliceLength is not null)
+            && Chd.ReadHeader(chdFile, out var sliceHeader) == ChdError.Chderrnone
+            && sliceHeader is not null
+        )
+        {
+            var totalBytes = sliceHeader.TotalBytes;
+            if (totalBytes > 0 && (ulong)_extractionSliceStart >= totalBytes)
+            {
+                LogError(
+                    $" Invalid extraction slice for '{Path.GetFileName(chdFile)}': start {_extractionSliceStart.ToString("N0", CultureInfo.InvariantCulture)} is beyond the end of the image ({totalBytes.ToString("N0", CultureInfo.InvariantCulture)} bytes)."
+                );
+                return false;
+            }
+
+            var availableBytes = totalBytes - (ulong)_extractionSliceStart;
+            if (
+                _extractionSliceLength is { } requestedLength
+                && ((ulong)requestedLength > availableBytes || requestedLength <= 0)
+            )
+            {
+                LogError(
+                    $" Invalid extraction slice for '{Path.GetFileName(chdFile)}': length {requestedLength.ToString("N0", CultureInfo.InvariantCulture)} is larger than the available image data from the start offset ({availableBytes.ToString("N0", CultureInfo.InvariantCulture)} bytes)."
+                );
+                return false;
+            }
+        }
+
         var success = false;
         var progress = new ChdSharpProgressLogger(LogMessage, "Extracting");
         try
@@ -7934,14 +7985,21 @@ internal partial class MainWindow : Window, IDisposable
                                     chdFile,
                                     outputFile,
                                     parentPath,
-                                    0,
-                                    null,
+                                    _extractionSliceStart,
+                                    _extractionSliceLength,
                                     token
                                 );
                             }
                             else if (extractCommand is "extractdvd" or "extracthd")
                             {
-                                ExtractChdToSingleFile(chd, outputFile, progress, token);
+                                ExtractChdToSingleFile(
+                                    chd,
+                                    outputFile,
+                                    _extractionSliceStart,
+                                    _extractionSliceLength,
+                                    progress,
+                                    token
+                                );
                             }
                             else
                             {
@@ -8077,6 +8135,8 @@ internal partial class MainWindow : Window, IDisposable
                             cdLayout,
                             rawFrames,
                             cueStyle,
+                            _extractionSliceStart,
+                            _extractionSliceLength,
                             parentPath,
                             token
                         )
@@ -8153,18 +8213,61 @@ internal partial class MainWindow : Window, IDisposable
             && File.Exists(Path.Combine(targetDir, fileName + FileExtensions.Bin));
     }
 
-    /// <summary>Writes the whole CHD content to a single output file in chunks.</summary>
+    /// <summary>Writes a byte range of the CHD content to a single output file in chunks.</summary>
     /// <param name="chd">The opened CHD.</param>
     /// <param name="outputFile">Destination file path.</param>
+    /// <param name="sliceStart">Starting byte offset within the decompressed image.</param>
+    /// <param name="sliceLength">Number of bytes to write, or null for the remainder of the image.</param>
     /// <param name="progress">Receives byte-level extraction progress.</param>
     /// <param name="token">Cancellation token.</param>
-    private static void ExtractChdToSingleFile(
+    internal static void ExtractChdToSingleFile(
         ChdFile chd,
         string outputFile,
+        long sliceStart,
+        long? sliceLength,
         ChdSharpProgressLogger progress,
         CancellationToken token
     )
     {
+        if (sliceStart < 0)
+            throw new InvalidDataException("Extraction slice start must not be negative.");
+        if (sliceLength is <= 0)
+            throw new InvalidDataException("Extraction slice length must be greater than zero.");
+
+        var totalBytes = chd.TotalBytes;
+        var startOffset = (ulong)sliceStart;
+        if (totalBytes > 0 && startOffset >= totalBytes)
+        {
+            throw new InvalidDataException(
+                $"Extraction slice start {sliceStart.ToString("N0", CultureInfo.InvariantCulture)} is beyond the end of the image ({totalBytes.ToString("N0", CultureInfo.InvariantCulture)} bytes)."
+            );
+        }
+
+        var available = totalBytes - startOffset;
+        ulong length;
+        if (sliceLength is { } requestedLength)
+        {
+            if ((ulong)requestedLength > available)
+            {
+                throw new InvalidDataException(
+                    $"Extraction slice length {requestedLength.ToString("N0", CultureInfo.InvariantCulture)} is larger than the available image data from the start offset ({available.ToString("N0", CultureInfo.InvariantCulture)} bytes)."
+                );
+            }
+
+            length = (ulong)requestedLength;
+        }
+        else
+        {
+            length = available;
+        }
+
+        if (length == 0)
+        {
+            throw new InvalidDataException(
+                "The requested extraction slice is empty. Choose a smaller start offset or a positive length."
+            );
+        }
+
         using var fs = new FileStream(
             outputFile,
             FileMode.Create,
@@ -8174,8 +8277,9 @@ internal partial class MainWindow : Window, IDisposable
         );
         const int bufferSize = 4 * 1024 * 1024; // 4MB chunks
         var buffer = new byte[bufferSize];
-        var remaining = chd.TotalBytes;
-        ulong offset = 0;
+        var remaining = length;
+        var offset = startOffset;
+        ulong written = 0;
 
         while (remaining > 0)
         {
@@ -8185,7 +8289,8 @@ internal partial class MainWindow : Window, IDisposable
             fs.Write(buffer, 0, toRead);
             offset += (ulong)toRead;
             remaining -= (ulong)toRead;
-            progress.ReportBytes((long)offset, (long)chd.TotalBytes);
+            written += (ulong)toRead;
+            progress.ReportBytes((long)written, (long)length);
         }
     }
 
@@ -10836,13 +10941,17 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="outputPath">Descriptor or single-file output path.</param>
     /// <param name="parentPath">Optional parent CHD path.</param>
     /// <param name="splitBin">True to request one binary file per track for extractcd.</param>
+    /// <param name="sliceStart">Starting byte offset (raw/HDD/DVD) or frame offset (extractld).</param>
+    /// <param name="sliceLength">Number of bytes or frames to extract, or null for the rest.</param>
     /// <returns>The chdman argument string.</returns>
     internal static string BuildChdmanExtractArgs(
         string command,
         string inputFile,
         string outputPath,
         string? parentPath = null,
-        bool splitBin = false
+        bool splitBin = false,
+        long sliceStart = 0,
+        long? sliceLength = null
     )
     {
         var parentArgument = string.IsNullOrWhiteSpace(parentPath)
@@ -10850,7 +10959,31 @@ internal partial class MainWindow : Window, IDisposable
             : $" -ip \"{parentPath}\"";
 
         if (!string.Equals(command, "extractcd", StringComparison.Ordinal))
-            return $"{command} -i \"{inputFile}\" -o \"{outputPath}\" -f{parentArgument}";
+        {
+            var args = $"{command} -i \"{inputFile}\" -o \"{outputPath}\" -f{parentArgument}";
+            if (string.Equals(command, "extractld", StringComparison.Ordinal))
+            {
+                if (sliceStart > 0)
+                    args += string.Create(
+                        CultureInfo.InvariantCulture,
+                        $" -isf {sliceStart}"
+                    );
+                if (sliceLength is { } frames)
+                    args += string.Create(CultureInfo.InvariantCulture, $" -if {frames}");
+            }
+            else if (command is "extractdvd" or "extracthd" or "extractraw")
+            {
+                if (sliceStart > 0)
+                    args += string.Create(
+                        CultureInfo.InvariantCulture,
+                        $" -isb {sliceStart}"
+                    );
+                if (sliceLength is { } bytes)
+                    args += string.Create(CultureInfo.InvariantCulture, $" -ib {bytes}");
+            }
+
+            return args;
+        }
 
         if (splitBin)
         {
@@ -10880,6 +11013,8 @@ internal partial class MainWindow : Window, IDisposable
     /// <param name="cdLayout">CD/GD-ROM extraction layout, or null for non-CD commands.</param>
     /// <param name="rawFrames">True when raw 2448-byte frames were requested.</param>
     /// <param name="cueStyle">CUE sheet style for CD/GD-ROM extraction.</param>
+    /// <param name="sliceStart">Starting byte offset (raw/HDD/DVD) or frame offset (extractld).</param>
+    /// <param name="sliceLength">Number of bytes or frames to extract, or null for the rest.</param>
     /// <param name="parentPath">Optional parent CHD path.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>True when chdman produced the expected output.</returns>
@@ -10893,6 +11028,8 @@ internal partial class MainWindow : Window, IDisposable
         ChdExtractionLayout? cdLayout,
         bool rawFrames,
         ChdCueStyle cueStyle,
+        long sliceStart,
+        long? sliceLength,
         string? parentPath,
         CancellationToken token
     )
@@ -10963,6 +11100,16 @@ internal partial class MainWindow : Window, IDisposable
 
             try
             {
+                var attemptSliceStart =
+                    isAvChd
+                    && string.Equals(command, "extractraw", StringComparison.Ordinal)
+                        ? 0
+                        : sliceStart;
+                var attemptSliceLength =
+                    isAvChd
+                    && string.Equals(command, "extractraw", StringComparison.Ordinal)
+                        ? null
+                        : sliceLength;
                 if (
                     await RunChdmanExtractAsync(
                             chdmanPath,
@@ -10971,7 +11118,9 @@ internal partial class MainWindow : Window, IDisposable
                                 chdFile,
                                 outputPath,
                                 parentPath,
-                                splitBin && string.Equals(command, "extractcd", StringComparison.Ordinal)
+                                splitBin && string.Equals(command, "extractcd", StringComparison.Ordinal),
+                                attemptSliceStart,
+                                attemptSliceLength
                             ),
                             token
                         )

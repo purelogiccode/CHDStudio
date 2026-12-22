@@ -244,6 +244,20 @@ internal partial class MainWindow
                 return;
             }
 
+            if (
+                !TryParseConversionSlice(
+                    RecompressSliceStartTextBox.Text,
+                    RecompressSliceLengthTextBox.Text,
+                    out var sliceStart,
+                    out var sliceLength,
+                    out var sliceError
+                )
+            )
+            {
+                ShowError(sliceError ?? "The slice start/length values are not valid.");
+                return;
+            }
+
             RenewCancellationTokenSource();
 
             ResetOperationStats();
@@ -276,6 +290,8 @@ internal partial class MainWindow
                     upgradeMetadata,
                     deltaParentPath,
                     hunkBytes,
+                    sliceStart,
+                    sliceLength,
                     token
                 );
             }
@@ -312,6 +328,8 @@ internal partial class MainWindow
         bool upgradeMetadata,
         string? deltaParentPath,
         uint? hunkBytes,
+        long sliceStart,
+        long? sliceLength,
         CancellationToken token
     )
     {
@@ -353,6 +371,8 @@ internal partial class MainWindow
                 upgradeMetadata,
                 deltaParentPath,
                 hunkBytes,
+                sliceStart,
+                sliceLength,
                 token
             );
 
@@ -385,6 +405,8 @@ internal partial class MainWindow
     /// <param name="upgradeMetadata">True to upgrade the CHD metadata while recompressing.</param>
     /// <param name="deltaParentPath">Optional parent CHD for delta output.</param>
     /// <param name="hunkBytes">Optional output hunk size override.</param>
+    /// <param name="sliceStart">Starting byte offset into the source.</param>
+    /// <param name="sliceLength">Number of source bytes to recompress, or null for the rest.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>True when the file was recompressed successfully.</returns>
     private async Task<bool> RecompressSingleFileAsync(
@@ -398,6 +420,8 @@ internal partial class MainWindow
         bool upgradeMetadata,
         string? deltaParentPath,
         uint? hunkBytes,
+        long sliceStart,
+        long? sliceLength,
         CancellationToken token
     )
     {
@@ -522,7 +546,9 @@ internal partial class MainWindow
                                 token,
                                 progress.ReportHunk,
                                 deltaParentPath,
-                                hunkBytes
+                                hunkBytes,
+                                sliceStart,
+                                sliceLength
                             ),
                         token
                     );
@@ -546,6 +572,8 @@ internal partial class MainWindow
                             resolution.ParentPath,
                             deltaParentPath,
                             hunkBytes,
+                            sliceStart,
+                            sliceLength,
                             cores,
                             token
                         )
@@ -641,6 +669,8 @@ internal partial class MainWindow
     /// <param name="processors">Worker count for chdman's -np option.</param>
     /// <param name="outputParentPath">Optional parent CHD for delta output (<c>-op</c>).</param>
     /// <param name="hunkBytes">Optional output hunk size in bytes (<c>-hs</c>).</param>
+    /// <param name="inputStartBytes">Starting byte offset into the source (<c>-isb</c>).</param>
+    /// <param name="inputLengthBytes">Number of source bytes to copy (<c>-ib</c>).</param>
     /// <returns>The argument string.</returns>
     internal static string BuildChdmanCopyArguments(
         string sourcePath,
@@ -649,7 +679,9 @@ internal partial class MainWindow
         string? codecArgument,
         int processors,
         string? outputParentPath = null,
-        uint? hunkBytes = null
+        uint? hunkBytes = null,
+        long inputStartBytes = 0,
+        long? inputLengthBytes = null
     )
     {
         var args =
@@ -660,6 +692,10 @@ internal partial class MainWindow
             args += $" -op \"{outputParentPath}\"";
         if (hunkBytes is { } size)
             args += string.Create(CultureInfo.InvariantCulture, $" -hs {size}");
+        if (inputStartBytes > 0)
+            args += string.Create(CultureInfo.InvariantCulture, $" -isb {inputStartBytes}");
+        if (inputLengthBytes is { } length)
+            args += string.Create(CultureInfo.InvariantCulture, $" -ib {length}");
         if (!string.IsNullOrWhiteSpace(codecArgument))
             args += $" -c {codecArgument}";
         return args;
@@ -713,6 +749,8 @@ internal partial class MainWindow
     /// <param name="parentPath">Parent of a child source, or null.</param>
     /// <param name="outputParentPath">Optional parent CHD for delta output.</param>
     /// <param name="hunkBytes">Optional output hunk size override.</param>
+    /// <param name="sliceStart">Starting byte offset into the source.</param>
+    /// <param name="sliceLength">Number of source bytes to copy, or null for the rest.</param>
     /// <param name="cores">Worker count.</param>
     /// <param name="token">Cancellation token.</param>
     /// <returns>True when chdman produced the output file.</returns>
@@ -723,6 +761,8 @@ internal partial class MainWindow
         string? parentPath,
         string? outputParentPath,
         uint? hunkBytes,
+        long sliceStart,
+        long? sliceLength,
         int cores,
         CancellationToken token
     )
@@ -765,7 +805,9 @@ internal partial class MainWindow
             codecArgument,
             cores,
             outputParentPath,
-            hunkBytes
+            hunkBytes,
+            sliceStart,
+            sliceLength
         );
         LogMessage($" Retrying with {_chdmanResolvedName}: copy {Path.GetFileName(sourcePath)}");
 

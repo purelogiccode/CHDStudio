@@ -32,6 +32,14 @@ internal static class ChdRecompressService
     /// <param name="hunkBytes">
     ///     Optional output hunk size override (<c>copy -hs</c>). Null keeps the source hunk size.
     /// </param>
+    /// <param name="inputStartBytes">
+    ///     Starting byte offset into the source CHD (<c>copy -isb</c>). Default 0 starts at the
+    ///     beginning.
+    /// </param>
+    /// <param name="inputLengthBytes">
+    ///     Number of source bytes to recompress (<c>copy -ib</c>). Null encodes through the end of
+    ///     the source.
+    /// </param>
     /// <exception cref="InvalidDataException">The source cannot be opened or is not a CHD.</exception>
     internal static void Recompress(
         string sourcePath,
@@ -43,7 +51,9 @@ internal static class ChdRecompressService
         CancellationToken token,
         Action<HunkProgress>? onHunkCompleted = null,
         string? outputParentPath = null,
-        uint? hunkBytes = null
+        uint? hunkBytes = null,
+        long inputStartBytes = 0,
+        long? inputLengthBytes = null
     )
     {
         var openError = ChdFile.Open(sourcePath, parentPath, out var source, token);
@@ -92,6 +102,8 @@ internal static class ChdRecompressService
             SourceParentPath = parentPath,
             ParentPath = outputParentPath,
             HunkBytes = hunkBytes,
+            InputStartBytes = inputStartBytes,
+            InputLengthBytes = inputLengthBytes,
             NoMetadataUpgrade = !upgradeMetadata
         };
 
