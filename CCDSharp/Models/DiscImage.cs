@@ -31,6 +31,11 @@ public sealed class DiscImage
     public int CdTextLength { get; internal set; }
 
     /// <summary>
+    ///     Raw CD-TEXT packets parsed from the [CDText] section, empty when the descriptor has none.
+    /// </summary>
+    public byte[] CdTextData { get; internal set; } = [];
+
+    /// <summary>
     ///     Media Catalog Number (MCN / barcode). May be null.
     /// </summary>
     public string? Catalog { get; internal set; }

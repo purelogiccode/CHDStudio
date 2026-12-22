@@ -38,6 +38,12 @@ public static class CcdParser
     /// <summary>Matches a [TRACK N] section header.</summary>
     private static readonly Regex TrackIdentifier = CreateRegex(@"^\s*\[TRACK\s*(\d+)\]");
 
+    /// <summary>Matches the [CDText] section header.</summary>
+    private static readonly Regex CdTextIdentifier = CreateRegex(@"^\s*\[CDText\]");
+
+    /// <summary>Matches a CD-TEXT Entry line: Entry N = hex bytes.</summary>
+    private static readonly Regex CdTextEntryRegex = CreateRegex(@"^\s*Entry\s*\d+\s*=\s*(.+)");
+
     /// <summary>Matches the MODE field of a track.</summary>
     private static readonly Regex TrackModeRegex = CreateRegex(@"^\s*MODE\s*=\s*(\d+)");
 
@@ -147,10 +153,12 @@ public static class CcdParser
 
         var inCcd = false;
         var inDisc = false;
+        var inCdText = false;
         var currentTrack = -1;
         var currentSession = 0;
         var trackSessions = new Dictionary<int, int>();
         var tocEntries = new List<TocEntry>();
+        var cdTextData = new List<byte>();
         TocEntry? currentEntry = null;
 
         foreach (var rawLine in lines)
@@ -164,6 +172,7 @@ public static class CcdParser
             {
                 inCcd = true;
                 inDisc = false;
+                inCdText = false;
                 currentTrack = -1;
                 currentEntry = null;
                 continue;
@@ -173,6 +182,17 @@ public static class CcdParser
             {
                 inCcd = false;
                 inDisc = true;
+                inCdText = false;
+                currentTrack = -1;
+                currentEntry = null;
+                continue;
+            }
+
+            if (CdTextIdentifier.IsMatch(line))
+            {
+                inCcd = false;
+                inDisc = false;
+                inCdText = true;
                 currentTrack = -1;
                 currentEntry = null;
                 continue;
@@ -183,6 +203,7 @@ public static class CcdParser
             {
                 inCcd = false;
                 inDisc = false;
+                inCdText = false;
                 currentTrack = -1;
                 currentEntry = null;
                 currentSession = int.TryParse(
@@ -200,6 +221,7 @@ public static class CcdParser
             {
                 inCcd = false;
                 inDisc = false;
+                inCdText = false;
                 currentTrack = -1;
                 currentEntry = new TocEntry();
                 tocEntries.Add(currentEntry);
@@ -211,6 +233,7 @@ public static class CcdParser
             {
                 inCcd = false;
                 inDisc = false;
+                inCdText = false;
                 currentEntry = null;
                 if (
                     !int.TryParse(
@@ -252,10 +275,14 @@ public static class CcdParser
                 ParseCcdSection(line, disc);
             else if (inDisc)
                 ParseDiscSection(line, disc);
+            else if (inCdText)
+                ParseCdTextSection(line, cdTextData);
             else if (currentTrack > 0)
                 ParseTrackSection(line, disc.Tracks[currentTrack - 1]);
             else if (currentEntry is not null) ParseEntrySection(line, currentEntry);
         }
+
+        if (cdTextData.Count > 0) disc.CdTextData = [.. cdTextData];
 
         // trurip and some CloneCD-derived tools describe the disc only through [Entry N] TOC rows
         // and omit every [TRACK N] section. Without this fallback such a descriptor yields no
@@ -264,8 +291,56 @@ public static class CcdParser
             PopulateTracksFromToc(disc, tocEntries);
 
         ApplySessionOffsets(disc, tocEntries, trackSessions);
+        RefineTrackModesFromSectorHeaders(disc);
 
         return disc;
+    }
+
+    /// <summary>
+    ///     Reads the hex bytes of one CD-TEXT entry line into the accumulated CD-TEXT data.
+    /// </summary>
+    /// <param name="line">The trimmed line to parse.</param>
+    /// <param name="target">Accumulated CD-TEXT bytes.</param>
+    private static void ParseCdTextSection(string line, List<byte> target)
+    {
+        var match = CdTextEntryRegex.Match(line);
+        if (!match.Success) return;
+
+        foreach (
+            var token in match
+                .Groups[1]
+                .Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        )
+        {
+            if (
+                byte.TryParse(
+                    token,
+                    NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture,
+                    out var value
+                )
+            )
+                target.Add(value);
+        }
+    }
+
+    /// <summary>
+    ///     Corrects data-track modes from the actual sector headers, matching libMirage and Aaru:
+    ///     CloneCD descriptors have been observed with a wrong MODE value. Scrambled images are left
+    ///     alone because their headers are not readable without descrambling.
+    /// </summary>
+    /// <param name="disc">The parsed disc image.</param>
+    private static void RefineTrackModesFromSectorHeaders(DiscImage disc)
+    {
+        if (disc.DataTracksScrambled || disc.ImgFilePath is null) return;
+
+        foreach (var track in disc.Tracks)
+        {
+            if (track.IsAudio || track.Index01Lba < 0) continue;
+
+            var detected = DetectDataTrackMode(disc.ImgFilePath, track.Index01Lba);
+            if (detected is not null) track.Mode = detected.Value;
+        }
     }
 
     /// <summary>

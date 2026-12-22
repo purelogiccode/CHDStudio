@@ -359,14 +359,14 @@ Lower-level ISO conversion for callers that already have streams or a parsed dis
 
 | Type | Description |
 |---|---|
-| `DiscImage` | Parsed disc: `Version`, `TocEntries`, `Sessions`, `DataTracksScrambled`, `CdTextLength`, `Catalog`, `Tracks`, `FilePath`, `ImgFilePath`, `SubFilePath`. |
+| `DiscImage` | Parsed disc: `Version`, `TocEntries`, `Sessions`, `DataTracksScrambled`, `CdTextLength`, `CdTextData`, `Catalog`, `Tracks`, `FilePath`, `ImgFilePath`, `SubFilePath`. |
 | `Track` | One track: `Number`, `Mode`, `Indexes` (index number → LBA), `Flags`, `Isrc`, plus the computed `Index01Lba`, `CueTrackType` and `IsAudio`. |
 | `TrackMode` | Enum: `Audio` (0), `Mode1` (1), `Mode2` (2). |
 | `SectorConstants` | Constants: `RawSectorSize` (2352), `UserDataSize` (2048), `ModeOffset` (15), `Mode1DataOffset` (16), `Mode2Form1DataOffset` (24), `FramesPerSecond` (75), `SecondsPerMinute` (60), `FramesPerMinute` (4500), `LeadInSectors` (150) and `SyncMark`. |
 
 ## Supported images
 
-- **CloneCD descriptors** — `[CloneCD]` version, `[Disc]` fields (TOC entries, sessions, scrambled data flag, CD-TEXT length, catalog), `[Entry N]` session/PLBA rows, and `[TRACK N]` fields (mode, indexes, flags, ISRC). Multi-session `[TRACK N]` indexes are shifted onto the disc timeline using each session's `[Entry N]` PLBA.
+- **CloneCD descriptors** — `[CloneCD]` version, `[Disc]` fields (TOC entries, sessions, scrambled data flag, CD-TEXT length, catalog), `[CDText]` raw packets, `[Entry N]` session/PLBA rows, and `[TRACK N]` fields (mode, indexes, flags, ISRC). Multi-session `[TRACK N]` indexes are shifted onto the disc timeline using each session's `[Entry N]` PLBA. Data-track modes are refined from the raw sector header when the image is available (except for scrambled images, whose headers are not readable without descrambling).
 - **TOC-only descriptors** — trurip and some CloneCD-derived tools write the layout as `[Entry N]` rows only. When a descriptor has no `[TRACK N]` sections, the tracks are rebuilt from the `POINT` 1–99 rows: `PLBA` is the track start, `CONTROL` bit 2 separates data from audio, and a data track's Mode 1/Mode 2 is read from its first raw sector header.
 - **Track modes** — audio (2352-byte PCM), Mode 1 and Mode 2 data tracks.
 - **Raw `.img` data** — 2352-byte sectors. ISO extraction handles Mode 1 and Mode 2 Form 1 sectors and rejects Mode 2 Form 2 or unrecognized sectors.

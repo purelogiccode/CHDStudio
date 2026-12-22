@@ -51,9 +51,11 @@ public static partial class MdsParser
     private const int TrackSubchannelOffset = 0x01;
     private const int TrackAdrCtlOffset = 0x02;
     private const int TrackPointOffset = 0x04;
+    private const int TrackZeroOffset = 0x08;
     private const int TrackExtraOffsetOffset = 0x0C;
     private const int TrackSectorSizeOffset = 0x10;
     private const int TrackStartLbaOffset = 0x24;
+    private const int TrackStartOffsetOffset = 0x28;
     private const int TrackFooterCountOffset = 0x30;
     private const int TrackFooterOffsetOffset = 0x34;
     private const int ExtraBlockSize = 8;
@@ -203,6 +205,15 @@ public static partial class MdsParser
                     bytes.AsSpan((int)trackBase + TrackExtraOffsetOffset)
                 );
                 var (pregap, length) = ReadExtraBlock(bytes, medium, extraOffset);
+                var startOffset = BinaryPrimitives.ReadUInt64LittleEndian(
+                    bytes.AsSpan((int)trackBase + TrackStartOffsetOffset)
+                );
+                if (startOffset > long.MaxValue)
+                {
+                    throw new InvalidDataException(
+                        $"Track {point} declares a start offset beyond the supported range."
+                    );
+                }
 
                 tracks.Add(
                     new MdsTrack(
@@ -218,6 +229,8 @@ public static partial class MdsParser
                     {
                         PregapSectors = pregap,
                         LengthSectors = length,
+                        StartOffset = (long)startOffset,
+                        Zero = bytes[trackBase + TrackZeroOffset],
                         SubchannelMode = bytes[trackBase + TrackSubchannelOffset],
                         AdrCtl = bytes[trackBase + TrackAdrCtlOffset]
                     }

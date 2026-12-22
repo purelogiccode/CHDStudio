@@ -294,7 +294,7 @@ Turns a parsed image into something `chdman` can read.
 |---|---|
 | `MdsMedium` | Medium type: `Cd`, `CdR`, `CdRw`, `Dvd`, `DvdMinusR`, or `Unknown`. |
 | `MdsDisc` | Parsed image: `SessionCount`, `Tracks`, `MdsPath`, `MdfPath`, `MediumType`, `DataFilePaths`, `HasEncryptedTrackData`, `HasCompressedTrackData`, `IsMdxContainer`, plus constants (`RawSectorSize` 2352, `RawPlusSubchannelSize` 2448, `RawPlusShortSubchannelSize` 2368, `Mode2XaSectorSize` 2336, `Mode2Form2SectorSize` 2324, `CookedSectorSize` 2048) and computed `SectorSize` (first track; per-track processing uses `MdsTrack.SectorSize`), `IsDvdImage`, `IsCookedCd`, `IsDvdMedia`, `IsCdMedia`, `NeedsSubchannelStrip` (any track), `IsPlainRawCd` (every track), `AllTracksDescribable`, `HasPregapInfo`, `Summary`. |
-| `MdsTrack` | One track: `Number`, `ModeByte`, `SectorSize`, `StartLba`, `PregapSectors`, `LengthSectors`, `StoredDataSectors` (MDS v2 footer count; `LengthSectors` = pregap missing, `LengthSectors` + `PregapSectors` = pregap stored), `SubchannelMode`, `AdrCtl`, plus computed `IsAudio`, `CueTrackType`, `Description`. |
+| `MdsTrack` | One track: `Number`, `ModeByte`, `SectorSize`, `StartLba`, `PregapSectors`, `LengthSectors`, `StartOffset`, `Zero`, `StoredDataSectors` (MDS v2 footer count; `LengthSectors` = pregap missing, `LengthSectors` + `PregapSectors` = pregap stored), `SubchannelMode`, `AdrCtl`, plus computed `IsAudio`, `CueTrackType`, `Description`. |
 | `MdsInputPreparer.Result` | Preparation outcome: `CuePath`, `DvdImagePath`, `FailureReason`, `Success`. |
 
 ## Supported images
@@ -304,7 +304,7 @@ Turns a parsed image into something `chdman` can read.
 - **Per-track pregaps** — each footer's `track_data_length` is the sectors actually stored, so `StoredDataSectors` tells whether a track's pregap is in the data file (`LengthSectors` = missing, `LengthSectors` + `PregapSectors` = stored, the layout libMirage validates). Preparation materializes only the missing, representable pregaps as zeros, so a v2 image that stores one track's pregap and omits another's still gets every `INDEX 00`/`INDEX 01` at the right LBA. The first track's pregap before LBA 0 is never materialized.
 - **Medium types** — CD, CD-R, CD-RW (0x00–0x02) and DVD, DVD-R (0x10, 0x12); other values fall back to inspecting the sector sizes.
 - **Track modes** — audio, Mode 1 and the Mode 2 forms, selected by the low nibble of the mode byte and mapped to `AUDIO`, `MODE1/2352`/`MODE1/2048`, `MODE2/2352`/`MODE2/2336`, `MODE2/2048` (Form 1) and `MODE2/2324` (Form 2).
-- **Data files** — one or more files named by the descriptor (single-byte or UTF-16 names, `*.mdf` wildcards), split `.i00`/`.i01` sets, split `.001`/`.002` sets.
+- **Data files** — one or more files named by the descriptor (single-byte or UTF-16 names, `*.mdf` wildcards), split `.i00`/`.i01` sets, split `.001`/`.002` sets. Track `start_offset` values are honored for a single data file; non-contiguous layouts are rebuilt in track order.
 - **Sector sizes** — 2352 (raw CD), 2448 (raw + 96 subchannel), 2368 (raw + 16 subchannel), 2336 (cooked Mode 2), 2324 (cooked Mode 2 Form 2) and 2048 (cooked CD/DVD data).
 - **Pregaps** — `INDEX 00` is written when the data file carries the pregap sectors; descriptors whose pregaps are absent have them rebuilt as zeros first.
 

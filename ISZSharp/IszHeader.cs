@@ -127,8 +127,8 @@ public sealed record IszHeader(
 
         // The four extra fields exist only when the header itself says it is longer. For a 48-byte
         // header these bytes are the start of the segment or chunk table, and reading them as
-        // checksums would invent values.
-        if (header[4] >= ExtendedLength && header.Length >= ExtendedLength)
+        // checksums would invent values. libMirage treats any header_size above 48 as extended.
+        if (header[4] > Length && header.Length >= ExtendedLength)
         {
             uncompressedCrc = BinaryPrimitives.ReadUInt32LittleEndian(header[48..]);
             dataSize = BinaryPrimitives.ReadUInt32LittleEndian(header[52..]);
@@ -162,12 +162,27 @@ public sealed record IszHeader(
     ///     Returns why this header cannot be decompressed, or null when it can. The reason is written
     ///     for the log, so it says what the user has to do about it.
     /// </summary>
-    public string? GetUnusableReason()
+    /// <param name="password">
+    ///     Password for an AES-encrypted image, or null. AES-128/192/256 images are readable when a
+    ///     password is supplied; the obsolete password mode and unknown modes remain unsupported.
+    /// </param>
+    public string? GetUnusableReason(string? password = null)
     {
-        if (IsEncrypted)
+        if (PasswordMode != 0)
         {
-            return
-                $"the ISZ image is encrypted ({EncryptionDescription}) and this tool cannot decrypt it. Open it in UltraISO with the password and save it as an ISO first.";
+            if (PasswordMode is 2 or 3 or 4)
+            {
+                if (string.IsNullOrEmpty(password))
+                {
+                    return
+                        $"the ISZ image is encrypted ({EncryptionDescription}) and no password was supplied. Supply the password to decrypt it.";
+                }
+            }
+            else
+            {
+                return
+                    $"the ISZ image is encrypted ({EncryptionDescription}) and this tool cannot decrypt it. Open it in UltraISO with the password and save it as an ISO first.";
+            }
         }
 
         if (Version != 1)
@@ -176,10 +191,10 @@ public sealed record IszHeader(
                 $"the ISZ header declares format version {Version.ToString(CultureInfo.InvariantCulture)}, and only version 1 is understood. The file header is damaged.";
         }
 
-        if (HeaderSize != Length && HeaderSize != ExtendedLength)
+        if (HeaderSize < Length)
         {
             return
-                $"the ISZ header declares a length of {HeaderSize.ToString(CultureInfo.InvariantCulture)} bytes, and only {Length.ToString(CultureInfo.InvariantCulture)} or {ExtendedLength.ToString(CultureInfo.InvariantCulture)} bytes are understood. The file header is damaged.";
+                $"the ISZ header declares a length of {HeaderSize.ToString(CultureInfo.InvariantCulture)} bytes, shorter than the {Length.ToString(CultureInfo.InvariantCulture)}-byte header. The file header is damaged.";
         }
 
         if (DataOffset < (uint)HeaderSize)

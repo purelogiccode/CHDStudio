@@ -75,10 +75,11 @@ plain image before converting it to CHD with `chdman` or [CHDSharp](https://www.
   before decompression; a zero pointer offset means there is no chunk table and the image is one raw run.
 - **Checksum validation** — when the file carries UltraISO's 64-byte header, the CRC32 of the restored image
   is verified and a mismatch fails the decode.
-- **Refuses rather than guesses** - encrypted images (AES-128/192/256 or password) are reported by name,
-  truncated files and damaged tables are reported, and a failed decode deletes its partial output because a
-  short image would convert and look fine. A segmented header requires a complete segment table ending in
-  its zero-size terminator; all-zero images whose stored data section is empty decode normally.
+- **Encrypted images** - AES-128/192/256 images are decrypted when the password is supplied; the
+  obsolete password mode is reported by name. Truncated files and damaged tables are reported, and a
+  failed decode deletes its partial output because a short image would convert and look fine. Split
+  images are read either from an embedded segment table or from the header's `segment_size` field; all-zero
+  images whose stored data section is empty decode normally.
 - **No native dependencies** — pure managed code; bzip2 comes from
   [SharpCompress](https://github.com/adamhathcock/sharpcompress), zlib from the BCL.
 
@@ -94,8 +95,9 @@ plain image before converting it to CHD with `chdman` or [CHDSharp](https://www.
 The package contains a separate assembly for each target framework, so the correct build is selected
 automatically by NuGet.
 
-> **Read-only:** ISZSharp can open, inspect and decompress ISZ files. It cannot create or modify them, and
-> it cannot decrypt an encrypted image — UltraISO itself has to save one as a plain ISO first.
+> **Read-only:** ISZSharp can open, inspect and decompress ISZ files. It cannot create or modify them.
+> AES-encrypted images can be decoded by passing the password to `DecodeAsync`; the obsolete password mode
+> still requires UltraISO to save the image as a plain ISO first.
 
 ## Installation
 
@@ -237,7 +239,7 @@ is written for the end user (it says what to do about the problem, not just what
 | Situation | `FailureReason` says |
 |---|---|
 | Not an ISZ | the file does not start with an ISZ header |
-| Encrypted | the image is encrypted (AES-256) and this tool cannot decrypt it |
+| Encrypted | the image is encrypted (AES-256) and no password was supplied, or uses an unsupported encryption mode |
 | Later segment opened directly | this is segment N of a split image, not the first one |
 | Missing segment | the image is split across N segments and `<name>.i01` is not in the same folder |
 | Foreign segment | segment `<name>.i01` belongs to a different ISZ image (volume serial number does not match) |
@@ -262,7 +264,7 @@ The entry point. A static class, because an ISZ is decoded in one pass to a file
 | Member | Description |
 |---|---|
 | `static Task<IszHeader?> TryReadHeaderAsync(string path, CancellationToken token)` | Reads and parses the header, or returns `null` when the file exists but is not an ISZ image. `IOException` and `UnauthorizedAccessException` propagate for missing or unreadable files. |
-| `static Task<IszDecodeResult> DecodeAsync(string iszPath, string destinationPath, Action<string> onLog, CancellationToken token)` | Decompresses the image (whole or split) to `destinationPath`, reporting progress through `onLog`. |
+| `static Task<IszDecodeResult> DecodeAsync(string iszPath, string destinationPath, Action<string> onLog, CancellationToken token, string? password = null)` | Decompresses the image (whole or split) to `destinationPath`, reporting progress through `onLog`. Supply `password` for an AES-encrypted image. |
 | `static string GetDecodedFileName(string iszPath)` | The name the restored image should be given: the stem plus `.iso`. |
 | `static string GetSegmentPath(string firstSegmentPath, int segmentIndex)` | Path of the given segment, following the first file's naming scheme. |
 | `static (IszChunkType Type, int StoredLength) ReadChunkEntry(byte[] chunkTable, int index, int pointerLength)` | Decodes one (already de-obfuscated) chunk table entry; exposed for testing the bit-packing. |
@@ -288,8 +290,8 @@ The parsed header of the first segment. A read-only record.
 | `bool IsEncrypted`, `bool IsSegmented`, `bool HasChecksums` | Header classification. |
 | `string EncryptionDescription`, `string Summary` | Human-readable descriptions for logs. |
 | `static bool HasSignature(ReadOnlySpan<byte> header)` | True when the bytes open with `IsZ!`. |
-| `static IszHeader? TryRead(ReadOnlySpan<byte> header)` | Parses a header from at least 48 bytes; reads the checksums when 64 bytes and a 64-byte header size are present. |
-| `string? GetUnusableReason()` | Why the image cannot be decoded, phrased for the user, or `null` when it can. |
+| `static IszHeader? TryRead(ReadOnlySpan<byte> header)` | Parses a header from at least 48 bytes; reads the checksums when 64 bytes are supplied and the header size is above 48. |
+| `string? GetUnusableReason(string? password = null)` | Why the image cannot be decoded, phrased for the user, or `null` when it can. AES-encrypted images are usable when `password` is supplied. |
 
 ### IszChunkType
 

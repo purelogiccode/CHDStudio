@@ -241,7 +241,7 @@ public class IszHeaderTests
     public void HeaderWithUnsupportedDeclaredSizeIsRefused()
     {
         var bytes = BuildValid();
-        bytes[4] = 50;
+        bytes[4] = 20;
 
         var header = IszHeader.TryRead(bytes);
 
@@ -251,6 +251,40 @@ public class IszHeaderTests
             header.GetUnusableReason() ?? string.Empty,
             StringComparison.OrdinalIgnoreCase
         );
+    }
+
+    [Fact]
+    public void HeaderSizeAbove48IsTreatedAsExtended()
+    {
+        var bytes = BuildValid(chunkTableOffset: 64);
+        bytes[4] = 50;
+
+        var header = IszHeader.TryRead(bytes);
+
+        Assert.NotNull(header);
+        Assert.Equal(50, header.HeaderSize);
+        Assert.Null(header.GetUnusableReason());
+    }
+
+    [Theory]
+    [InlineData(2, "secret")]
+    [InlineData(3, "secret")]
+    [InlineData(4, "secret")]
+    public void AesEncryptedImagesAreUsableWithAPassword(int passwordMode, string password)
+    {
+        var header = IszHeader.TryRead(BuildValid(passwordMode: passwordMode));
+
+        Assert.NotNull(header);
+        Assert.Null(header.GetUnusableReason(password));
+    }
+
+    [Fact]
+    public void ObsoletePasswordModeRemainsUnsupported()
+    {
+        var header = IszHeader.TryRead(BuildValid(passwordMode: 1));
+
+        Assert.NotNull(header);
+        Assert.NotNull(header.GetUnusableReason("secret"));
     }
 
     [Fact]

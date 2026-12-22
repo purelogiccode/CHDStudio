@@ -450,6 +450,83 @@ public class IszDecoderTests : IDisposable
     #region Split segments
 
     [Fact]
+    public async Task SegmentedImageWithoutASegmentTableUsesTheHeaderSegmentSize()
+    {
+        var image = BuildImage(8);
+        var templatePath = Path.Combine(_tempDir, "template.isz");
+        IszImageBuilder.WriteSingle(
+            templatePath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiData
+        );
+
+        var template = await File.ReadAllBytesAsync(templatePath);
+        const int headerLength = IszImageBuilder.HeaderLength;
+        const int pointerLength = 3;
+        const int chunkCount = 8;
+        const int chunkTableOffset = headerLength;
+        const int dataOffset = chunkTableOffset + chunkCount * pointerLength;
+        const int segmentSize = headerLength + 4 * ChunkSize;
+        var chunkTable = template.AsSpan(chunkTableOffset, chunkCount * pointerLength).ToArray();
+        var data = template.AsSpan(dataOffset).ToArray();
+
+        var firstHeader = IszImageBuilder.BuildHeader(
+            SectorSize,
+            (uint)(image.Length / SectorSize),
+            0,
+            segmentSize,
+            chunkCount,
+            ChunkSize,
+            pointerLength,
+            0,
+            chunkTableOffset,
+            0,
+            dataOffset,
+            IszImageBuilder.DefaultVolumeSerial
+        );
+        var iszPath = Path.Combine(_tempDir, "segmentsize.isz");
+        using (var first = new MemoryStream())
+        {
+            first.Write(firstHeader);
+            first.Write(chunkTable);
+            first.Write(data.AsSpan(0, 4 * ChunkSize));
+            await File.WriteAllBytesAsync(iszPath, first.ToArray());
+        }
+
+        var secondHeader = IszImageBuilder.BuildHeader(
+            SectorSize,
+            (uint)(image.Length / SectorSize),
+            0,
+            segmentSize,
+            chunkCount,
+            ChunkSize,
+            pointerLength,
+            1,
+            0,
+            0,
+            dataOffset,
+            IszImageBuilder.DefaultVolumeSerial
+        );
+        var secondPath = IszImageBuilder.GetSecondSegmentPath(iszPath);
+        using (var second = new MemoryStream())
+        {
+            second.Write(secondHeader);
+            second.Write(new byte[dataOffset - secondHeader.Length]);
+            second.Write(data.AsSpan(4 * ChunkSize));
+            await File.WriteAllBytesAsync(secondPath, second.ToArray());
+        }
+
+        var outputPath = Path.Combine(_tempDir, "segmentsize.iso");
+        var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
+
+        Assert.True(result.Success, result.FailureReason);
+        Assert.Equal(image, await File.ReadAllBytesAsync(outputPath));
+    }
+
+    [Fact]
     public async Task SegmentsAreReadInOrderWithAChunkStraddlingTheBoundary()
     {
         var image = BuildImage(16);
@@ -662,6 +739,98 @@ public class IszDecoderTests : IDisposable
             result.FailureReason ?? string.Empty,
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task AesEncryptedImageRoundTripsWithItsPassword()
+    {
+        var image = BuildImage(4);
+        var iszPath = Path.Combine(_tempDir, "aes.isz");
+        IszImageBuilder.WriteSingle(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiData,
+            passwordMode: 4,
+            writeChecksums: true
+        );
+
+        var header = await IszDecoder.TryReadHeaderAsync(iszPath, CancellationToken.None);
+        Assert.NotNull(header);
+
+        var bytes = await File.ReadAllBytesAsync(iszPath);
+        EncryptInPlace(bytes, (int)header.DataOffset, bytes.Length - (int)header.DataOffset);
+        await File.WriteAllBytesAsync(iszPath, bytes);
+
+        var outputPath = Path.Combine(_tempDir, "aes.iso");
+        var result = await IszDecoder.DecodeAsync(
+            iszPath,
+            outputPath,
+            Log,
+            CancellationToken.None,
+            "secret"
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        Assert.Equal(image, await File.ReadAllBytesAsync(outputPath));
+    }
+
+    [Fact]
+    public async Task AnEncryptedImageWithTheWrongPasswordIsRefusedWhenAChecksumIsPresent()
+    {
+        var image = BuildImage(4);
+        var iszPath = Path.Combine(_tempDir, "aeswrong.isz");
+        IszImageBuilder.WriteSingle(
+            iszPath,
+            image,
+            SectorSize,
+            ChunkSize,
+            3,
+            static _ => IszImageBuilder.AdiData,
+            passwordMode: 4,
+            writeChecksums: true
+        );
+
+        var header = await IszDecoder.TryReadHeaderAsync(iszPath, CancellationToken.None);
+        Assert.NotNull(header);
+
+        var bytes = await File.ReadAllBytesAsync(iszPath);
+        EncryptInPlace(bytes, (int)header.DataOffset, bytes.Length - (int)header.DataOffset);
+        await File.WriteAllBytesAsync(iszPath, bytes);
+
+        var outputPath = Path.Combine(_tempDir, "aeswrong.iso");
+        var result = await IszDecoder.DecodeAsync(
+            iszPath,
+            outputPath,
+            Log,
+            CancellationToken.None,
+            "wrong"
+        );
+
+        Assert.False(result.Success);
+        Assert.Contains("checksum", result.FailureReason ?? string.Empty, StringComparison.Ordinal);
+        Assert.False(File.Exists(outputPath));
+    }
+
+    /// <summary>Encrypts a contiguous range of full 16-byte blocks with AES-256 ECB.</summary>
+    /// <param name="buffer">File bytes.</param>
+    /// <param name="offset">First byte of the encrypted range.</param>
+    /// <param name="length">Number of bytes in the range.</param>
+    private static void EncryptInPlace(byte[] buffer, int offset, int length)
+    {
+        var aligned = length & ~15;
+        if (aligned <= 0) return;
+
+        var key = new byte[32];
+        Encoding.UTF8.GetBytes("secret").CopyTo(key, 0);
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key;
+        aes.Mode = System.Security.Cryptography.CipherMode.ECB;
+        aes.Padding = System.Security.Cryptography.PaddingMode.None;
+        using var encryptor = aes.CreateEncryptor();
+        encryptor.TransformBlock(buffer, offset, aligned, buffer, offset);
     }
 
     [Fact]

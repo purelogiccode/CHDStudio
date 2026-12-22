@@ -39,6 +39,9 @@ public static partial class MdsParser
     /// <summary>Offset of the POINT (track number) byte inside a v2 track block.</summary>
     private const int V2TrackPointOffset = 0x04;
 
+    /// <summary>Offset of the zero/frame byte inside a v2 track block.</summary>
+    private const int V2TrackZeroOffset = 0x08;
+
     /// <summary>Offset of the extra-block pointer inside a v2 track block.</summary>
     private const int V2TrackExtraOffsetOffset = 0x0C;
 
@@ -47,6 +50,9 @@ public static partial class MdsParser
 
     /// <summary>Offset of the start sector inside a v2 track block.</summary>
     private const int V2TrackStartSectorOffset = 0x24;
+
+    /// <summary>Offset of the start byte offset inside a v2 track block.</summary>
+    private const int V2TrackStartOffsetOffset = 0x28;
 
     /// <summary>Offset of the footer count inside a v2 track block.</summary>
     private const int V2TrackFooterCountOffset = 0x30;
@@ -163,6 +169,16 @@ public static partial class MdsParser
                 var extraOffset = BinaryPrimitives.ReadUInt32LittleEndian(
                     bytes.AsSpan((int)(trackBase + V2TrackExtraOffsetOffset))
                 );
+                var startOffset = BinaryPrimitives.ReadUInt64LittleEndian(
+                    bytes.AsSpan((int)(trackBase + V2TrackStartOffsetOffset))
+                );
+                if (startOffset > long.MaxValue)
+                {
+                    throw new InvalidDataException(
+                        $"Track {point} declares a start offset beyond the supported range."
+                    );
+                }
+
                 var trackLength64 = BinaryPrimitives.ReadUInt64LittleEndian(
                     bytes.AsSpan((int)(trackBase + V2TrackLength64Offset))
                 );
@@ -186,6 +202,8 @@ public static partial class MdsParser
                     {
                         PregapSectors = pregap,
                         LengthSectors = length,
+                        StartOffset = (long)startOffset,
+                        Zero = bytes[trackBase + V2TrackZeroOffset],
                         StoredDataSectors = ReadV2FooterDataSectors(bytes, footerOffset, footerCount),
                         SubchannelMode = bytes[trackBase + V2TrackSubchannelOffset],
                         AdrCtl = bytes[trackBase + V2TrackAdrCtlOffset],

@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using SharpCompress.Compressors.BZip2;
 
 namespace ISZSharp;
@@ -127,11 +129,15 @@ public static class IszDecoder
     /// <param name="destinationPath">File to write the restored image to.</param>
     /// <param name="onLog">Log callback.</param>
     /// <param name="token">Cancellation token.</param>
+    /// <param name="password">
+    ///     Password for an AES-encrypted image, or null. Ignored for unencrypted images.
+    /// </param>
     public static async Task<IszDecodeResult> DecodeAsync(
         string iszPath,
         string destinationPath,
         Action<string> onLog,
-        CancellationToken token
+        CancellationToken token,
+        string? password = null
     )
     {
         IszHeader header;
@@ -150,7 +156,7 @@ public static class IszDecoder
 
             header = readHeader;
 
-            var unusable = header.GetUnusableReason();
+            var unusable = header.GetUnusableReason(password);
             if (unusable is not null) return IszDecodeResult.Failed(unusable);
 
             onLog($" ISZ header: {header.Summary}.");
@@ -164,7 +170,7 @@ public static class IszDecoder
 
             var segments = header.IsSegmented
                 ? await ReadSegmentTableAsync(first, header, token).ConfigureAwait(false)
-                : [];
+                : BuildSegmentsFromSegmentSize(header);
 
             chunkTable = header.ChunkTableOffset == 0
                 ? null
@@ -222,6 +228,7 @@ public static class IszDecoder
                     destinationPath,
                     outputState,
                     crc,
+                    password,
                     onLog,
                     token
                 )
@@ -428,6 +435,102 @@ public static class IszDecoder
         throw new InvalidDataException(
             "the segment table does not end with a terminating entry"
         );
+    }
+
+    /// <summary>
+    ///     Builds the segment list for an image split by the header's <c>segment_size</c> field
+    ///     without an embedded segment definition table, matching libMirage's construction.
+    /// </summary>
+    /// <param name="header">The parsed ISZ header.</param>
+    /// <returns>The constructed segments, or an empty list for a whole-file image.</returns>
+    private static List<IszSegment> BuildSegmentsFromSegmentSize(IszHeader header)
+    {
+        if (header.SegmentSize <= header.HeaderSize || header.ImageSizeBytes <= 0)
+            return [];
+
+        var capacity = header.SegmentSize - header.HeaderSize;
+        var segmentCount = (header.ImageSizeBytes + capacity - 1) / capacity;
+        if (segmentCount <= 1) return [];
+
+        if (segmentCount > MaxSegments)
+        {
+            throw new InvalidDataException(
+                "the ISZ segment_size declares more segments than the format permits"
+            );
+        }
+
+        var segments = new List<IszSegment>((int)segmentCount);
+        long chunkCountSoFar = 0;
+        long previousLeftSize = 0;
+
+        for (var segmentIndex = 0; segmentIndex < segmentCount; segmentIndex++)
+        {
+            long segmentSize = header.SegmentSize;
+            long chunkCount;
+            long chunkOffset;
+            long leftSize;
+
+            if (segmentIndex == segmentCount - 1)
+            {
+                chunkCount = header.ChunkCount - chunkCountSoFar;
+                chunkOffset = header.DataOffset + previousLeftSize;
+                leftSize = 0;
+            }
+            else if (segmentIndex > 0)
+            {
+                var available = segmentSize - header.HeaderSize - previousLeftSize;
+                if (available <= 0)
+                {
+                    throw new InvalidDataException(
+                        "the ISZ segment_size leaves no room for chunk data"
+                    );
+                }
+
+                chunkCount = (available + header.ChunkSize - 1) / header.ChunkSize;
+                chunkOffset = header.DataOffset + previousLeftSize;
+                leftSize = available % header.ChunkSize;
+            }
+            else
+            {
+                var available = segmentSize - header.HeaderSize;
+                if (available <= 0)
+                {
+                    throw new InvalidDataException(
+                        "the ISZ segment_size leaves no room for chunk data"
+                    );
+                }
+
+                chunkCount = (available + header.ChunkSize - 1) / header.ChunkSize;
+                chunkOffset = header.DataOffset;
+                leftSize = available % header.ChunkSize;
+            }
+
+            if (
+                chunkCount < 0
+                || chunkCountSoFar + chunkCount > int.MaxValue
+                || chunkOffset > int.MaxValue
+                || leftSize > int.MaxValue
+            )
+            {
+                throw new InvalidDataException(
+                    "the ISZ segment_size describes a segment table that is too large"
+                );
+            }
+
+            segments.Add(
+                new IszSegment(
+                    long.MaxValue,
+                    (int)chunkCount,
+                    (int)chunkCountSoFar,
+                    (int)chunkOffset,
+                    (int)leftSize
+                )
+            );
+            chunkCountSoFar += chunkCount;
+            previousLeftSize = leftSize;
+        }
+
+        return segments;
     }
 
     /// <summary>
@@ -728,6 +831,7 @@ public static class IszDecoder
         string destinationPath,
         OutputFileState outputState,
         IszCrc32? crc,
+        string? password,
         Action<string> onLog,
         CancellationToken token
     )
@@ -735,6 +839,7 @@ public static class IszDecoder
         var chunkSize = (int)header.ChunkSize;
         var expected = header.ImageSizeBytes;
         var chunkCount = chunkTable is null ? ImplicitChunkCount(header) : header.ChunkCount;
+        var encryptionKey = CreateEncryptionKey(header, password);
 
         var compressed = new byte[chunkSize];
         var plain = new byte[chunkSize];
@@ -806,6 +911,9 @@ public static class IszDecoder
                 {
                     break;
                 }
+
+                if (encryptionKey is not null && storedLength > 0)
+                    DecryptInPlace(compressed, storedLength, encryptionKey);
 
                 produced = type switch
                 {
@@ -909,6 +1017,50 @@ public static class IszDecoder
         var length = (int)(raw & ((1UL << typeShift) - 1));
 
         return (type, length);
+    }
+
+    /// <summary>
+    ///     Derives the AES key for an encrypted image. libMirage uses the password bytes directly,
+    ///     truncated or zero-padded to the AES key length, in AES-ECB mode.
+    /// </summary>
+    /// <param name="header">Header declaring the encryption mode.</param>
+    /// <param name="password">Supplied password, or null.</param>
+    /// <returns>The key bytes, or null when the image is not encrypted.</returns>
+    private static byte[]? CreateEncryptionKey(IszHeader header, string? password)
+    {
+        if (header.PasswordMode is not (2 or 3 or 4) || string.IsNullOrEmpty(password))
+            return null;
+
+        var keySize = header.PasswordMode switch
+        {
+            2 => 16,
+            3 => 24,
+            _ => 32
+        };
+        var key = new byte[keySize];
+        var passwordBytes = Encoding.UTF8.GetBytes(password);
+        Array.Copy(passwordBytes, key, Math.Min(passwordBytes.Length, keySize));
+        return key;
+    }
+
+    /// <summary>
+    ///     Decrypts the full 16-byte AES blocks of a stored chunk in place. Any unaligned tail is left
+    ///     unchanged, matching libMirage's ISZ decryption.
+    /// </summary>
+    /// <param name="buffer">Chunk bytes.</param>
+    /// <param name="length">Number of valid bytes in the buffer.</param>
+    /// <param name="key">AES key.</param>
+    private static void DecryptInPlace(byte[] buffer, int length, byte[] key)
+    {
+        var aligned = length & ~15;
+        if (aligned <= 0) return;
+
+        using var aes = Aes.Create();
+        aes.Key = key;
+        aes.Mode = CipherMode.ECB;
+        aes.Padding = PaddingMode.None;
+        using var decryptor = aes.CreateDecryptor();
+        decryptor.TransformBlock(buffer, 0, aligned, buffer, 0);
     }
 
     /// <summary>Copies a stored chunk, which is already the image's bytes.</summary>

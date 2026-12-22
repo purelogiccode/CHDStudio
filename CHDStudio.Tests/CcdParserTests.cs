@@ -444,6 +444,92 @@ public class CcdParserTests : IDisposable
     }
 
     [Fact]
+    public void ParseRefinesTrackModeFromSectorHeaderEvenWhenTrackSectionIsWrong()
+    {
+        var path = WriteCcd(
+            "wrongmode.ccd",
+            """
+            [CloneCD]
+            Version=3
+
+            [Disc]
+            TocEntries=1
+            Sessions=1
+
+            [Entry 0]
+            Session=1
+            Point=0x01
+            Control=0x04
+            PLBA=0
+
+            [TRACK 1]
+            MODE=1
+            INDEX 1=0
+            """
+        );
+        WriteImageWithModeByte(Path.Combine(_tempDir, "wrongmode.img"), 2);
+
+        var disc = CcdParser.Parse(path);
+
+        Assert.Equal(TrackMode.Mode2, Assert.Single(disc.Tracks).Mode);
+    }
+
+    [Fact]
+    public void ParseLeavesScrambledTrackModesAlone()
+    {
+        var path = WriteCcd(
+            "scrambledmode.ccd",
+            """
+            [CloneCD]
+            Version=3
+
+            [Disc]
+            TocEntries=1
+            Sessions=1
+            DataTracksScrambled=1
+
+            [Entry 0]
+            Session=1
+            Point=0x01
+            Control=0x04
+            PLBA=0
+
+            [TRACK 1]
+            MODE=1
+            INDEX 1=0
+            """
+        );
+        WriteImageWithModeByte(Path.Combine(_tempDir, "scrambledmode.img"), 2);
+
+        var disc = CcdParser.Parse(path);
+
+        Assert.Equal(TrackMode.Mode1, Assert.Single(disc.Tracks).Mode);
+    }
+
+    [Fact]
+    public void ParseReadsCdTextEntryBytes()
+    {
+        var disc = Parse(
+            """
+            [CDText]
+            Entries=2
+            Entry 0 = 80 00 00 00 41 42 43 44 45 46 47 48 49 4A 4B 4C 4D 4E
+            Entry 1 = 81 01 00 00 01 02
+            """
+        );
+
+        Assert.Equal(
+            new byte[]
+            {
+                0x80, 0x00, 0x00, 0x00, 0x41, 0x42, 0x43, 0x44,
+                0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C,
+                0x4D, 0x4E, 0x81, 0x01, 0x00, 0x00, 0x01, 0x02
+            },
+            disc.CdTextData
+        );
+    }
+
+    [Fact]
     public void ParseFallsBackToModeOneWhenTheTrackStartIsPastTheImageEnd()
     {
         var path = WriteCcd(

@@ -183,6 +183,13 @@ public class MdsTests : IDisposable
                 bytes.AsSpan(offset + 0x24),
                 tracks[i].StartLba
             );
+            if (tracks[i].StartOffset > 0)
+            {
+                BinaryPrimitives.WriteUInt64LittleEndian(
+                    bytes.AsSpan(offset + 0x28),
+                    (ulong)tracks[i].StartOffset
+                );
+            }
 
             if (extraOffsets[i] != 0)
             {
@@ -249,7 +256,8 @@ public class MdsTests : IDisposable
         uint Pregap = 0,
         uint Length = 0,
         string[]? Files = null,
-        bool WideNames = false
+        bool WideNames = false,
+        long StartOffset = 0
     );
 
     [Fact]
@@ -1133,6 +1141,47 @@ public class MdsTests : IDisposable
         Assert.Contains("INDEX 01 00:00:20", cue, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(workDir, "InFile.pregap.bin")));
         Assert.Single(Directory.GetFiles(workDir));
+    }
+
+    [Fact]
+    public async Task TrackStartOffsetsAreHonoredWhenTheyDifferFromThePackedLayout()
+    {
+        var mds = WriteMds(
+            "Offsets.mds",
+            0x00,
+            new TrackSpec(0xEC, 1, 2352, 0, Length: 2, StartOffset: 2 * 2352),
+            new TrackSpec(0xA9, 2, 2352, 2, Length: 2, StartOffset: 4 * 2352)
+        );
+        var mdfPath = Path.Combine(_tempDir, "Offsets.mdf");
+        var image = new byte[2352 * 6];
+        Array.Fill(image, (byte)0xAA, 0, 2352 * 2);
+        for (var i = 0; i < 2352 * 2; i++)
+        {
+            image[2352 * 2 + i] = (byte)(i % 251 + 1);
+            image[2352 * 4 + i] = (byte)(i % 239 + 2);
+        }
+
+        await File.WriteAllBytesAsync(mdfPath, image);
+        var workDir = Path.Combine(_tempDir, "workoffsets");
+        Directory.CreateDirectory(workDir);
+
+        var disc = MdsParser.Parse(mds);
+        Assert.Equal(2 * 2352, disc.Tracks[0].StartOffset);
+        Assert.Equal(4 * 2352, disc.Tracks[1].StartOffset);
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            disc,
+            workDir,
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        var rebuiltPath = Path.Combine(workDir, "Offsets.rebuilt.bin");
+        Assert.True(File.Exists(rebuiltPath));
+        var rebuilt = await File.ReadAllBytesAsync(rebuiltPath);
+        Assert.Equal(2352 * 4, rebuilt.Length);
+        Assert.Equal(image.AsSpan(2352 * 2, 2352 * 4).ToArray(), rebuilt);
     }
 
     [Fact]

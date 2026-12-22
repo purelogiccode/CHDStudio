@@ -64,6 +64,7 @@ public static class MdsInputPreparer
         }
 
         string dataFilePath;
+        var decodedTrackData = false;
         if (disc.HasEncryptedTrackData || disc.HasCompressedTrackData || disc.IsMdxContainer)
         {
             var (decodedPath, failureReason) = await MdsV2DataDecoder
@@ -73,6 +74,7 @@ public static class MdsInputPreparer
                 return Result.Failed(failureReason ?? "the image's track data could not be decoded");
 
             dataFilePath = decodedPath;
+            decodedTrackData = true;
         }
         else
         {
@@ -142,6 +144,19 @@ public static class MdsInputPreparer
                 ? disc.Tracks.Where(IsRepresentablePregap).Select(static t => t.Number).ToHashSet()
                 : null
             : GetIndex00Tracks(perTrackPregaps);
+        Func<MdsTrack, (bool Pad, bool InFile)> trackLayout = perTrackPregaps is null
+            ? track => pregapPlan switch
+            {
+                PregapPlan.Padding => (IsRepresentablePregap(track), false),
+                PregapPlan.PregapsInFile => (false, IsRepresentablePregap(track)),
+                _ => (false, false)
+            }
+            : track =>
+            {
+                var pregap = perTrackPregaps[track.Number];
+                return (pregap.Representable && !pregap.PregapInFile, pregap.PregapInFile);
+            };
+        var useTrackOffsets = dataFiles.Count == 1 && !decodedTrackData;
 
         if (missingPregaps > 0)
         {
@@ -154,20 +169,13 @@ public static class MdsInputPreparer
                 $" {Path.GetFileName(disc.MdsPath)} records {missingPregaps:N0} pregap sectors the data file does not contain; rebuilding the image with zero-filled pregaps{(strip ? " and stripped subchannel data" : string.Empty)}."
             );
 
-            Func<MdsTrack, (bool Pad, bool InFile)> layout = perTrackPregaps is null
-                ? static track => (IsRepresentablePregap(track), false)
-                : track =>
-                {
-                    var pregap = perTrackPregaps[track.Number];
-                    return (pregap.Representable && !pregap.PregapInFile, pregap.PregapInFile);
-                };
-
             var padded = await WritePregapPaddedImageAsync(
                     dataFilePath,
                     paddedPath,
                     disc,
                     strip,
-                    layout,
+                    trackLayout,
+                    useTrackOffsets,
                     token
                 )
                 .ConfigureAwait(false);
@@ -193,6 +201,41 @@ public static class MdsInputPreparer
             );
         }
 
+        if (RequiresTrackOffsetRebuild(disc, trackLayout, useTrackOffsets))
+        {
+            var rebuiltPath = Path.Combine(
+                workDir,
+                Path.GetFileNameWithoutExtension(dataFilePath) + ".rebuilt" + BinExtension
+            );
+            var strip = disc.NeedsSubchannelStrip;
+            onLog?.Invoke(
+                $" {Path.GetFileName(disc.MdsPath)} records track data at non-contiguous offsets; rebuilding the image in track order{(strip ? " and stripping subchannel data" : string.Empty)}."
+            );
+
+            var rebuilt = await WritePregapPaddedImageAsync(
+                    dataFilePath,
+                    rebuiltPath,
+                    disc,
+                    strip,
+                    trackLayout,
+                    true,
+                    token
+                )
+                .ConfigureAwait(false);
+            if (rebuilt is not null) return Result.Failed(rebuilt);
+
+            var rebuiltCue = await WriteCueAsync(
+                    disc,
+                    workDir,
+                    Path.GetFileName(rebuiltPath),
+                    token,
+                    pregapsInFile,
+                    index00Tracks
+                )
+                .ConfigureAwait(false);
+            return Result.Cue(rebuiltCue);
+        }
+
         if (disc.NeedsSubchannelStrip)
         {
             var strippedPath = Path.Combine(
@@ -216,6 +259,7 @@ public static class MdsInputPreparer
                         disc,
                         true,
                         stripLayout.Layout,
+                        useTrackOffsets,
                         token
                     )
                     .ConfigureAwait(false);
@@ -455,6 +499,10 @@ public static class MdsInputPreparer
     ///     Per-track pregap layout: whether the track's pregap is missing and must be materialized,
     ///     and whether the pregap is stored at the start of the track's data.
     /// </param>
+    /// <param name="useTrackOffsets">
+    ///     True to honor each track's recorded <see cref="MdsTrack.StartOffset" /> in a single data
+    ///     file instead of assuming the tracks are packed back to back.
+    /// </param>
     /// <param name="token">Cancellation token.</param>
     private static async Task<string?> WritePregapPaddedImageAsync(
         string sourcePath,
@@ -462,10 +510,14 @@ public static class MdsInputPreparer
         MdsDisc disc,
         bool stripSubchannel,
         Func<MdsTrack, (bool Pad, bool InFile)> layout,
+        bool useTrackOffsets,
         CancellationToken token
     )
     {
+        var useOffsets = useTrackOffsets && disc.Tracks.Any(static t => t.StartOffset > 0);
+        var planned = new List<(MdsTrack Track, long StoredSectors, long Offset)>(disc.Tracks.Count);
         long expectedSourceBytes = 0;
+        long runningOffset = 0;
         var maxSourceSector = 0;
         var maxOutputSector = 0;
         foreach (var track in disc.Tracks)
@@ -476,7 +528,13 @@ public static class MdsInputPreparer
             }
 
             var storedSectors = StoredSectors(track, layout(track).InFile);
-            expectedSourceBytes += storedSectors * track.SectorSize;
+            var storedBytes = storedSectors * track.SectorSize;
+            var trackOffset = useOffsets && track.StartOffset > 0 ? track.StartOffset : runningOffset;
+            planned.Add((track, storedSectors, trackOffset));
+            expectedSourceBytes = useOffsets
+                ? Math.Max(expectedSourceBytes, trackOffset + storedBytes)
+                : expectedSourceBytes + storedBytes;
+            runningOffset += storedBytes;
             maxSourceSector = Math.Max(maxSourceSector, track.SectorSize);
             maxOutputSector = Math.Max(
                 maxOutputSector,
@@ -494,10 +552,10 @@ public static class MdsInputPreparer
             return $"{Path.GetFileName(sourcePath)} could not be read: {ex.Message}";
         }
 
-        if (sourceLength != expectedSourceBytes)
+        if (useOffsets ? sourceLength < expectedSourceBytes : sourceLength != expectedSourceBytes)
         {
             return
-                $"{Path.GetFileName(sourcePath)} is {sourceLength:N0} bytes but the descriptor's track lengths describe {expectedSourceBytes:N0}, so the file is truncated or the descriptor is wrong";
+                $"{Path.GetFileName(sourcePath)} is {sourceLength:N0} bytes but the descriptor's track layout describes {expectedSourceBytes:N0}, so the file is truncated or the descriptor is wrong";
         }
 
         var readBuffer = new byte[maxSourceSector * StripChunkSectors];
@@ -525,26 +583,30 @@ public static class MdsInputPreparer
             );
             outputOpened = true;
 
-            foreach (var track in disc.Tracks)
+            foreach (var plannedTrack in planned)
             {
-            token.ThrowIfCancellationRequested();
+                var track = plannedTrack.Track;
+                token.ThrowIfCancellationRequested();
 
-            var (padPregap, pregapInFile) = layout(track);
-            var outputSectorSize = OutputSectorSize(track.SectorSize, stripSubchannel);
-            if (padPregap)
-            {
-                var pregapBytes = track.PregapSectors * outputSectorSize;
-                while (pregapBytes > 0)
+                var (padPregap, pregapInFile) = layout(track);
+                var outputSectorSize = OutputSectorSize(track.SectorSize, stripSubchannel);
+                if (padPregap)
                 {
-                    var step = (int)Math.Min(pregapBytes, pregapBuffer.Length);
-                    await output
-                        .WriteAsync(pregapBuffer.AsMemory(0, step), token)
-                        .ConfigureAwait(false);
-                    pregapBytes -= step;
+                    var pregapBytes = track.PregapSectors * outputSectorSize;
+                    while (pregapBytes > 0)
+                    {
+                        var step = (int)Math.Min(pregapBytes, pregapBuffer.Length);
+                        await output
+                            .WriteAsync(pregapBuffer.AsMemory(0, step), token)
+                            .ConfigureAwait(false);
+                        pregapBytes -= step;
+                    }
                 }
-            }
 
-            var remaining = StoredSectors(track, pregapInFile);
+                if (useOffsets)
+                    input.Seek(plannedTrack.Offset, SeekOrigin.Begin);
+
+                var remaining = StoredSectors(track, pregapInFile);
             while (remaining > 0)
             {
                 token.ThrowIfCancellationRequested();
@@ -590,6 +652,33 @@ public static class MdsInputPreparer
         {
             if (!succeeded && outputOpened) TryDeleteFile(destinationPath);
         }
+    }
+
+    /// <summary>
+    ///     True when the descriptor records track start offsets that do not match the packed,
+    ///     back-to-back layout the plain path assumes, so the image must be rebuilt in track order.
+    /// </summary>
+    /// <param name="disc">The parsed Alcohol image.</param>
+    /// <param name="layout">Per-track pregap layout.</param>
+    /// <param name="useTrackOffsets">Whether offsets are usable for this data file.</param>
+    /// <returns>True when the image needs an offset-aware rebuild.</returns>
+    private static bool RequiresTrackOffsetRebuild(
+        MdsDisc disc,
+        Func<MdsTrack, (bool Pad, bool InFile)> layout,
+        bool useTrackOffsets
+    )
+    {
+        if (!useTrackOffsets) return false;
+
+        long position = 0;
+        foreach (var track in disc.Tracks)
+        {
+            if (track.StartOffset > 0 && track.StartOffset != position) return true;
+
+            position += StoredSectors(track, layout(track).InFile) * track.SectorSize;
+        }
+
+        return false;
     }
 
     /// <summary>

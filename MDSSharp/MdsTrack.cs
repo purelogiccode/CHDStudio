@@ -35,6 +35,17 @@ public sealed record MdsTrack(int Number, byte ModeByte, int SectorSize, long St
     /// <summary>Sectors of track data recorded in the descriptor, or 0 when it records no length.</summary>
     public long LengthSectors { get; init; }
 
+    /// <summary>Byte offset of the track's first stored fragment in its data file, from the track block.</summary>
+    public long StartOffset { get; init; }
+
+    /// <summary>Raw zero/frame byte from the track block, preserved for compatibility with the format.</summary>
+    [SuppressMessage(
+        "ReSharper",
+        "UnusedAutoPropertyAccessor.Global",
+        Justification = "Part of the public MDS track model."
+    )]
+    public byte Zero { get; init; }
+
     /// <summary>
     ///     Sectors of track data actually stored in the data file when the descriptor records it
     ///     (MDS v2 footer blocks), or 0 when unknown (MDS v1). A stored count equal to
