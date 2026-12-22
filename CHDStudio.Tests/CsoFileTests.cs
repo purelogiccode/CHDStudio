@@ -600,25 +600,32 @@ public class CsoFileTests : IDisposable
         return path;
     }
 
-    [Fact]
-    public void OpenRejectsNonstandardHeaderSize()
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(25u)]
+    [InlineData(uint.MaxValue)]
+    public void OpenAcceptsUnreliableV1HeaderSize(uint headerSize)
     {
-        var path = Path.Join(_tempDir, "badheadersize.cso");
-        using var ms = new MemoryStream();
-        ms.Write(BitConverter.GetBytes(CsoHeader.MagicValue));
-        ms.Write(BitConverter.GetBytes(25u));
-        ms.Write(BitConverter.GetBytes(2048UL));
-        ms.Write(BitConverter.GetBytes(2048u));
-        ms.WriteByte(1);
-        ms.WriteByte(0);
-        ms.Write(new byte[2]);
-        ms.Write(new byte[8]);
-        File.WriteAllBytes(path, ms.ToArray());
+        // CSO v1 header_size is informational and not always reliable: some real-world
+        // writers store 0 or another value instead of 0x18. Reference readers ignore it
+        // and use the fixed 24-byte header layout.
+        var raw = new byte[2048];
+        for (var i = 0; i < raw.Length; i++) raw[i] = (byte)(i % 17);
 
-        var error = CsoFile.Open(path, out var cso);
+        var path = WriteSingleBlockCso(1, (ulong)raw.Length, raw, stored: true);
+        var data = File.ReadAllBytes(path);
+        BitConverter.GetBytes(headerSize).CopyTo(data, 4);
+        File.WriteAllBytes(path, data);
 
-        Assert.Equal(CsoError.InvalidHeader, error);
-        Assert.Null(cso);
+        Assert.Equal(CsoError.None, CsoFile.Open(path, out var cso));
+        Assert.NotNull(cso);
+        Assert.Equal(headerSize, cso.Header.HeaderSize);
+
+        var buffer = new byte[2048];
+        Assert.Equal(CsoError.None, cso.ReadBlock(0, buffer, out var bytesRead));
+        Assert.Equal(2048, bytesRead);
+        Assert.Equal(raw, buffer);
+        cso.Dispose();
     }
 
     [Fact]

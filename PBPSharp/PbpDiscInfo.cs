@@ -594,13 +594,6 @@ public sealed class PbpDiscInfo
 
                 progress?.Invoke(totalWritten);
             }
-
-            if (IsoSize > 0 && totalWritten != IsoSize)
-            {
-                throw new InvalidDataException(
-                    $"the indexed blocks produced {totalWritten:N0} bytes, but the ISO header declares {IsoSize:N0} bytes; the PBP is truncated or its index is corrupt."
-                );
-            }
         }
         finally
         {

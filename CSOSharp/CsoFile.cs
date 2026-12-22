@@ -171,9 +171,6 @@ public sealed class CsoFile : IDisposable
             return CsoError.InvalidHeader;
 
         var headerSize = BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[4..8]);
-        if (headerSize != CsoHeader.ExpectedHeaderSize)
-            return CsoError.InvalidHeader;
-
         var uncompressedSize = BinaryPrimitives.ReadUInt64LittleEndian(headerBytes[8..16]);
         var blockSize = BinaryPrimitives.ReadUInt32LittleEndian(headerBytes[16..20]);
         var version = headerBytes[20];

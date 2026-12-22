@@ -321,6 +321,43 @@ public class PbpFileTests : IDisposable
     }
 
     [Fact]
+    public void ExtractToAcceptsIndexShorterThanDeclaredIsoSize()
+    {
+        // PBPs authored from multi-track discs with the audio track pregap stripped store
+        // fewer indexed blocks than the ISO9660 volume descriptor declares (the descriptor
+        // still counts the original disc length). Reference extractors write every indexed
+        // block without requiring the total to equal the declared size.
+        var block1 = new byte[16 * PbpDiscInfo.IsoBlockSize];
+        BinaryPrimitives.WriteUInt32LittleEndian(block1.AsSpan(104, 4), 40);
+
+        var path = Path.Join(_tempDir, $"shorterthanpvd_{Guid.NewGuid():N}.pbp");
+        new PbpTestFileBuilder()
+            .WithBlockCount(2)
+            .WithCustomIsoBlock1Data(block1)
+            .BuildTo(path);
+
+        var error = PbpFile.Open(path, out var pbp);
+        Assert.Equal(PbpError.None, error);
+        Assert.NotNull(pbp);
+
+        using (pbp)
+        {
+            var disc = pbp.Discs[0];
+            Assert.Equal((uint)(40 * PbpDiscInfo.IsoBlockSize), disc.IsoSize);
+            Assert.Equal(2, disc.BlockCount);
+
+            using var outputStream = new MemoryStream();
+            disc.ExtractTo(outputStream);
+            Assert.Equal(2 * 16 * PbpDiscInfo.IsoBlockSize, (int)outputStream.Length);
+
+            var binPath = Path.Join(_tempDir, $"{Guid.NewGuid():N}.bin");
+            var result = disc.ExtractToBinCue(binPath);
+            Assert.Equal(PbpError.None, result);
+            Assert.Equal(2 * 16 * PbpDiscInfo.IsoBlockSize, new FileInfo(binPath).Length);
+        }
+    }
+
+    [Fact]
     public void ExtractToAcceptsAShortFinalBlockBeforeTrailingIndexEntries()
     {
         // Authoring tools can leave a non-zero entry after the image data (pop-fe writes a
