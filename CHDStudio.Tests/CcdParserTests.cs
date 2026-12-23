@@ -467,7 +467,7 @@ public class CcdParserTests : IDisposable
             INDEX 1=0
             """
         );
-        WriteImageWithModeByte(Path.Combine(_tempDir, "wrongmode.img"), 2);
+        WriteImageWithModeByte(Path.Join(_tempDir, "wrongmode.img"), 2);
 
         var disc = CcdParser.Parse(path);
 
@@ -499,7 +499,7 @@ public class CcdParserTests : IDisposable
             INDEX 1=0
             """
         );
-        WriteImageWithModeByte(Path.Combine(_tempDir, "scrambledmode.img"), 2);
+        WriteImageWithModeByte(Path.Join(_tempDir, "scrambledmode.img"), 2);
 
         var disc = CcdParser.Parse(path);
 

@@ -55,6 +55,9 @@ internal partial class MetadataEditorWindow : Window
     /// <summary>True while a metadata write or load is running.</summary>
     private bool _busy;
 
+    /// <summary>Gets whether a metadata write or load is running.</summary>
+    private bool IsBusy => _busy;
+
     /// <summary>True while the list is being repopulated so selection events are ignored.</summary>
     private bool _reloading;
 
@@ -539,7 +542,7 @@ internal partial class MetadataEditorWindow : Window
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning
                 );
-        if (confirmation != MessageBoxResult.Yes || _busy)
+        if (confirmation != MessageBoxResult.Yes || IsBusy)
             return;
 
         SetBusy(true);

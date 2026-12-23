@@ -328,7 +328,7 @@ public class ChdSharpEncoderServiceTests : IDisposable
     [Fact]
     public void CreateLd_FrameSlice_EncodesRequestedFrames()
     {
-        var aviPath = Path.Combine(
+        var aviPath = Path.Join(
             AppContext.BaseDirectory,
             "Fixtures",
             "laserdisc-small.avi"

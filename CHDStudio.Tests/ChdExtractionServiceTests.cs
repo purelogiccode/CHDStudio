@@ -15,7 +15,7 @@ public class ChdExtractionServiceTests : IDisposable
 
     public ChdExtractionServiceTests()
     {
-        _tempDir = Path.Combine(
+        _tempDir = Path.Join(
             Path.GetTempPath(),
             $"ChdExtractionServiceTests_{Guid.NewGuid():N}"
         );
@@ -29,7 +29,7 @@ public class ChdExtractionServiceTests : IDisposable
             if (Directory.Exists(_tempDir))
                 Directory.Delete(_tempDir, true);
         }
-        catch
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             /* ignore */
         }
@@ -39,7 +39,7 @@ public class ChdExtractionServiceTests : IDisposable
 
     private string PathFor(string name)
     {
-        return Path.Combine(_tempDir, name);
+        return Path.Join(_tempDir, name);
     }
 
     private string CreateCdChd()
@@ -137,8 +137,8 @@ public class ChdExtractionServiceTests : IDisposable
         );
 
         Assert.Equal(2, created.Count);
-        var binPath = Path.Combine(outputDir, "disc.bin");
-        var cuePath = Path.Combine(outputDir, "disc.cue");
+        var binPath = Path.Join(outputDir, "disc.bin");
+        var cuePath = Path.Join(outputDir, "disc.cue");
         Assert.True(File.Exists(binPath));
         Assert.True(File.Exists(cuePath));
         Assert.Contains("FILE \"disc.bin\" BINARY", File.ReadAllText(cuePath), StringComparison.Ordinal);
@@ -168,7 +168,7 @@ public class ChdExtractionServiceTests : IDisposable
 
         Assert.Equal(
             checked((long)chd.TotalBytes),
-            new FileInfo(Path.Combine(outputDir, "disc.bin")).Length
+            new FileInfo(Path.Join(outputDir, "disc.bin")).Length
         );
     }
 
@@ -191,7 +191,7 @@ public class ChdExtractionServiceTests : IDisposable
         );
 
         Assert.Equal(3, created.Count);
-        var cuePath = Path.Combine(outputDir, "disc.cue");
+        var cuePath = Path.Join(outputDir, "disc.cue");
         var cue = File.ReadAllText(cuePath);
         Assert.Contains("FILE \"disc01.bin\" BINARY", cue, StringComparison.Ordinal);
         Assert.Contains("FILE \"disc02.bin\" BINARY", cue, StringComparison.Ordinal);
@@ -199,14 +199,14 @@ public class ChdExtractionServiceTests : IDisposable
         Assert.Contains("TRACK 02 AUDIO", cue, StringComparison.Ordinal);
         Assert.Equal(
             (long)chd.Tracks![0].Frames * chd.Tracks[0].DataSize,
-            new FileInfo(Path.Combine(outputDir, "disc01.bin")).Length
+            new FileInfo(Path.Join(outputDir, "disc01.bin")).Length
         );
         Assert.Equal(
             (long)chd.Tracks[1].Frames * chd.Tracks[1].DataSize,
-            new FileInfo(Path.Combine(outputDir, "disc02.bin")).Length
+            new FileInfo(Path.Join(outputDir, "disc02.bin")).Length
         );
         Assert.Equal(
-            [Path.Combine(outputDir, "disc01.bin"), Path.Combine(outputDir, "disc02.bin")],
+            [Path.Join(outputDir, "disc01.bin"), Path.Join(outputDir, "disc02.bin")],
             ChdExtractionService.GetCueReferencedFiles(cuePath)
         );
     }
@@ -231,11 +231,11 @@ public class ChdExtractionServiceTests : IDisposable
 
         Assert.Equal(
             (chd.Tracks![0].Frames + chd.Tracks[0].ExtraFrames) * chd.UnitBytes,
-            new FileInfo(Path.Combine(outputDir, "disc01.bin")).Length
+            new FileInfo(Path.Join(outputDir, "disc01.bin")).Length
         );
         Assert.Equal(
             (chd.Tracks[1].Frames + chd.Tracks[1].ExtraFrames) * chd.UnitBytes,
-            new FileInfo(Path.Combine(outputDir, "disc02.bin")).Length
+            new FileInfo(Path.Join(outputDir, "disc02.bin")).Length
         );
     }
 
@@ -258,8 +258,8 @@ public class ChdExtractionServiceTests : IDisposable
         );
 
         Assert.Equal(2, created.Count);
-        var tocPath = Path.Combine(outputDir, "disc.toc");
-        var binPath = Path.Combine(outputDir, "disc.bin");
+        var tocPath = Path.Join(outputDir, "disc.toc");
+        var binPath = Path.Join(outputDir, "disc.bin");
         Assert.True(File.Exists(tocPath));
         Assert.True(File.Exists(binPath));
         var toc = File.ReadAllText(tocPath);
@@ -317,7 +317,7 @@ public class ChdExtractionServiceTests : IDisposable
         );
 
         Assert.Equal(4, created.Count);
-        var gdiPath = Path.Combine(outputDir, "dreamcast.gdi");
+        var gdiPath = Path.Join(outputDir, "dreamcast.gdi");
         Assert.True(File.Exists(gdiPath));
         Assert.StartsWith("3\r\n", File.ReadAllText(gdiPath), StringComparison.Ordinal);
         Assert.All(created, path => Assert.True(new FileInfo(path).Length > 0));
@@ -342,7 +342,7 @@ public class ChdExtractionServiceTests : IDisposable
             ChdCueStyle.RedumpCatalog
         );
 
-        var cue = File.ReadAllText(Path.Combine(outputDir, "disc.cue"));
+        var cue = File.ReadAllText(Path.Join(outputDir, "disc.cue"));
         Assert.StartsWith("CATALOG 0000000000000\r\n", cue, StringComparison.Ordinal);
         Assert.Contains("FILE \"disc.bin\" BINARY", cue, StringComparison.Ordinal);
     }
@@ -366,7 +366,7 @@ public class ChdExtractionServiceTests : IDisposable
             ChdCueStyle.RedumpCatalog
         );
 
-        var cue = File.ReadAllText(Path.Combine(outputDir, "disc.cue"));
+        var cue = File.ReadAllText(Path.Join(outputDir, "disc.cue"));
         Assert.StartsWith("CATALOG 0000000000000\r\n", cue, StringComparison.Ordinal);
         Assert.Contains("FILE \"disc01.bin\" BINARY", cue, StringComparison.Ordinal);
         Assert.Contains("FILE \"disc02.bin\" BINARY", cue, StringComparison.Ordinal);
@@ -406,18 +406,18 @@ public class ChdExtractionServiceTests : IDisposable
         );
 
         Assert.Equal(4, created.Count);
-        var cuePath = Path.Combine(outputDir, "dreamcast.cue");
+        var cuePath = Path.Join(outputDir, "dreamcast.cue");
         Assert.True(File.Exists(cuePath));
-        Assert.True(File.Exists(Path.Combine(outputDir, "dreamcast01.bin")));
-        Assert.True(File.Exists(Path.Combine(outputDir, "dreamcast02.bin")));
-        Assert.True(File.Exists(Path.Combine(outputDir, "dreamcast03.bin")));
-        Assert.False(File.Exists(Path.Combine(outputDir, "dreamcast04.bin")));
+        Assert.True(File.Exists(Path.Join(outputDir, "dreamcast01.bin")));
+        Assert.True(File.Exists(Path.Join(outputDir, "dreamcast02.bin")));
+        Assert.True(File.Exists(Path.Join(outputDir, "dreamcast03.bin")));
+        Assert.False(File.Exists(Path.Join(outputDir, "dreamcast04.bin")));
         Assert.All(
             new[]
             {
-                Path.Combine(outputDir, "dreamcast01.bin"),
-                Path.Combine(outputDir, "dreamcast02.bin"),
-                Path.Combine(outputDir, "dreamcast03.bin")
+                Path.Join(outputDir, "dreamcast01.bin"),
+                Path.Join(outputDir, "dreamcast02.bin"),
+                Path.Join(outputDir, "dreamcast03.bin")
             },
             path => Assert.True(new FileInfo(path).Length > 0)
         );
@@ -515,7 +515,7 @@ public class ChdExtractionServiceTests : IDisposable
     {
         var subDir = PathFor("cue-refs");
         Directory.CreateDirectory(subDir);
-        var cuePath = Path.Combine(subDir, "disc.cue");
+        var cuePath = Path.Join(subDir, "disc.cue");
         File.WriteAllText(
             cuePath,
             "FILE \"track 1.bin\" BINARY\n"
@@ -529,11 +529,11 @@ public class ChdExtractionServiceTests : IDisposable
         var references = ChdExtractionService.GetCueReferencedFiles(cuePath);
 
         Assert.Equal(
-            [Path.Combine(subDir, "track 1.bin"), Path.Combine(subDir, "track2.bin")],
+            [Path.Join(subDir, "track 1.bin"), Path.Join(subDir, "track2.bin")],
             references
         );
         Assert.Empty(
-            ChdExtractionService.GetCueReferencedFiles(Path.Combine(subDir, "missing.cue"))
+            ChdExtractionService.GetCueReferencedFiles(Path.Join(subDir, "missing.cue"))
         );
     }
 }

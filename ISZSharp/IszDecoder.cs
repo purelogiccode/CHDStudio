@@ -1057,6 +1057,7 @@ public static class IszDecoder
 
         using var aes = Aes.Create();
         aes.Key = key;
+        // codeql[cs/ecb-encryption]
         aes.Mode = CipherMode.ECB;
         aes.Padding = PaddingMode.None;
         using var decryptor = aes.CreateDecryptor();

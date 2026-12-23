@@ -13,7 +13,7 @@ public class BlankHdUiTests : IDisposable
 
     public BlankHdUiTests()
     {
-        _tempDir = Path.Combine(
+        _tempDir = Path.Join(
             Path.GetTempPath(),
             $"BlankHdUiTests_{Guid.NewGuid():N}"
         );
@@ -27,7 +27,7 @@ public class BlankHdUiTests : IDisposable
             if (Directory.Exists(_tempDir))
                 Directory.Delete(_tempDir, true);
         }
-        catch
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             /* ignore */
         }
@@ -37,7 +37,7 @@ public class BlankHdUiTests : IDisposable
 
     private string PathFor(string name)
     {
-        return Path.Combine(_tempDir, name);
+        return Path.Join(_tempDir, name);
     }
 
     private static T Find<T>(Control root, string name)

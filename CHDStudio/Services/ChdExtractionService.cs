@@ -218,14 +218,11 @@ internal static class ChdExtractionService
     /// <returns>The number of FILE lines.</returns>
     private static int CountFileLines(string cueText)
     {
-        var count = 0;
-        foreach (var rawLine in cueText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (rawLine.TrimStart().StartsWith("FILE ", StringComparison.Ordinal))
-                count++;
-        }
-
-        return count;
+        return cueText
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Count(static rawLine =>
+                rawLine.TrimStart().StartsWith("FILE ", StringComparison.Ordinal)
+            );
     }
 
     /// <summary>
@@ -249,12 +246,15 @@ internal static class ChdExtractionService
         }
 
         var directory = Path.GetDirectoryName(cuePath) ?? string.Empty;
-        foreach (var rawLine in cueText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (
+            var line in cueText
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(static rawLine => rawLine.Trim())
+                .Where(static line =>
+                    line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)
+                )
+        )
         {
-            var line = rawLine.Trim();
-            if (!line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
-                continue;
-
             var rest = line[5..].TrimStart();
             string fileName;
             if (rest.StartsWith('"'))
@@ -275,7 +275,7 @@ internal static class ChdExtractionService
 
             var fullPath = Path.IsPathRooted(fileName)
                 ? fileName
-                : Path.Combine(directory, fileName);
+                : Path.Join(directory, fileName);
             if (!files.Contains(fullPath, StringComparer.OrdinalIgnoreCase))
                 files.Add(fullPath);
         }
@@ -315,9 +315,9 @@ internal static class ChdExtractionService
 
         if (cueStyle != ChdCueStyle.Chdman)
         {
-            var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
+            var cuePath = Path.Join(outputDir, baseFileName + FileExtensions.Cue);
             var binName = Path.GetFileName(
-                Path.Combine(outputDir, baseFileName + FileExtensions.Bin)
+                Path.Join(outputDir, baseFileName + FileExtensions.Bin)
             );
             File.WriteAllText(
                 cuePath,
@@ -369,7 +369,7 @@ internal static class ChdExtractionService
         for (var index = 0; index < tracks.Count; index++)
         {
             var fileName = GetTrackFileName(baseFileName, index + 1);
-            var filePath = Path.Combine(outputDir, fileName);
+            var filePath = Path.Join(outputDir, fileName);
             var error = chd.WriteTrackToFile(
                 tracks[index],
                 filePath,
@@ -388,7 +388,7 @@ internal static class ChdExtractionService
             created.Add(filePath);
         }
 
-        var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
+        var cuePath = Path.Join(outputDir, baseFileName + FileExtensions.Cue);
         File.WriteAllText(
             cuePath,
             ApplyCueStyle(BuildSplitCueSheet(tracks, trackFiles), cueStyle),
@@ -431,7 +431,7 @@ internal static class ChdExtractionService
         for (var index = 0; index < cueTracks.Count; index++)
         {
             var fileName = GetTrackFileName(baseFileName, index + 1);
-            var filePath = Path.Combine(outputDir, fileName);
+            var filePath = Path.Join(outputDir, fileName);
             var error = rawFrames
                 ? chd.WriteTrackToFile(
                     rawTracks[index],
@@ -452,7 +452,7 @@ internal static class ChdExtractionService
             created.Add(filePath);
         }
 
-        var cuePath = Path.Combine(outputDir, baseFileName + FileExtensions.Cue);
+        var cuePath = Path.Join(outputDir, baseFileName + FileExtensions.Cue);
         File.WriteAllText(
             cuePath,
             ApplyCueStyle(chd.GenerateGdRomCueSheet(trackFiles.ToArray()), cueStyle),
@@ -515,8 +515,8 @@ internal static class ChdExtractionService
     {
         EnsureCdImage(chd);
         EnsureCdTracks(chd);
-        var tocPath = Path.Combine(outputDir, baseFileName + FileExtensions.Toc);
-        var binPath = Path.Combine(outputDir, baseFileName + FileExtensions.Bin);
+        var tocPath = Path.Join(outputDir, baseFileName + FileExtensions.Toc);
+        var binPath = Path.Join(outputDir, baseFileName + FileExtensions.Bin);
         var error = chd.ExtractToc(tocPath, binPath, progress, token);
         if (error != ChdError.Chderrnone)
         {

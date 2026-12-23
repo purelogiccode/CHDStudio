@@ -91,11 +91,8 @@ internal sealed class ChdMetadataEntryItem
 
         var text = Encoding.ASCII.GetString(data);
         var builder = new StringBuilder(text.Length);
-        foreach (var ch in text)
+        foreach (var ch in text.Where(static ch => ch != '\0'))
         {
-            if (ch == '\0')
-                continue;
-
             builder.Append(ch is '\r' or '\n' or '\t' ? ' ' : ch);
         }
 

@@ -203,7 +203,7 @@ public static class MdsInputPreparer
 
         if (RequiresTrackOffsetRebuild(disc, trackLayout, useTrackOffsets))
         {
-            var rebuiltPath = Path.Combine(
+            var rebuiltPath = Path.Join(
                 workDir,
                 Path.GetFileNameWithoutExtension(dataFilePath) + ".rebuilt" + BinExtension
             );
@@ -547,7 +547,7 @@ public static class MdsInputPreparer
         {
             sourceLength = new FileInfo(sourcePath).Length;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return $"{Path.GetFileName(sourcePath)} could not be read: {ex.Message}";
         }

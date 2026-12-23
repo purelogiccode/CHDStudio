@@ -3119,7 +3119,7 @@ internal partial class MainWindow : Window, IDisposable
                 await FinishOperationAsync("Conversion");
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             LogError("StartConversionButton_Click error", ex);
         }
@@ -3148,9 +3148,9 @@ internal partial class MainWindow : Window, IDisposable
         error = null;
 
         var trimmedStart = startText?.Trim() ?? string.Empty;
-        if (trimmedStart.Length > 0)
-        {
-            if (
+        if (
+            trimmedStart.Length > 0
+            && (
                 !long.TryParse(
                     trimmedStart,
                     NumberStyles.None,
@@ -3159,33 +3159,34 @@ internal partial class MainWindow : Window, IDisposable
                 )
                 || start < 0
             )
-            {
-                error =
-                    "Slice start must be a whole number of bytes or frames (0 or greater), or blank for 0.";
-                return false;
-            }
+        )
+        {
+            error =
+                "Slice start must be a whole number of bytes or frames (0 or greater), or blank for 0.";
+            return false;
         }
 
         var trimmedLength = lengthText?.Trim() ?? string.Empty;
-        if (trimmedLength.Length > 0)
-        {
-            if (
+        long parsedLength = 0;
+        if (
+            trimmedLength.Length > 0
+            && (
                 !long.TryParse(
                     trimmedLength,
                     NumberStyles.None,
                     CultureInfo.InvariantCulture,
-                    out var parsedLength
+                    out parsedLength
                 )
                 || parsedLength <= 0
             )
-            {
-                error =
-                    "Slice length must be a whole number of bytes or frames greater than zero, or blank to encode to the end.";
-                return false;
-            }
-
-            length = parsedLength;
+        )
+        {
+            error =
+                "Slice length must be a whole number of bytes or frames greater than zero, or blank to encode to the end.";
+            return false;
         }
+
+        if (trimmedLength.Length > 0) length = parsedLength;
 
         return true;
     }
@@ -8210,7 +8211,7 @@ internal partial class MainWindow : Window, IDisposable
         if (File.Exists(Path.Combine(targetDir, fileName + outputExt))) return true;
 
         return outputExt is FileExtensions.Cue or FileExtensions.Gdi or FileExtensions.Toc
-            && File.Exists(Path.Combine(targetDir, fileName + FileExtensions.Bin));
+            && File.Exists(Path.Join(targetDir, fileName + FileExtensions.Bin));
     }
 
     /// <summary>Writes a byte range of the CHD content to a single output file in chunks.</summary>
@@ -10988,7 +10989,7 @@ internal partial class MainWindow : Window, IDisposable
         if (splitBin)
         {
             var outputDir = Path.GetDirectoryName(outputPath) ?? string.Empty;
-            var template = Path.Combine(
+            var template = Path.Join(
                 outputDir,
                 Path.GetFileNameWithoutExtension(outputPath) + "%02t" + FileExtensions.Bin
             );
@@ -11072,7 +11073,7 @@ internal partial class MainWindow : Window, IDisposable
 
         var attempts = new List<(string Command, string OutputPath)>
         {
-            (extractCommand, Path.Combine(targetDir, fileName + outputExt))
+            (extractCommand, Path.Join(targetDir, fileName + outputExt))
         };
 
         if (isAvChd)

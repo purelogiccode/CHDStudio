@@ -16,7 +16,7 @@ public class ChdBlankHdServiceTests : IDisposable
 
     public ChdBlankHdServiceTests()
     {
-        _tempDir = Path.Combine(
+        _tempDir = Path.Join(
             Path.GetTempPath(),
             $"ChdBlankHdServiceTests_{Guid.NewGuid():N}"
         );
@@ -30,7 +30,7 @@ public class ChdBlankHdServiceTests : IDisposable
             if (Directory.Exists(_tempDir))
                 Directory.Delete(_tempDir, true);
         }
-        catch
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             /* ignore */
         }
@@ -40,7 +40,7 @@ public class ChdBlankHdServiceTests : IDisposable
 
     private string PathFor(string name)
     {
-        return Path.Combine(_tempDir, name);
+        return Path.Join(_tempDir, name);
     }
 
     private static void AssertVerifies(string chdPath)

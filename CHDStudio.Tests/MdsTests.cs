@@ -1152,7 +1152,7 @@ public class MdsTests : IDisposable
             new TrackSpec(0xEC, 1, 2352, 0, Length: 2, StartOffset: 2 * 2352),
             new TrackSpec(0xA9, 2, 2352, 2, Length: 2, StartOffset: 4 * 2352)
         );
-        var mdfPath = Path.Combine(_tempDir, "Offsets.mdf");
+        var mdfPath = Path.Join(_tempDir, "Offsets.mdf");
         var image = new byte[2352 * 6];
         Array.Fill(image, (byte)0xAA, 0, 2352 * 2);
         for (var i = 0; i < 2352 * 2; i++)
@@ -1162,7 +1162,7 @@ public class MdsTests : IDisposable
         }
 
         await File.WriteAllBytesAsync(mdfPath, image);
-        var workDir = Path.Combine(_tempDir, "workoffsets");
+        var workDir = Path.Join(_tempDir, "workoffsets");
         Directory.CreateDirectory(workDir);
 
         var disc = MdsParser.Parse(mds);
@@ -1177,7 +1177,7 @@ public class MdsTests : IDisposable
         );
 
         Assert.True(result.Success, result.FailureReason);
-        var rebuiltPath = Path.Combine(workDir, "Offsets.rebuilt.bin");
+        var rebuiltPath = Path.Join(workDir, "Offsets.rebuilt.bin");
         Assert.True(File.Exists(rebuiltPath));
         var rebuilt = await File.ReadAllBytesAsync(rebuiltPath);
         Assert.Equal(2352 * 4, rebuilt.Length);

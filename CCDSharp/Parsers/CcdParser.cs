@@ -310,17 +310,17 @@ public static class CcdParser
             var token in match
                 .Groups[1]
                 .Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Where(static token =>
+                    byte.TryParse(
+                        token,
+                        NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture,
+                        out _
+                    )
+                )
         )
         {
-            if (
-                byte.TryParse(
-                    token,
-                    NumberStyles.HexNumber,
-                    CultureInfo.InvariantCulture,
-                    out var value
-                )
-            )
-                target.Add(value);
+            target.Add(byte.Parse(token, NumberStyles.HexNumber, CultureInfo.InvariantCulture));
         }
     }
 
@@ -334,10 +334,12 @@ public static class CcdParser
     {
         if (disc.DataTracksScrambled || disc.ImgFilePath is null) return;
 
-        foreach (var track in disc.Tracks)
+        foreach (
+            var track in disc.Tracks.Where(static track =>
+                !track.IsAudio && track.Index01Lba >= 0
+            )
+        )
         {
-            if (track.IsAudio || track.Index01Lba < 0) continue;
-
             var detected = DetectDataTrackMode(disc.ImgFilePath, track.Index01Lba);
             if (detected is not null) track.Mode = detected.Value;
         }

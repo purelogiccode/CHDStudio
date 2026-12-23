@@ -453,7 +453,7 @@ public class IszDecoderTests : IDisposable
     public async Task SegmentedImageWithoutASegmentTableUsesTheHeaderSegmentSize()
     {
         var image = BuildImage(8);
-        var templatePath = Path.Combine(_tempDir, "template.isz");
+        var templatePath = Path.Join(_tempDir, "template.isz");
         IszImageBuilder.WriteSingle(
             templatePath,
             image,
@@ -487,7 +487,7 @@ public class IszDecoderTests : IDisposable
             dataOffset,
             IszImageBuilder.DefaultVolumeSerial
         );
-        var iszPath = Path.Combine(_tempDir, "segmentsize.isz");
+        var iszPath = Path.Join(_tempDir, "segmentsize.isz");
         using (var first = new MemoryStream())
         {
             first.Write(firstHeader);
@@ -519,7 +519,7 @@ public class IszDecoderTests : IDisposable
             await File.WriteAllBytesAsync(secondPath, second.ToArray());
         }
 
-        var outputPath = Path.Combine(_tempDir, "segmentsize.iso");
+        var outputPath = Path.Join(_tempDir, "segmentsize.iso");
         var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
 
         Assert.True(result.Success, result.FailureReason);
@@ -745,7 +745,7 @@ public class IszDecoderTests : IDisposable
     public async Task AesEncryptedImageRoundTripsWithItsPassword()
     {
         var image = BuildImage(4);
-        var iszPath = Path.Combine(_tempDir, "aes.isz");
+        var iszPath = Path.Join(_tempDir, "aes.isz");
         IszImageBuilder.WriteSingle(
             iszPath,
             image,
@@ -764,7 +764,7 @@ public class IszDecoderTests : IDisposable
         EncryptInPlace(bytes, (int)header.DataOffset, bytes.Length - (int)header.DataOffset);
         await File.WriteAllBytesAsync(iszPath, bytes);
 
-        var outputPath = Path.Combine(_tempDir, "aes.iso");
+        var outputPath = Path.Join(_tempDir, "aes.iso");
         var result = await IszDecoder.DecodeAsync(
             iszPath,
             outputPath,
@@ -781,7 +781,7 @@ public class IszDecoderTests : IDisposable
     public async Task AnEncryptedImageWithTheWrongPasswordIsRefusedWhenAChecksumIsPresent()
     {
         var image = BuildImage(4);
-        var iszPath = Path.Combine(_tempDir, "aeswrong.isz");
+        var iszPath = Path.Join(_tempDir, "aeswrong.isz");
         IszImageBuilder.WriteSingle(
             iszPath,
             image,
@@ -800,7 +800,7 @@ public class IszDecoderTests : IDisposable
         EncryptInPlace(bytes, (int)header.DataOffset, bytes.Length - (int)header.DataOffset);
         await File.WriteAllBytesAsync(iszPath, bytes);
 
-        var outputPath = Path.Combine(_tempDir, "aeswrong.iso");
+        var outputPath = Path.Join(_tempDir, "aeswrong.iso");
         var result = await IszDecoder.DecodeAsync(
             iszPath,
             outputPath,
@@ -827,6 +827,7 @@ public class IszDecoderTests : IDisposable
         Encoding.UTF8.GetBytes("secret").CopyTo(key, 0);
         using var aes = System.Security.Cryptography.Aes.Create();
         aes.Key = key;
+        // codeql[cs/ecb-encryption]
         aes.Mode = System.Security.Cryptography.CipherMode.ECB;
         aes.Padding = System.Security.Cryptography.PaddingMode.None;
         using var encryptor = aes.CreateEncryptor();

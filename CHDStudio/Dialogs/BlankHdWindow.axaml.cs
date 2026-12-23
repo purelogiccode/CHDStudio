@@ -29,7 +29,7 @@ internal partial class BlankHdWindow : Window
     private string _nonTemplateSectorSize;
 
     /// <summary>True after initialization so XAML selection events can be ignored while loading.</summary>
-    private bool _initialized;
+    private readonly bool _initialized;
 
     /// <summary>True while template mode is active.</summary>
     private bool _templateMode;

@@ -520,9 +520,9 @@ public class MainWindowHelperTests : IDisposable
         var source = new byte[512 * 16];
         for (var i = 0; i < source.Length; i++)
             source[i] = (byte)((i * 11) % 251);
-        var inputPath = Path.Combine(_tempDir, "slice-input.raw");
+        var inputPath = Path.Join(_tempDir, "slice-input.raw");
         File.WriteAllBytes(inputPath, source);
-        var chdPath = Path.Combine(_tempDir, "slice-input.chd");
+        var chdPath = Path.Join(_tempDir, "slice-input.chd");
         ChdSharpEncoderService.Encode(
             "createraw",
             inputPath,
@@ -531,7 +531,7 @@ public class MainWindowHelperTests : IDisposable
             2,
             CancellationToken.None
         );
-        var outputPath = Path.Combine(_tempDir, "slice-out.img");
+        var outputPath = Path.Join(_tempDir, "slice-out.img");
         Assert.Equal(ChdError.Chderrnone, ChdFile.Open(chdPath, out var chd));
         Assert.NotNull(chd);
         using (chd)
@@ -555,7 +555,7 @@ public class MainWindowHelperTests : IDisposable
             Assert.Throws<InvalidDataException>(() =>
                 MainWindow.ExtractChdToSingleFile(
                     chd2,
-                    Path.Combine(_tempDir, "bad-start.img"),
+                    Path.Join(_tempDir, "bad-start.img"),
                     source.Length,
                     null,
                     new ChdSharpProgressLogger(static _ => { }, "Extracting"),
@@ -565,7 +565,7 @@ public class MainWindowHelperTests : IDisposable
             Assert.Throws<InvalidDataException>(() =>
                 MainWindow.ExtractChdToSingleFile(
                     chd2,
-                    Path.Combine(_tempDir, "bad-length.img"),
+                    Path.Join(_tempDir, "bad-length.img"),
                     0,
                     source.Length + 1L,
                     new ChdSharpProgressLogger(static _ => { }, "Extracting"),
@@ -578,11 +578,11 @@ public class MainWindowHelperTests : IDisposable
     [Fact]
     public void GetVerifiedChdmanOutputs_ChecksCueReferencesAndTocBin()
     {
-        var cueDir = Path.Combine(_tempDir, "cue");
+        var cueDir = Path.Join(_tempDir, "cue");
         Directory.CreateDirectory(cueDir);
-        var cuePath = Path.Combine(cueDir, "disc.cue");
-        var track1 = Path.Combine(cueDir, "disc01.bin");
-        var track2 = Path.Combine(cueDir, "disc02.bin");
+        var cuePath = Path.Join(cueDir, "disc.cue");
+        var track1 = Path.Join(cueDir, "disc01.bin");
+        var track2 = Path.Join(cueDir, "disc02.bin");
         File.WriteAllText(
             cuePath,
             "FILE \"disc01.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n"
@@ -599,7 +599,7 @@ public class MainWindowHelperTests : IDisposable
         File.WriteAllBytes(track2, []);
         Assert.Null(MainWindow.GetVerifiedChdmanOutputs("extractcd", cuePath, ".cue"));
 
-        var tocPath = Path.Combine(_tempDir, "disc.toc");
+        var tocPath = Path.Join(_tempDir, "disc.toc");
         var tocBin = Path.ChangeExtension(tocPath, ".bin");
         File.WriteAllText(tocPath, "CD_ROM\r\n");
         File.WriteAllBytes(tocBin, [1]);
@@ -610,7 +610,7 @@ public class MainWindowHelperTests : IDisposable
         File.WriteAllBytes(tocBin, []);
         Assert.Null(MainWindow.GetVerifiedChdmanOutputs("extractcd", tocPath, ".toc"));
 
-        var isoPath = Path.Combine(_tempDir, "disc.iso");
+        var isoPath = Path.Join(_tempDir, "disc.iso");
         File.WriteAllBytes(isoPath, [1]);
         Assert.Equal([isoPath], MainWindow.GetVerifiedChdmanOutputs("extractdvd", isoPath, ".iso"));
     }

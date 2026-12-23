@@ -16,7 +16,7 @@ public class ChdMetadataServiceTests : IDisposable
 
     public ChdMetadataServiceTests()
     {
-        _tempDir = Path.Combine(
+        _tempDir = Path.Join(
             Path.GetTempPath(),
             $"ChdMetadataServiceTests_{Guid.NewGuid():N}"
         );
@@ -30,7 +30,7 @@ public class ChdMetadataServiceTests : IDisposable
             if (Directory.Exists(_tempDir))
                 Directory.Delete(_tempDir, true);
         }
-        catch
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             /* ignore */
         }
@@ -40,7 +40,7 @@ public class ChdMetadataServiceTests : IDisposable
 
     private string PathFor(string name)
     {
-        return Path.Combine(_tempDir, name);
+        return Path.Join(_tempDir, name);
     }
 
     private string CreateRawChd(string name = "game.chd")

@@ -18,7 +18,7 @@ public class MetadataEditorUiTests : IDisposable
 
     public MetadataEditorUiTests()
     {
-        _tempDir = Path.Combine(
+        _tempDir = Path.Join(
             Path.GetTempPath(),
             $"MetadataEditorUiTests_{Guid.NewGuid():N}"
         );
@@ -32,7 +32,7 @@ public class MetadataEditorUiTests : IDisposable
             if (Directory.Exists(_tempDir))
                 Directory.Delete(_tempDir, true);
         }
-        catch
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             /* ignore */
         }
@@ -42,7 +42,7 @@ public class MetadataEditorUiTests : IDisposable
 
     private string PathFor(string name)
     {
-        return Path.Combine(_tempDir, name);
+        return Path.Join(_tempDir, name);
     }
 
     private string CreateRawChd()
