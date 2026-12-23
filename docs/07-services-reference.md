@@ -318,22 +318,7 @@ CHDSharp performs the actual rewrite atomically: it copies the existing file to 
 
 ---
 
-## 7.20 ChdBlankHdService
-
-`internal static class ChdBlankHdService` (`Services/ChdBlankHdService.cs`) wraps CHDSharp's blank hard-disk APIs for the Convert tab's **Create Blank HD CHD...** dialog (`Dialogs/BlankHdWindow.axaml(.cs)`).
-
-| Member | Purpose |
-|--------|---------|
-| `TryParseSize(text, out bytes, out error)` (static) | Parses plain bytes or a `K`/`M`/`G`/`T` (optionally `KB`/`MB`/`GB`/`TB`) suffix; rejects zero, malformed or overflowing values. |
-| `GetCodecTags(preset)` / `DescribeCodecs(preset)` (static) | Maps a `ChdCompressionPreset` for blank disks: Default/Uncompressed/Auto `none` (chdman's blank default), Compatible `zlib`, Smallest `zstd,lzma,zlib,huff`. |
-| `Validate(request)` (static) | Validates output path, hunk bounds (16 B-1 MiB and a multiple of the sector size), CHS/size/template geometry, sector size, and the 512-byte IDENT payload requirement. |
-| `Create(request, taskCount, onHunkCompleted, token)` (static) | Calls `ChdEncoder.CreateBlank` (size mode, using `MetadataWriter.GuessChs` and the rounded CHS product) or `ChdEncoder.CreateBlankWithChs` (explicit CHS or `HardDiskTemplates`), with `MetadataWriter.BuildIdentMetadata` for the optional `IDNT` entry and the preset codecs. Returns `BlankHdCreateResult`. |
-
-`MainWindow.CreateBlankHdAsync` writes to a `.chdtmp` staging file, runs CHDSharp's deep `Chd.CheckFile` verification, then moves the output into place; a verification failure is logged as a CHDSharp defect with `encoder diagnostics`.
-
----
-
-## 7.21 ChdExtractionService
+## 7.20 ChdExtractionService
 
 `internal static class ChdExtractionService` (`Services/ChdExtractionService.cs`) contains the UI-free CD/GD-ROM extraction layouts used by the Extract tab.
 
@@ -349,7 +334,7 @@ The dialog/UI flag `rawFrames` switches CD/GD-ROM/split layouts from cooked sect
 
 ---
 
-## 7.22 ChdInspectionService
+## 7.21 ChdInspectionService
 
 `internal sealed class ChdInspectionService : IDisposable` (`Services/ChdInspectionService.cs`) is the random-access inspection session used by the Explorer's Sector Inspector, Hunk Viewer, TOC actions and cache/preload controls.
 
@@ -365,6 +350,6 @@ The dialog/UI flag `rawFrames` switches CD/GD-ROM/split layouts from cooked sect
 
 ---
 
-## 7.23 CueStyleService
+## 7.22 CueStyleService
 
 `internal static class CueStyleService` (`Services/CueStyleService.cs`) wraps CHDSharp's `CueConverter` for the Extract tab's **CUE Tools...** dialog (`Dialogs/CueStyleWindow.axaml(.cs)`): `Match(cueText, expectedHash)` identifies chdman, Redump or Redump + CATALOG style via `CueConverter.MatchCue`, `ComputeHash` returns the SHA-1 for a normalized style, and `Convert`, `ConvertFile` and `SaveConvertedFile` convert an existing `.cue` without extracting a CHD. `ConvertForSave` additionally keeps the original single-track `FILE` reference when the target style renames the BIN and the renamed file does not exist next to the saved CUE.

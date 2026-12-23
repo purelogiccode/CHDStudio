@@ -159,6 +159,9 @@ internal class BugReportService
         // Choosing the wrong file-system parser in the CHD Explorer is a user action; the
         // message already tells the user to try another parser.
         "Try another file system parser",
+        // Explorer cache and preload values are validated user input, not application defects.
+        "Explorer: Cache size must be",
+        "Explorer: Preload limit must be",
         // CHD open/read failures during extraction are user-data problems (corrupt CHD files).
         "Failed to open '",
         // File move failures after conversion are environment issues (locked files, permissions).

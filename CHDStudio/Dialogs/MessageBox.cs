@@ -33,17 +33,20 @@ internal static class MessageBox
     {
         var dialog = new MessageDialog(messageBoxText, caption, button, icon);
         var dialogOwner = owner ?? GetMainWindow();
-        if (dialogOwner is null)
+        if (dialogOwner is not null)
         {
-            var completion = new TaskCompletionSource<MessageBoxResult>(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            );
-            dialog.Closed += (_, _) => completion.TrySetResult(dialog.Result);
-            dialog.Show();
-            return await completion.Task.ConfigureAwait(true);
+            if (!dialogOwner.IsVisible)
+                return MessageBoxResult.None;
+
+            return await dialog.ShowDialog<MessageBoxResult>(dialogOwner).ConfigureAwait(true);
         }
 
-        return await dialog.ShowDialog<MessageBoxResult>(dialogOwner).ConfigureAwait(true);
+        var completion = new TaskCompletionSource<MessageBoxResult>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        dialog.Closed += (_, _) => completion.TrySetResult(dialog.Result);
+        dialog.Show();
+        return await completion.Task.ConfigureAwait(true);
     }
 
     /// <summary>

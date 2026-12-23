@@ -22,21 +22,6 @@ Title-bar buttons: **About** (info dialog, scrollable), **AppData** (opens `%Loc
 3. Adjust options (below).
 4. Review the file list, uncheck anything you don't want, then click **Start Conversion**.
 
-### Create a blank hard-disk CHD
-
-**Create Blank HD CHD...** (next to **Start Conversion**) opens a dialog that creates a zero-filled hard-disk CHD without a source image:
-
-- **Output CHD** - choose the destination `.chd` path.
-- **Geometry** - choose one of:
-  - **Size** - bytes or a `K`/`M`/`G`/`T` suffix (for example `100M`). CHS geometry is guessed like `chdman createhd`; the final logical size is the guessed CHS product, so a size that does not divide evenly can round up slightly.
-  - **CHS geometry** - explicit cylinders, heads and sectors per track.
-  - **Disk template** - one of the 17 MAME hard-disk templates (manufacturer/model, geometry and sector size).
-- **Sector size** and **hunk size** - sector size is fixed by a selected template; hunk size must be between 16 bytes and 1 MiB and a whole multiple of the sector size.
-- **Compression** - **Default** maps to `none` (chdman's blank `createhd` default); **Smallest** tries zstd/lzma/zlib/huff, **Most compatible** uses zlib, **Uncompressed** is `none`.
-- **Optional IDENT file** - a 512-byte ATA IDENTIFY DEVICE file stored as the `IDNT` metadata entry.
-
-The new CHD is written to a `.chdtmp` staging file, deep-verified with CHDSharp, and only then moved to the destination; failures leave any existing file untouched. Progress, cancellation and the result summary use the same status/log area as batch conversion.
-
 ### Options
 
 | Option | Effect |

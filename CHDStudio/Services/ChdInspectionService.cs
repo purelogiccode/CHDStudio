@@ -150,7 +150,7 @@ internal sealed class ChdInspectionService : IDisposable
             service.ApplyOptions(options ?? new ChdInspectionOptions());
             return service;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             chd.Dispose();
             error = ex.Message;

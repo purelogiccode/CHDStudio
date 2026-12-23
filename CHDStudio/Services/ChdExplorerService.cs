@@ -124,7 +124,7 @@ internal sealed class ChdExplorerService : IDisposable
             {
                 infoReport = ChdInfoReport.Build(chdPath);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 infoReport = $"Image info unavailable: {ex.Message}";
             }
@@ -140,14 +140,14 @@ internal sealed class ChdExplorerService : IDisposable
                     out inspectionError
                 );
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 inspectionError = ex.Message;
             }
 
             return new ChdExplorerService(container, infoReport, inspection, inspectionError);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (container is not null) container.Dispose();
             error = ex.Message;

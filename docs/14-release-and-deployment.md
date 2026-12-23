@@ -138,7 +138,7 @@ node scripts/ci/version.mjs
 jb inspectcode --output=InspectCode.log CSharp_CHDStudio.sln
 ```
 
-The full suite must pass (**1,752 tests**: 1,723 unit + 29 integration), and
+The full suite must pass (**1,725 tests**: 1,696 unit + 29 integration), and
 InspectCode must report **zero warnings and zero errors**. The remaining
 InspectCode notes are suggestions, not release blockers. For a Linux bundle,
 extract the `.tar.gz` and confirm `CHDStudio` and `7zz` are executable; for a

@@ -214,6 +214,7 @@
                                 Padding="15"
                                 ToolTip.Tip="Convert tab content">
                                 <Grid
+                                    x:Name="ConversionTabGrid"
                                     RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto"
                                     ToolTip.Tip="Batch conversion controls">
                                     <Grid Grid.Row="0" Margin="0,0,0,10" ColumnDefinitions="120,*,Auto" ToolTip.Tip="Source folder selection">
@@ -270,6 +271,11 @@
                                         Margin="0,5,0,5"
                                         IsExpanded="False"
                                         ToolTip.Tip="Configure conversion settings">
+                                        <ScrollViewer
+                                            MaxHeight="{Binding #ConversionTabGrid.Bounds.Height, Converter={StaticResource TabOptionsHeightConverter}}"
+                                            VerticalScrollBarVisibility="Auto"
+                                            HorizontalScrollBarVisibility="Auto"
+                                            ToolTip.Tip="Scrollable conversion options">
                                         <Border
                                             Classes="groupBox"
                                             Margin="0,5,0,0"
@@ -291,9 +297,9 @@
                                                     Content="Process smaller files first"
                                                     HorizontalAlignment="Left"
                                                     ToolTip.Tip="Sort files by size and process the smallest ones first" />
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
+                                                <WrapPanel
+                                                    ItemSpacing="5"
+                                                    LineSpacing="5"
                                                     ToolTip.Tip="Set a per-file conversion time limit">
                                                     <CheckBox
                                                         x:Name="EnableConversionTimeoutCheckBox"
@@ -313,10 +319,10 @@
                                                         Foreground="#e6edf3"
                                                         VerticalAlignment="Center"
                                                         ToolTip.Tip="Time limit unit in minutes" />
-                                                </StackPanel>
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="10"
+                                                </WrapPanel>
+                                                <WrapPanel
+                                                    ItemSpacing="10"
+                                                    LineSpacing="5"
                                                     ToolTip.Tip="Force a specific conversion mode">
                                                     <CheckBox
                                                         x:Name="ForceCreateCdCheckBox"
@@ -333,10 +339,10 @@
                                                         Content="PSP 2048 hunk"
                                                         IsCheckedChanged="PspHunkSizeCheckBox_IsCheckedChanged"
                                                         ToolTip.Tip="Create a DVD-mode CHD with a 2048-byte hunk size (chdman createdvd -hs 2048), recommended for PSP ISOs in PPSSPP" />
-                                                </StackPanel>
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
+                                                </WrapPanel>
+                                                <WrapPanel
+                                                    ItemSpacing="5"
+                                                    LineSpacing="5"
                                                     ToolTip.Tip="Optional custom hunk and unit (sector/frame) sizes for raw, HDD and DVD output; leave blank for chdman-compatible defaults">
                                                     <TextBlock
                                                         Text="Custom hunk size:"
@@ -368,7 +374,7 @@
                                                         Foreground="#8b949e"
                                                         VerticalAlignment="Center"
                                                         ToolTip.Tip="Custom geometry applies to raw, hard-disk and DVD creation only" />
-                                                </StackPanel>
+                                                </WrapPanel>
                                                 <TextBlock
                                                     Text="Compression:"
                                                     Margin="0,6,0,0"
@@ -400,9 +406,9 @@
                                                         Click="BrowseConversionParentButton_ClickAsync"
                                                         ToolTip.Tip="Select the parent CHD for delta creation" />
                                                 </Grid>
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
+                                                <WrapPanel
+                                                    ItemSpacing="5"
+                                                    LineSpacing="5"
                                                     ToolTip.Tip="Encode only a slice of each raw, hard-disk, DVD or AVI laserdisc input (chdman -isb/-ib or -isf/-if)">
                                                     <TextBlock
                                                         Text="Slice start:"
@@ -431,9 +437,10 @@
                                                         Foreground="#8b949e"
                                                         VerticalAlignment="Center"
                                                         ToolTip.Tip="Slice values are bytes for raw/HDD/DVD inputs and frames for AVI laserdisc inputs" />
-                                                </StackPanel>
+                                                </WrapPanel>
                                             </StackPanel>
                                         </Border>
+                                        </ScrollViewer>
                                     </Expander>
 
                                     <TextBlock
@@ -509,15 +516,20 @@
                                             </DataGridTemplateColumn>
                                         </DataGrid.Columns>
                                     </DataGrid>
-                                    <WrapPanel
-                                        x:Name="FailedActionPanel"
+                                    <ScrollViewer
                                         Grid.Row="5"
-                                        Orientation="Horizontal"
-                                        HorizontalAlignment="Right"
-                                        ItemSpacing="10"
-                                        LineSpacing="8"
+                                        HorizontalScrollBarVisibility="Auto"
+                                        VerticalScrollBarVisibility="Disabled"
+                                        HorizontalContentAlignment="Right"
                                         Margin="0,0,0,10"
                                         ToolTip.Tip="Refresh, select, move, copy or submit files in the conversion list">
+                                        <WrapPanel
+                                            x:Name="FailedActionPanel"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Right"
+                                            ItemSpacing="10"
+                                            LineSpacing="8"
+                                            ToolTip.Tip="Refresh, select, move, copy or submit files in the conversion list">
                                         <Button
                                             x:Name="RefreshConversionFilesButton"
                                             AutomationProperties.Name="Refresh source file list"
@@ -587,26 +599,18 @@
                                                     Text="Requires exactly one checked row marked Failed. Multi-file sets (descriptor data files or split volumes) are packed into one ZIP first, then uploaded to the developer's private storage for investigation." />
                                             </ToolTip.Tip>
                                         </Button>
-                                    </WrapPanel>
+                                        </WrapPanel>
+                                    </ScrollViewer>
 
-                                    <Grid Grid.Row="6" ColumnDefinitions="Auto,*" ToolTip.Tip="Conversion actions">
-                                        <Button
-                                            x:Name="CreateBlankHdButton"
-                                            Classes="primary"
-                                            Content="Create _Blank HD CHD..."
-                                            Margin="0,0,10,0"
-                                            Click="CreateBlankHdButton_ClickAsync"
-                                            ToolTip.Tip="Create a blank, zero-filled hard-disk CHD with a chosen size, CHS geometry or disk template" />
-                                        <Button
-                                            Grid.Column="1"
-                                            x:Name="StartConversionButton"
-                                            AutomationProperties.Name="Start batch conversion"
-                                            Classes="success"
-                                            Content="_Start Conversion"
-                                            Click="StartConversionButton_ClickAsync"
-                                            HorizontalAlignment="Stretch"
-                                            ToolTip.Tip="Begin the batch conversion process" />
-                                    </Grid>
+                                    <Button
+                                        Grid.Row="6"
+                                        x:Name="StartConversionButton"
+                                        AutomationProperties.Name="Start batch conversion"
+                                        Classes="success"
+                                        Content="_Start Conversion"
+                                        Click="StartConversionButton_ClickAsync"
+                                        HorizontalAlignment="Stretch"
+                                        ToolTip.Tip="Begin the batch conversion process" />
                                 </Grid>
                             </Border>
                         </TabItem>
@@ -622,7 +626,10 @@
                                 CornerRadius="0,0,6,6"
                                 Padding="15"
                                 ToolTip.Tip="Verify tab content">
-                                <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" ToolTip.Tip="Batch verification controls">
+                                <Grid
+                                    x:Name="VerificationTabGrid"
+                                    RowDefinitions="Auto,Auto,Auto,*,Auto,Auto"
+                                    ToolTip.Tip="Batch verification controls">
                                     <Grid Grid.Row="0" Margin="0,0,0,10" ColumnDefinitions="120,*,Auto" ToolTip.Tip="CHD folder selection">
                                         <TextBlock
                                             Text="CHD Files:"
@@ -652,6 +659,11 @@
                                         Margin="0,5,0,5"
                                         IsExpanded="False"
                                         ToolTip.Tip="Configure verification settings">
+                                        <ScrollViewer
+                                            MaxHeight="{Binding #VerificationTabGrid.Bounds.Height, Converter={StaticResource TabOptionsHeightConverter}}"
+                                            VerticalScrollBarVisibility="Auto"
+                                            HorizontalScrollBarVisibility="Auto"
+                                            ToolTip.Tip="Scrollable verification options">
                                         <Border
                                             Classes="groupBox"
                                             Margin="0,5,0,0"
@@ -712,6 +724,7 @@
                                                     ToolTip.Tip="Search sibling .chd files for the parent SHA-1/MD5 stored in a child CHD" />
                                             </StackPanel>
                                         </Border>
+                                        </ScrollViewer>
                                     </Expander>
 
                                     <TextBlock
@@ -810,7 +823,10 @@
                                 CornerRadius="0,0,6,6"
                                 Padding="15"
                                 ToolTip.Tip="Extract tab content">
-                                <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ToolTip.Tip="Batch extraction controls">
+                                <Grid
+                                    x:Name="ExtractionTabGrid"
+                                    RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto"
+                                    ToolTip.Tip="Batch extraction controls">
                                     <Grid Grid.Row="0" Margin="0,0,0,10" ColumnDefinitions="120,*,Auto" ToolTip.Tip="CHD folder selection">
                                         <TextBlock
                                             Text="CHD Files:"
@@ -863,6 +879,11 @@
                                         Margin="0,5,0,5"
                                         IsExpanded="False"
                                         ToolTip.Tip="Configure extraction settings">
+                                        <ScrollViewer
+                                            MaxHeight="{Binding #ExtractionTabGrid.Bounds.Height, Converter={StaticResource TabOptionsHeightConverter}}"
+                                            VerticalScrollBarVisibility="Auto"
+                                            HorizontalScrollBarVisibility="Auto"
+                                            ToolTip.Tip="Scrollable extraction options">
                                         <Grid Margin="0,5,0,0" RowDefinitions="Auto" ColumnDefinitions="*,*" ToolTip.Tip="Extraction format and option groups">
                                             <Border
                                                 Grid.Column="0"
@@ -938,9 +959,9 @@
                                                         Content="Write raw 2448-byte frames (include subcode)"
                                                         HorizontalAlignment="Left"
                                                         ToolTip.Tip="Keep full 2448-byte CD frames (data + 96-byte subcode) for CD/GD-ROM CUE and split-BIN extraction instead of cooked sectors; GDI output always uses 2352-byte tracks, and TOC output always preserves subcode" />
-                                                    <StackPanel
-                                                        Orientation="Horizontal"
-                                                        Spacing="5"
+                                                    <WrapPanel
+                                                        ItemSpacing="5"
+                                                        LineSpacing="5"
                                                         ToolTip.Tip="Choose the CUE sheet style written for extracted CD images (Redump + CATALOG adds a CATALOG line)">
                                                         <TextBlock
                                                             Text="CUE style:"
@@ -951,7 +972,7 @@
                                                             x:Name="ExtractCueStyleComboBox"
                                                             MinWidth="190"
                                                             ToolTip.Tip="chdman = chdman-compatible; Redump = no CATALOG line; Redump + CATALOG = Redump style with a CATALOG line" />
-                                                    </StackPanel>
+                                                    </WrapPanel>
                                                     <Button
                                                         x:Name="ExtractCueToolsButton"
                                                         Classes="secondary"
@@ -959,9 +980,9 @@
                                                         HorizontalAlignment="Left"
                                                         Click="ExtractCueToolsButton_ClickAsync"
                                                         ToolTip.Tip="Detect an existing CUE sheet's style against a known SHA-1 hash or convert a .cue file to another style" />
-                                                    <StackPanel
-                                                        Orientation="Horizontal"
-                                                        Spacing="5"
+                                                    <WrapPanel
+                                                        ItemSpacing="5"
+                                                        LineSpacing="5"
                                                         ToolTip.Tip="Extract only a slice of a raw/HDD/DVD image (bytes) or a laserdisc AVI (frames)">
                                                         <TextBlock
                                                             Text="Slice start:"
@@ -990,7 +1011,7 @@
                                                             Foreground="#8b949e"
                                                             VerticalAlignment="Center"
                                                             ToolTip.Tip="Slice values are bytes for raw/HDD/DVD outputs and frames for laserdisc AVI output" />
-                                                    </StackPanel>
+                                                    </WrapPanel>
                                                     <TextBlock
                                                         Text="Parent CHD (for child/differential images):"
                                                         Margin="0,6,0,0"
@@ -1021,6 +1042,7 @@
                                                 </StackPanel>
                                             </Border>
                                         </Grid>
+                                        </ScrollViewer>
                                     </Expander>
 
                                     <TextBlock
@@ -1119,7 +1141,10 @@
                                 CornerRadius="0,0,6,6"
                                 Padding="15"
                                 ToolTip.Tip="Recompress tab content">
-                                <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ToolTip.Tip="Batch recompression controls">
+                                <Grid
+                                    x:Name="RecompressionTabGrid"
+                                    RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto"
+                                    ToolTip.Tip="Batch recompression controls">
                                     <Grid Grid.Row="0" Margin="0,0,0,10" ColumnDefinitions="120,*,Auto" ToolTip.Tip="CHD folder selection">
                                         <TextBlock
                                             Text="CHD Files:"
@@ -1172,6 +1197,11 @@
                                         Margin="0,5,0,5"
                                         IsExpanded="False"
                                         ToolTip.Tip="Configure recompression settings">
+                                        <ScrollViewer
+                                            MaxHeight="{Binding #RecompressionTabGrid.Bounds.Height, Converter={StaticResource TabOptionsHeightConverter}}"
+                                            VerticalScrollBarVisibility="Auto"
+                                            HorizontalScrollBarVisibility="Auto"
+                                            ToolTip.Tip="Scrollable recompression options">
                                         <Border Classes="groupBox" Margin="0,5,0,0" ToolTip.Tip="Recompression options">
                                             <StackPanel Spacing="5">
                                                 <TextBlock
@@ -1183,9 +1213,9 @@
                                                     MinWidth="280"
                                                     HorizontalAlignment="Left"
                                                     ToolTip.Tip="Default = chdman defaults; Smallest = zstd/cdzs; Compatible = zlib/cdzl; Auto = per-platform preset; Uncompressed = no compression" />
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
+                                                <WrapPanel
+                                                    ItemSpacing="5"
+                                                    LineSpacing="5"
                                                     ToolTip.Tip="Override the output hunk size (chdman copy -hs); blank keeps the source hunk size">
                                                     <TextBlock
                                                         Text="Hunk size (bytes):"
@@ -1197,10 +1227,10 @@
                                                         Width="110"
                                                         VerticalContentAlignment="Center"
                                                         ToolTip.Tip="Optional output hunk size in bytes; blank keeps the source hunk size" />
-                                                </StackPanel>
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
+                                                </WrapPanel>
+                                                <WrapPanel
+                                                    ItemSpacing="5"
+                                                    LineSpacing="5"
                                                     ToolTip.Tip="Copy only a byte slice of the source CHD (chdman copy -isb/-ib)">
                                                     <TextBlock
                                                         Text="Slice start:"
@@ -1229,7 +1259,7 @@
                                                         Foreground="#8b949e"
                                                         VerticalAlignment="Center"
                                                         ToolTip.Tip="Slice values are bytes within the decompressed source CHD" />
-                                                </StackPanel>
+                                                </WrapPanel>
                                                 <CheckBox
                                                     x:Name="RecompressVerifyCheckBox"
                                                     Content="Deep-verify each recompressed CHD before replacing the destination"
@@ -1280,25 +1310,25 @@
                                                     Margin="0,6,0,0"
                                                     HorizontalAlignment="Left"
                                                     ToolTip.Tip="Store only the hunks that differ from the selected output parent (chdman copy -op)" />
-                                                <StackPanel
-                                                    Orientation="Horizontal"
-                                                    Spacing="5"
-                                                    ToolTip.Tip="Output parent CHD for delta output">
+                                                <Grid ColumnDefinitions="*,Auto" ToolTip.Tip="Output parent CHD for delta output">
                                                     <TextBox
                                                         x:Name="RecompressDeltaParentChdTextBox"
-                                                        Width="400"
+                                                        Grid.Column="0"
+                                                        Margin="0,0,5,0"
                                                         IsReadOnly="True"
                                                         VerticalContentAlignment="Center"
                                                         ToolTip.Tip="Parent CHD used when writing a delta (child) output" />
                                                     <Button
                                                         x:Name="BrowseRecompressDeltaParentButton"
+                                                        Grid.Column="1"
                                                         Classes="primary"
                                                         Content="_Browse"
                                                         Click="BrowseRecompressDeltaParentButton_ClickAsync"
                                                         ToolTip.Tip="Select the parent CHD for delta output" />
-                                                </StackPanel>
+                                                </Grid>
                                             </StackPanel>
                                         </Border>
+                                        </ScrollViewer>
                                     </Expander>
 
                                     <TextBlock
@@ -1518,9 +1548,9 @@
                                             IsExpanded="False"
                                             VerticalAlignment="Top"
                                             ToolTip.Tip="Choose the decompressed-hunk cache size and optional in-memory preload limit for inspection tools">
-                                            <StackPanel
-                                                Orientation="Horizontal"
-                                                Spacing="6"
+                                            <WrapPanel
+                                                ItemSpacing="6"
+                                                LineSpacing="4"
                                                 Margin="0,4,0,0"
                                                 ToolTip.Tip="Inspection cache and preload settings">
                                                 <TextBlock
@@ -1554,7 +1584,7 @@
                                                     IsEnabled="False"
                                                     Click="ExplorerApplyCacheButton_ClickAsync"
                                                     ToolTip.Tip="Apply the cache and preload settings to the open image" />
-                                            </StackPanel>
+                                            </WrapPanel>
                                         </Expander>
                                     </Grid>
 

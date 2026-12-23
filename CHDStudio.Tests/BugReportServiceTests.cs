@@ -556,7 +556,13 @@ public class BugReportServiceTests
     [InlineData(
         " broken.cue cannot be converted: the cue has a TRACK entry ('TRACK 01 MODE2/2352') with no preceding FILE line; put the FILE line above the first TRACK and try again."
     )]
-    [InlineData("CHDSharp encoding failed: TRACK command without a preceding FILE command: TRACK 01 MODE2/2352")]
+    [InlineData(
+        "CHDSharp encoding failed: TRACK command without a preceding FILE command: TRACK 01 MODE2/2352"
+    )]
+    [InlineData("Explorer: Cache size must be a whole number of hunks between 1 and 4096.")]
+    [InlineData(
+        "Explorer: Preload limit must be a whole number of megabytes between 1 and 8192."
+    )]
     public void IsExcludedFromBugReport_KnownPatterns_ReturnsTrue(string message)
     {
         Assert.True(BugReportService.IsExcludedFromBugReport(message));

@@ -9,7 +9,6 @@ The current application version is **3.23.0**; the `release_3.23.0` release is p
 
 These features are already implemented and covered by tests:
 
-- Blank hard-disk CHD creation (size, CHS, templates, optional IDENT metadata, staging and verification).
 - Extraction improvements: split BIN/CUE, TOC, GD-ROM Redump CUE/BIN, GDI, raw 2448-byte frames, and CUE style conversion.
 - Metadata editor (add/replace/delete/export, atomic CHDSharp rewrite).
 - SHA-256 checksum reports alongside SHA-1, CRC-32 and XXH3-64.

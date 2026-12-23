@@ -5,9 +5,9 @@ nav_order: 12
 
 # 11. Testing
 
-The solution contains a single test project, `CHDStudio.Tests` (xUnit, `net11.0-windows`), with **1,752 tests**: 1,723 unit tests plus 29 integration tests that need a local sample folder (see §11.5), plus the shared `FakeHttpMessageHandler` and `IszImageBuilder` helpers. The unit suite includes 51 headless Avalonia UI tests and 5 diagnostic sample upload tests.
+The solution contains a single test project, `CHDStudio.Tests` (xUnit, `net11.0-windows`), with **1,725 tests**: 1,696 unit tests plus 29 integration tests that need a local sample folder (see §11.5), plus the shared `FakeHttpMessageHandler` and `IszImageBuilder` helpers. The unit suite includes 47 headless Avalonia UI tests and 5 diagnostic sample upload tests.
 
-> **Expected result on a machine without the local sample folders:** the 1,723 unit tests pass and the 29 integration tests early-return (reported as passed) because their sample folders are absent. CI excludes them with `--filter "Category!=Integration"`.
+> **Expected result on a machine without the local sample folders:** the 1,696 unit tests pass and the 29 integration tests early-return (reported as passed) because their sample folders are absent. CI excludes them with `--filter "Category!=Integration"`.
 
 ## 11.1 Running the Tests
 
@@ -57,8 +57,6 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `ChdSharpProgressLoggerTests.cs` | 10%-step throttling for reader and encoder reports, cumulative encoder ratio, repeated percents logged once, zero-total/zero-hunk edge cases, byte-count formatting |
 | `ChdChecksumReportTests.cs` | Report path/name, whole-image SHA-1/SHA-256 equals a fresh `ComputeHashes` pass, per-track blocks for CD, whole-image-only blocks for DVD, all four algorithms present |
 | `ChdMetadataServiceTests.cs` | Metadata load/add/replace/delete/export, duplicate tag indexing, combined SHA-1 recompute while raw SHA-1 and image data stay unchanged, 4-character ASCII tag and 64 KiB payload validation, text encoding (trailing NUL, printable ASCII), child-CHD and unreadable-file messages |
-| `ChdBlankHdServiceTests.cs` | Blank HD size parsing (suffixes/overflow), codec preset defaults (`none`), size-mode guessed CHS with verifiable uncompressed output, explicit CHS plus IDENT metadata, template geometry, and request validation |
-| `BlankHdUiTests.cs` | Headless UI: Convert-tab blank HD button, dialog default size/CHS/template modes, template sector-size lock, compression selection, and validation errors keeping the dialog open |
 | `ChdExtractionServiceTests.cs` | Single-BIN and split-BIN CUE cooked/raw extraction, TOC output, GDI rejection for non-GD-ROM and raw frames plus successful GD-ROM GDI extraction, GD-ROM Redump CUE/BIN extraction (density markers, sequential track files and raw-frame Redump track boundaries), CUE style conversion (Redump/CATALOG), layout resolution, split CUE pregap/postgap formatting, and CUE reference parsing |
 | `MetadataEditorUiTests.cs` | Headless UI: Explorer metadata button exists and starts disabled, dialog lists entries, switches between replace and new-entry modes, disables editing for read-only V1/V2 snapshots, adds a text entry through Apply, confirms/cancels deletion, and adds a binary entry plus exports its raw payload |
 | `ChdInfoReportTests.cs` | CD report (version/type/metadata/tracks/hunks/SHA-1, track LBA/MSF), DVD report without a track section, raw-versus-laserdisc type/flag detection, unreadable-header text instead of an exception, the richer raw-hash/unit-count/map-offset/hunk details, and image flags plus decoded IDNT/KEY/CIS metadata and AVAV/AVLD laserdisc metadata |
@@ -75,6 +73,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 | `GitHubReleaseTests.cs` | Model defaults, release and asset JSON (de)serialization, null assets handling |
 | `IsoSectorValidatorTests.cs` | Sector-size alignment warnings; descriptors/empty/missing not validated |
 | `MainWindowHelperTests.cs` | `StripUtf8BomIfPresentAsync`, `SelectChdmanErrorLine` (skips progress lines, picks last real error), staged delta validation against its parent, CHD write/PBP damage classification, chdman copy/extract arguments (including split-bin `-sb`/`%02t`, output-parent `-op`, hunk-size `-hs`, and slice `-isb`/`-ib`/`-isf`/`-if`), slice/hunk-size parsing, single-file byte-slice extraction, and CUE/TOC/single-file fallback output validation |
+| `LayoutUiTests.cs` | Headless UI: expanded Options panels stay inside the tab and scroll at small window heights |
 | `MainWindowUiTests.cs` | Headless Avalonia UI: donation banner visible/dismissed/donor states, banner and button tooltips, failure action wrapping and enablement, Select Failed, Move Failed end-to-end, donation dialog prefill/validation/Enter/Escape/typing, About donation link (metadata editor UI tests live in `MetadataEditorUiTests.cs`) |
 | `SampleUploadServiceTests.cs` | Multipart create/parts/PUT/complete sequence, request bodies, ETag and SHA-256 handoff, progress reporting, server error messages, unsupported part sizes, empty files, abort on part failure |
 | `PathUtilsTests.cs` | `SanitizeFileName`, `GetSafeTempFileName`, path validation, relative paths, best-temp-directory selection, and `CreateTempDirectoryOnSameVolume` — including the property that actually matters: a cue written in the returned directory can reach the image by a **non-rooted** relative path, checked for every ready fixed volume |
@@ -136,7 +135,7 @@ Requirements: the tests are run on Windows (the app project is `net11.0-windows`
 4. For chdman-dependent tests, early-return when `chdman.exe` is absent from `AppContext.BaseDirectory`.
 5. Prefer building binary fixtures in code (see `IszImageBuilder`) over committing them. Commit one only when the format cannot be generated trustworthily in-repo, as with `ecm-sample.ecm` (the reference encoder's own output) or the WinRAR-produced RAR volume set (there is no RAR writer in the repository).
 6. When a fixture asserts agreement with an outside implementation, add a **guard test** that the fixture still covers the cases it is meant to. A fixture can be regenerated more simply and silently stop testing anything.
-7. Run the full suite before pushing. On the maintainer's machine a full run is **1,752 passed / 0 failed** (1,723 unit including the headless UI tests + 29 integration); CI runs the unit tests only, via `--filter "Category!=Integration"` (1,723 tests). The integration classes' behaviour without samples is described in §11.5.
+7. Run the full suite before pushing. On the maintainer's machine a full run is **1,725 passed / 0 failed** (1,696 unit including the headless UI tests + 29 integration); CI runs the unit tests only, via `--filter "Category!=Integration"` (1,696 tests). The integration classes' behaviour without samples is described in §11.5.
 
 ### Analyzer constraints worth knowing
 

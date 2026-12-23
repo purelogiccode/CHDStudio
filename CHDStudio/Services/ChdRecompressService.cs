@@ -117,16 +117,7 @@ internal static class ChdRecompressService
                     );
                 }
 
-                foreach (var metadata in source.Metadata)
-                {
-                    if (
-                        SlicedStaleMetadataTags.Contains(metadata.Tag)
-                        && !staleMetadataTags.Contains(metadata.Tag)
-                    )
-                    {
-                        staleMetadataTags.Add(metadata.Tag);
-                    }
-                }
+                staleMetadataTags.AddRange(CollectStaleSlicedMetadataTags(source));
             }
         }
 
@@ -243,26 +234,31 @@ internal static class ChdRecompressService
         if (openError != ChdError.Chderrnone || source is null)
             return;
 
-        var tags = new List<string>();
+        List<string> tags;
         using (source)
         {
             if (!IsSliced(source.TotalBytes, inputStartBytes, inputLengthBytes))
                 return;
 
-            foreach (var metadata in source.Metadata)
-            {
-                if (
-                    SlicedStaleMetadataTags.Contains(metadata.Tag)
-                    && !tags.Contains(metadata.Tag)
-                )
-                {
-                    tags.Add(metadata.Tag);
-                }
-            }
+            tags = CollectStaleSlicedMetadataTags(source);
         }
 
         if (tags.Count > 0)
             StripMetadata(outputPath, outputParentPath, tags);
+    }
+
+    /// <summary>
+    ///     Returns the distinct metadata tags that become stale when a CHD is sliced.
+    /// </summary>
+    /// <param name="source">The opened source CHD.</param>
+    /// <returns>The metadata tags to remove from the sliced output.</returns>
+    private static List<string> CollectStaleSlicedMetadataTags(ChdFile source)
+    {
+        return source
+            .Metadata.Where(metadata => SlicedStaleMetadataTags.Contains(metadata.Tag))
+            .Select(static metadata => metadata.Tag)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <summary>

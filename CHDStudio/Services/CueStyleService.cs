@@ -126,9 +126,12 @@ internal static class CueStyleService
     private static List<string> GetFileReferences(string cueText)
     {
         var files = new List<string>();
-        foreach (var rawLine in cueText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (
+            var line in cueText
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(static rawLine => rawLine.Trim())
+        )
         {
-            var line = rawLine.Trim();
             if (!line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
                 continue;
 
