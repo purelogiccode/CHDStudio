@@ -1057,11 +1057,9 @@ public static class IszDecoder
 
         using var aes = Aes.Create();
         aes.Key = key;
-        // codeql[cs/ecb-encryption]
-        aes.Mode = CipherMode.ECB;
-        aes.Padding = PaddingMode.None;
-        using var decryptor = aes.CreateDecryptor();
-        decryptor.TransformBlock(buffer, 0, aligned, buffer, 0);
+        var decrypted = new byte[aligned];
+        aes.DecryptEcb(buffer.AsSpan(0, aligned), decrypted, PaddingMode.None);
+        decrypted.CopyTo(buffer, 0);
     }
 
     /// <summary>Copies a stored chunk, which is already the image's bytes.</summary>

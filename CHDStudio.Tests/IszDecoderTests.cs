@@ -827,11 +827,11 @@ public class IszDecoderTests : IDisposable
         Encoding.UTF8.GetBytes("secret").CopyTo(key, 0);
         using var aes = System.Security.Cryptography.Aes.Create();
         aes.Key = key;
-        // codeql[cs/ecb-encryption]
-        aes.Mode = System.Security.Cryptography.CipherMode.ECB;
-        aes.Padding = System.Security.Cryptography.PaddingMode.None;
-        using var encryptor = aes.CreateEncryptor();
-        encryptor.TransformBlock(buffer, offset, aligned, buffer, offset);
+        var encrypted = aes.EncryptEcb(
+            buffer.AsSpan(offset, aligned),
+            System.Security.Cryptography.PaddingMode.None
+        );
+        encrypted.CopyTo(buffer, offset);
     }
 
     [Fact]
