@@ -130,11 +130,11 @@ internal static class CueStyleService
             var line in cueText
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(static rawLine => rawLine.Trim())
+                .Where(static line =>
+                    line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)
+                )
         )
         {
-            if (!line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
-                continue;
-
             var rest = line[5..].TrimStart();
             string fileName;
             if (rest.StartsWith('"'))

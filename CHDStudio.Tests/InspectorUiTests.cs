@@ -248,17 +248,21 @@ public class InspectorUiTests : IDisposable
             parserBox.SelectedItem = parserItems.First(entry =>
                 entry.Type == ConsoleType.GenericIso9660
             );
+            var grid = Find<DataGrid>(window, "ExplorerEntriesDataGrid");
             await WaitForAsync(
                 () =>
                     (Find<TextBox>(window, "ExplorerInfoTextBox").Text ?? string.Empty).Contains(
                         "File:",
                         StringComparison.Ordinal
+                    )
+                    && grid.ItemsSource is IEnumerable<ChdExplorerItem> items
+                    && items.Any(static item =>
+                        string.Equals(item.Name, "HELLO.TXT", StringComparison.OrdinalIgnoreCase)
                     ),
                 "Explorer did not open the CHD image."
             );
 
             var info = Find<TextBox>(window, "ExplorerInfoTextBox").Text;
-            var grid = Find<DataGrid>(window, "ExplorerEntriesDataGrid");
             var entries = grid.ItemsSource;
             Assert.NotNull(entries);
             Assert.Contains(
