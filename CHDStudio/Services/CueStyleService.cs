@@ -127,15 +127,15 @@ internal static class CueStyleService
     {
         var files = new List<string>();
         foreach (
-            var line in cueText
+            var rest in cueText
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(static rawLine => rawLine.Trim())
                 .Where(static line =>
                     line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)
                 )
+                .Select(static line => line[5..].TrimStart())
         )
         {
-            var rest = line[5..].TrimStart();
             string fileName;
             if (rest.StartsWith('"'))
             {
