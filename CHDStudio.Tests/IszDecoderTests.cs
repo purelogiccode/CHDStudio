@@ -527,6 +527,64 @@ public class IszDecoderTests : IDisposable
     }
 
     [Fact]
+    public async Task SegmentedImageWithoutChunkTableUsesHeaderSegmentSize()
+    {
+        var image = BuildImage(8);
+        const int headerLength = IszImageBuilder.HeaderLength;
+        const int chunkSize = ChunkSize;
+        const int segmentSize = headerLength + 4 * chunkSize;
+        var iszPath = Path.Join(_tempDir, "segmentsize-notable.isz");
+        var firstHeader = IszImageBuilder.BuildHeader(
+            SectorSize,
+            (uint)(image.Length / SectorSize),
+            0,
+            segmentSize,
+            0,
+            chunkSize,
+            3,
+            0,
+            0,
+            0,
+            headerLength,
+            IszImageBuilder.DefaultVolumeSerial
+        );
+        using (var first = new MemoryStream())
+        {
+            first.Write(firstHeader);
+            first.Write(image.AsSpan(0, 4 * chunkSize));
+            await File.WriteAllBytesAsync(iszPath, first.ToArray());
+        }
+
+        var secondHeader = IszImageBuilder.BuildHeader(
+            SectorSize,
+            (uint)(image.Length / SectorSize),
+            0,
+            segmentSize,
+            0,
+            chunkSize,
+            3,
+            1,
+            0,
+            0,
+            headerLength,
+            IszImageBuilder.DefaultVolumeSerial
+        );
+        var secondPath = IszImageBuilder.GetSecondSegmentPath(iszPath);
+        using (var second = new MemoryStream())
+        {
+            second.Write(secondHeader);
+            second.Write(image.AsSpan(4 * chunkSize));
+            await File.WriteAllBytesAsync(secondPath, second.ToArray());
+        }
+
+        var outputPath = Path.Join(_tempDir, "segmentsize-notable.iso");
+        var result = await IszDecoder.DecodeAsync(iszPath, outputPath, Log, CancellationToken.None);
+
+        Assert.True(result.Success, result.FailureReason);
+        Assert.Equal(image, await File.ReadAllBytesAsync(outputPath));
+    }
+
+    [Fact]
     public async Task SegmentsAreReadInOrderWithAChunkStraddlingTheBoundary()
     {
         var image = BuildImage(16);

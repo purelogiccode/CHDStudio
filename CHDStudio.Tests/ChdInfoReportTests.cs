@@ -85,6 +85,53 @@ public class ChdInfoReportTests : IDisposable
     }
 
     [Fact]
+    public void Build_ReportsRawChdAsRawAndLaserDiscByMetadata()
+    {
+        var rawInput = PathFor("raw-report.bin");
+        File.WriteAllBytes(rawInput, new byte[4096 * 4]);
+        var rawPath = PathFor("raw-report.chd");
+        ChdSharpEncoderService.Encode(
+            "createraw",
+            rawInput,
+            rawPath,
+            false,
+            2,
+            CancellationToken.None
+        );
+
+        var rawReport = ChdInfoReport.Build(rawPath);
+
+        Assert.Contains("Type:        Raw", rawReport, StringComparison.Ordinal);
+        Assert.Contains("Image flags: raw", rawReport, StringComparison.Ordinal);
+        Assert.DoesNotContain("A/V (laserdisc)", rawReport, StringComparison.Ordinal);
+
+        var aviPath = Path.Join(
+            AppContext.BaseDirectory,
+            "Fixtures",
+            "laserdisc-small.avi"
+        );
+        Assert.True(File.Exists(aviPath), $"AVI fixture missing: {aviPath}");
+        var laserDiscPath = PathFor("laserdisc-report.chd");
+        ChdSharpEncoderService.Encode(
+            "createld",
+            aviPath,
+            laserDiscPath,
+            false,
+            2,
+            CancellationToken.None
+        );
+
+        var laserDiscReport = ChdInfoReport.Build(laserDiscPath);
+
+        Assert.Contains("Type:        A/V (laserdisc)", laserDiscReport, StringComparison.Ordinal);
+        Assert.Contains(
+            "Image flags: A/V (laserdisc)",
+            laserDiscReport,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public void Build_UnreadableHeaderIsReportedNotThrown()
     {
         var path = PathFor("garbage.chd");

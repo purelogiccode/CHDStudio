@@ -504,6 +504,29 @@ public class ChdSharpEncoderServiceTests : IDisposable
     }
 
     [Fact]
+    public void Encode_ByteSliceStartingAtEnd_Throws()
+    {
+        var inputPath = PathFor("slice-eof.iso");
+        File.WriteAllBytes(inputPath, new byte[2048 * 4]);
+        var chdPath = PathFor("slice-eof.chd");
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ChdSharpEncoderService.Encode(
+                "createdvd",
+                inputPath,
+                chdPath,
+                false,
+                1,
+                CancellationToken.None,
+                inputStartBytes: 2048 * 4
+            )
+        );
+
+        Assert.Contains("end of input", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(chdPath));
+    }
+
+    [Fact]
     public void Encode_SliceOnUnsupportedCommand_Throws()
     {
         File.WriteAllBytes(PathFor("slice-cd.bin"), new byte[2352 * 2]);

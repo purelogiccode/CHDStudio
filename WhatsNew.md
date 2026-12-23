@@ -5,6 +5,40 @@ nav_order: 16
 
 # What's New
 
+## 3.23.0 (2026-12-22)
+
+### New features
+
+*   **CHD metadata editor.** The Explorer's **Edit Metadata...** dialog lists every metadata entry (tag, occurrence index, size, checksum flag and text/binary preview) and adds, replaces, deletes or exports entries. CHD v3-V5 files are rewritten atomically through CHDSharp's metadata API, updating only the metadata chain and combined SHA-1 while leaving image data, map and raw SHA-1 unchanged; large files show progress and block closing during the temporary-copy rewrite.
+*   **SHA-256 checksum reports.** Optional `.checksums.txt` reports now include SHA-256 alongside SHA-1, CRC-32 and XXH3-64 for both the whole image and each CD/GD-ROM track.
+*   **Blank hard-disk CHD creation.** The Convert tab's **Create Blank HD CHD...** dialog creates zero-filled hard-disk CHDs from a size (with `K`/`M`/`G`/`T` suffixes and `chdman`-style CHS guessing), explicit CHS geometry or a built-in disk template, with validated sector/hunk sizes, optional 512-byte ATA IDENTIFY (`IDNT`) metadata, staged output and deep verification.
+*   **Expanded CHD extraction.** CHDSharp-based extraction now covers single-BIN and split-BIN CUE, cdrdao TOC, GD-ROM Redump CUE/BIN, GDI, raw 2448-byte frames and CUE style conversion (chdman, Redump and Redump + CATALOG), with matching chdman fallback validation. GD-ROM raw-frame extraction now follows the Redump track boundaries and padding fixup.
+*   **Slicing and recompression overrides.** Conversion and extraction can slice raw/HDD/DVD inputs/outputs by bytes (`-isb`/`-ib`) and AVI laserdiscs by frames (`-isf`/`-if`). Recompression accepts a hunk-size override (`copy -hs`), delta output against an output parent (`copy -op`) and byte slicing (`copy -isb`/`-ib`).
+*   **Richer Image Info.** The Explorer report adds image flags, decoded ATA IDENTIFY (`IDNT`) model/serial/firmware/geometry/LBA fields, bounded `KEY`/`CIS` previews, track LBA/MSF addresses, decoded laserdisc `AVAV` parameters and `AVLD` VBI records, plus per-codec stored bytes.
+*   **Explorer inspection tools.** New **Sector Inspector** (LBA/MSF navigation, 2352-byte sectors and raw 2448-byte frames, hex/text views, save actions, track-table and image-bounds validation), **Hunk Viewer** (map type, codec, raw/compressed lengths and stored bytes), **Copy TOC** / **Export TOC** actions, and **Cache & Preload** settings with a memory limit and fallback status.
+*   **Quick CHD info and CUE tools.** Convert, Verify, Extract and Recompress file lists show header-only CHD type, version, sizes, codecs and parent linkage in a **CHD Info** column and tooltip without decompressing or opening a child's parent. The Extract tab's **CUE Tools...** dialog detects chdman, Redump or Redump + CATALOG style against a known SHA-1 hash and converts existing `.cue` files.
+*   **Custom conversion geometry and laserdisc logging.** Raw/HDD/DVD conversions accept optional custom hunk and unit sizes (validated centrally; custom non-raw units use the built-in CHDSharp encoder). Conversion logs report the laserdisc FPS, resolution, interlacing, channels, sample rate, frame range and hunk size returned by `LaserDiscEncodingInfo`.
+
+### Library and format support
+
+*   **CCDSharp:** parses `[CDText]` packets into `DiscImage.CdTextData`, refines data-track modes from sector headers, and keeps trurip/session offset handling.
+*   **ISZSharp:** decrypts AES-128/192/256 encrypted images with a supplied password, builds segment tables from the header's `segment_size` when no segment table is embedded, and accepts extended headers like libMirage.
+*   **MDSSharp:** honors per-track start offsets in single-file MDS images and preserves the track zero/frame byte; pregap rebuilding and subchannel stripping work with offset layouts.
+*   **PBPSharp / CSOSharp:** tolerate unreliable declared size metadata (PBP extraction writes all indexed blocks when the ISO header overstates the size; CSO v1 `header_size` is informational), matching reference extractors.
+
+### Maintenance and fixes
+
+*   **CodeQL and analyzers:** resolved open code-scanning alerts (path construction, generic catch filters, LINQ filtering, readonly initialization and metadata busy-state property) and updated `Meziantou.Analyzer` to 3.0.362.
+*   **Release-review fixes:** GDI extraction now rejects raw 2448-byte frames instead of writing a descriptor that declares 2352-byte tracks; recompression rejects byte slicing for CD/GD-ROM and laserdisc sources and strips stale layout metadata from sliced raw/HDD/DVD output (including the chdman fallback); CUE Tools keeps the original single-track BIN `FILE` reference when the style-renamed file is missing; invalid Explorer cache settings no longer close the open image; raw CHDs are reported as Raw instead of A/V (laserdisc); conversion slicing rejects a start offset at end-of-file; MDS multi-session and unknown-length offset layouts keep their original data file instead of rebuilding from packed assumptions; and ISZ `segment_size` images without a chunk table decode using the implicit chunk count.
+*   **Resource path cleanup:** XAML image sources now use explicit `avares://` URIs, keeping JetBrains InspectCode at zero warnings and zero errors.
+*   **Documentation** refreshed for 3.23.0 across `ReadMe.md`, `WhatsNew.md`, `docs/` and `MissingFeatures.md`.
+
+### Tests and verification
+
+*   **Test suite:** 1,752 tests pass (1,723 unit, including 51 headless UI test cases, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** CodeQL and Code Quality run on the release commit.
+
 ## 3.22.1 (2026-12-21)
 
 ### Dependency and maintenance fixes

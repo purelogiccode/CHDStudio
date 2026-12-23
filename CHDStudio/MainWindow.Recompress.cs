@@ -584,6 +584,15 @@ internal partial class MainWindow
                         )
                     )
                     {
+                        ChdRecompressService.StripSlicedMetadataIfNeeded(
+                            sourcePath,
+                            resolution.ParentPath,
+                            staging,
+                            deltaParentPath,
+                            sliceStart,
+                            sliceLength,
+                            token
+                        );
                         LogMessage(
                             $" {_chdmanResolvedName} successfully recompressed {Path.GetFileName(sourcePath)}."
                         );

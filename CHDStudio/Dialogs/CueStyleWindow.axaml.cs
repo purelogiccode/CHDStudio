@@ -119,7 +119,6 @@ internal partial class CueStyleWindow : Window
 
         var style =
             (TargetStyleComboBox.SelectedItem as ChdCueStyleInfo)?.Style ?? ChdCueStyle.Chdman;
-        var converted = CueStyleService.Convert(cueText, ChdExtractionService.MapCueStyle(style));
 
         var sourcePath = CuePathTextBox.Text?.Trim() ?? string.Empty;
         var baseName = Path.GetFileNameWithoutExtension(sourcePath);
@@ -163,11 +162,22 @@ internal partial class CueStyleWindow : Window
             if (string.IsNullOrEmpty(Path.GetExtension(outputPath)))
                 outputPath += FileExtensions.Cue;
 
+            var converted = CueStyleService.ConvertForSave(
+                cueText,
+                outputPath,
+                ChdExtractionService.MapCueStyle(style),
+                out var preservedReference
+            );
             await File.WriteAllTextAsync(outputPath, converted, new UTF8Encoding(false));
             CuePreviewTextBox.Text = converted;
             DetectionTextBlock.Text =
                 $"Converted to {ChdCueStyleInfo.All.First(info => info.Style == style).Name} style.";
-            ShowStatus($"Saved converted CUE to '{outputPath}'.", isError: false);
+            ShowStatus(
+                preservedReference is null
+                    ? $"Saved converted CUE to '{outputPath}'."
+                    : $"Saved converted CUE to '{outputPath}' (kept FILE reference '{preservedReference}' because the renamed file does not exist).",
+                isError: false
+            );
             return true;
         }
         catch (Exception ex)

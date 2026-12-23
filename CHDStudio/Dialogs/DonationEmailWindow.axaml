@@ -29,7 +29,7 @@
                 Margin="15,0,0,0"
                 VerticalAlignment="Center"
                 ToolTip.Tip="Dialog identity">
-                <Image Source="/Assets/chd.png" Width="20" Height="20" ToolTip.Tip="CHD Studio logo" />
+                <Image Source="avares://CHDStudio/Assets/chd.png" Width="20" Height="20" ToolTip.Tip="CHD Studio logo" />
                 <TextBlock Text="Donation Status" Classes="headerTitle" ToolTip.Tip="Window title" />
             </StackPanel>
             <Button

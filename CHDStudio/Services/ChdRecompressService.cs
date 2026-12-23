@@ -15,6 +15,27 @@ namespace CHDStudio.Services;
 internal static class ChdRecompressService
 {
     /// <summary>
+    ///     Metadata tags whose payload describes the unsliced image layout and becomes stale when
+    ///     the output logical size changes through byte slicing.
+    /// </summary>
+    private static readonly HashSet<string> SlicedStaleMetadataTags = new(
+        StringComparer.Ordinal
+    )
+    {
+        "GDDD",
+        "IDNT",
+        "KEY ",
+        "CIS ",
+        "AVAV",
+        "AVLD",
+        "CHT2",
+        "CHGD",
+        "CHCD",
+        "CHTR",
+        "CHGT"
+    };
+
+    /// <summary>
     ///     Recompresses <paramref name="sourcePath" /> into <paramref name="outputPath" />.
     /// </summary>
     /// <param name="sourcePath">Source CHD path (standalone or child).</param>
@@ -75,6 +96,7 @@ internal static class ChdRecompressService
 
         DiscPlatform? platform = null;
         string command;
+        var staleMetadataTags = new List<string>();
         using (source)
         {
             command = DetectCommand(source);
@@ -84,6 +106,27 @@ internal static class ChdRecompressService
             )
             {
                 platform = DiscDetector.Detect(source).Platform;
+            }
+
+            if (IsSliced(source.TotalBytes, inputStartBytes, inputLengthBytes))
+            {
+                if (command is "createcd" or "createld" || IsLaserDisc(source))
+                {
+                    throw new InvalidDataException(
+                        "Byte slicing is not supported for CD, GD-ROM or laserdisc A/V CHDs because their track and A/V metadata would no longer match the sliced image."
+                    );
+                }
+
+                foreach (var metadata in source.Metadata)
+                {
+                    if (
+                        SlicedStaleMetadataTags.Contains(metadata.Tag)
+                        && !staleMetadataTags.Contains(metadata.Tag)
+                    )
+                    {
+                        staleMetadataTags.Add(metadata.Tag);
+                    }
+                }
             }
         }
 
@@ -110,6 +153,8 @@ internal static class ChdRecompressService
         try
         {
             ChdEncoder.Copy(sourcePath, outputPath, codecTags, options, token);
+            if (staleMetadataTags.Count > 0)
+                StripMetadata(outputPath, outputParentPath, staleMetadataTags);
         }
         catch (FileNotFoundException ex)
         {
@@ -169,6 +214,127 @@ internal static class ChdRecompressService
             }
 
             return ChdCompressionPresets.GetChdmanCodecArgument(preset, command, platform);
+        }
+    }
+
+    /// <summary>
+    ///     Removes stale layout metadata from a sliced CHD produced by the chdman fallback. The
+    ///     built-in path strips the entries itself; this applies the same cleanup after chdman
+    ///     clones the source metadata.
+    /// </summary>
+    /// <param name="sourcePath">Source CHD path.</param>
+    /// <param name="parentPath">Optional parent of a child source.</param>
+    /// <param name="outputPath">Sliced output CHD path.</param>
+    /// <param name="outputParentPath">Optional parent of a delta output.</param>
+    /// <param name="inputStartBytes">Starting byte offset into the source.</param>
+    /// <param name="inputLengthBytes">Requested source byte length, or null for the rest.</param>
+    /// <param name="token">Cancellation token.</param>
+    internal static void StripSlicedMetadataIfNeeded(
+        string sourcePath,
+        string? parentPath,
+        string outputPath,
+        string? outputParentPath,
+        long inputStartBytes,
+        long? inputLengthBytes,
+        CancellationToken token
+    )
+    {
+        var openError = ChdFile.Open(sourcePath, parentPath, out var source, token);
+        if (openError != ChdError.Chderrnone || source is null)
+            return;
+
+        var tags = new List<string>();
+        using (source)
+        {
+            if (!IsSliced(source.TotalBytes, inputStartBytes, inputLengthBytes))
+                return;
+
+            foreach (var metadata in source.Metadata)
+            {
+                if (
+                    SlicedStaleMetadataTags.Contains(metadata.Tag)
+                    && !tags.Contains(metadata.Tag)
+                )
+                {
+                    tags.Add(metadata.Tag);
+                }
+            }
+        }
+
+        if (tags.Count > 0)
+            StripMetadata(outputPath, outputParentPath, tags);
+    }
+
+    /// <summary>
+    ///     Returns whether the requested byte range differs from the whole source image.
+    /// </summary>
+    /// <param name="logicalBytes">Source image logical size in bytes.</param>
+    /// <param name="inputStartBytes">Starting byte offset into the source.</param>
+    /// <param name="inputLengthBytes">Requested byte length, or null for the rest.</param>
+    /// <returns>True when the output would be a slice of the source.</returns>
+    private static bool IsSliced(ulong logicalBytes, long inputStartBytes, long? inputLengthBytes)
+    {
+        if (inputStartBytes != 0)
+            return true;
+
+        return inputLengthBytes is { } length && (ulong)length != logicalBytes;
+    }
+
+    /// <summary>Returns whether the CHD carries laserdisc A/V metadata.</summary>
+    /// <param name="chd">The opened CHD.</param>
+    /// <returns>True when AVAV or AVLD metadata is present.</returns>
+    private static bool IsLaserDisc(ChdFile chd)
+    {
+        foreach (var metadata in chd.Metadata)
+        {
+            if (
+                string.Equals(metadata.Tag, "AVAV", StringComparison.Ordinal)
+                || string.Equals(metadata.Tag, "AVLD", StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Deletes stale metadata entries from the output CHD in place.</summary>
+    /// <param name="chdPath">Output CHD path.</param>
+    /// <param name="parentPath">Optional parent for a delta child output.</param>
+    /// <param name="tags">Metadata tags to remove.</param>
+    /// <exception cref="InvalidDataException">The output could not be reopened or rewritten.</exception>
+    private static void StripMetadata(
+        string chdPath,
+        string? parentPath,
+        IReadOnlyList<string> tags
+    )
+    {
+        var openError = ChdFile.Open(chdPath, parentPath, out var output);
+        if (openError != ChdError.Chderrnone || output is null)
+        {
+            throw new InvalidDataException(
+                $"The recompressed CHD could not be reopened to remove stale metadata ({openError.GetMessage()} ({openError}))."
+            );
+        }
+
+        using (output)
+        {
+            foreach (var tag in tags)
+            {
+                while (true)
+                {
+                    var result = output.DeleteMetadata(tag);
+                    if (result == ChdError.Chderrmetadatanotfound)
+                        break;
+                    if (result != ChdError.Chderrnone)
+                    {
+                        throw new InvalidDataException(
+                            $"Stale metadata '{tag}' could not be removed from the recompressed CHD ({result.GetMessage()} ({result}))."
+                        );
+                    }
+                }
+            }
         }
     }
 

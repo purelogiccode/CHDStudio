@@ -198,10 +198,12 @@ internal static class ChdSharpEncoderService
         {
             var unitBytes = effectiveUnitBytes;
             var fileSize = new FileInfo(inputPath).Length;
-            if (inputStartBytes > fileSize)
+            if (inputStartBytes >= fileSize)
             {
                 throw new InvalidDataException(
-                    $"Input start offset {inputStartBytes:N0} is beyond end of input ({fileSize:N0} bytes)."
+                    inputStartBytes == fileSize
+                        ? $"Input start offset {inputStartBytes:N0} is at end of input ({fileSize:N0} bytes); there is no data to encode."
+                        : $"Input start offset {inputStartBytes:N0} is beyond end of input ({fileSize:N0} bytes)."
                 );
             }
 

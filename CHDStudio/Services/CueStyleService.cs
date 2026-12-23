@@ -72,6 +72,111 @@ internal static class CueStyleService
         return System.Convert.ToHexString(hash).ToLowerInvariant();
     }
 
+    /// <summary>
+    ///     Converts CUE text for saving to <paramref name="outputPath" />. When the target style
+    ///     renames the single-track BIN (for example Redump to chdman) and the renamed file does
+    ///     not exist next to the saved CUE, the original FILE reference is kept so the saved CUE
+    ///     still points at the untouched BIN file.
+    /// </summary>
+    /// <param name="cueText">Source CUE text.</param>
+    /// <param name="outputPath">Path where the converted CUE will be saved.</param>
+    /// <param name="style">Target style.</param>
+    /// <param name="preservedReference">
+    ///     Receives the original FILE reference when it was kept, or null when the converted
+    ///     reference was used unchanged.
+    /// </param>
+    /// <returns>The converted CUE text.</returns>
+    internal static string ConvertForSave(
+        string cueText,
+        string outputPath,
+        CueStyle style,
+        out string? preservedReference
+    )
+    {
+        ArgumentNullException.ThrowIfNull(cueText);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+
+        preservedReference = null;
+        var converted = Convert(cueText, style);
+        var sourceFiles = GetFileReferences(cueText);
+        var convertedFiles = GetFileReferences(converted);
+        if (
+            sourceFiles.Count != 1
+            || convertedFiles.Count != 1
+            || string.Equals(sourceFiles[0], convertedFiles[0], StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return converted;
+        }
+
+        var outputDirectory = Path.GetDirectoryName(outputPath) ?? string.Empty;
+        var convertedPath = Path.IsPathRooted(convertedFiles[0])
+            ? convertedFiles[0]
+            : Path.Join(outputDirectory, convertedFiles[0]);
+        if (File.Exists(convertedPath))
+            return converted;
+
+        preservedReference = sourceFiles[0];
+        return ReplaceSingleFileReference(converted, sourceFiles[0]);
+    }
+
+    /// <summary>Returns the FILE entries in CUE text in order.</summary>
+    /// <param name="cueText">CUE sheet text.</param>
+    /// <returns>The referenced file names.</returns>
+    private static List<string> GetFileReferences(string cueText)
+    {
+        var files = new List<string>();
+        foreach (var rawLine in cueText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (!line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var rest = line[5..].TrimStart();
+            string fileName;
+            if (rest.StartsWith('"'))
+            {
+                var closing = rest.IndexOf('"', 1);
+                if (closing <= 1)
+                    continue;
+                fileName = rest[1..closing];
+            }
+            else
+            {
+                var space = rest.IndexOf(' ');
+                fileName = space >= 0 ? rest[..space] : rest;
+            }
+
+            if (fileName.Length > 0)
+                files.Add(fileName);
+        }
+
+        return files;
+    }
+
+    /// <summary>Replaces the quoted file name in the single FILE line of CUE text.</summary>
+    /// <param name="cueText">CUE sheet text.</param>
+    /// <param name="fileName">Replacement file name.</param>
+    /// <returns>The updated CUE sheet text.</returns>
+    private static string ReplaceSingleFileReference(string cueText, string fileName)
+    {
+        var lines = cueText.Split("\r\n");
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var line = lines[index];
+            if (!line.StartsWith("FILE ", StringComparison.Ordinal))
+                continue;
+
+            var opening = line.IndexOf('"');
+            var closing = line.LastIndexOf('"');
+            if (opening >= 0 && closing > opening)
+                lines[index] = $"{line[..(opening + 1)]}{fileName}{line[closing..]}";
+            break;
+        }
+
+        return string.Join("\r\n", lines);
+    }
+
     /// <summary>Reads a CUE file and converts it to the requested style.</summary>
     /// <param name="cuePath">Path of the existing CUE file.</param>
     /// <param name="style">Target style.</param>

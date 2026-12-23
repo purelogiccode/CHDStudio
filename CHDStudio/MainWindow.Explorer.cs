@@ -393,10 +393,6 @@ internal partial class MainWindow
         var consoleType = parser?.Type ?? ConsoleType.GenericIso9660;
         var parserName = parser?.DisplayName ?? consoleType.ToString();
 
-        await RetireExplorerAsync();
-
-        ExplorerInfoTextBox.Text = string.Empty;
-
         if (!TryGetExplorerInspectionOptions(out var inspectionOptions, out var optionsError))
         {
             var message = optionsError ?? "The Explorer cache settings are not valid.";
@@ -405,6 +401,10 @@ internal partial class MainWindow
             ShowError(message);
             return;
         }
+
+        await RetireExplorerAsync();
+
+        ExplorerInfoTextBox.Text = string.Empty;
 
         SetExplorerBusy(true, $"Opening '{Path.GetFileName(chdPath)}' as {parserName}...");
         LogMessage($"Explorer: opening '{chdPath}' with the {parserName} parser...");

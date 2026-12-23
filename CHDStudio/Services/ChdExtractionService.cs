@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using CHDSharp;
 using CHDSharp.Models;
@@ -107,9 +108,11 @@ internal static class ChdExtractionService
                 token,
                 cueStyle
             ),
+            ChdExtractionLayout.Gdi when rawFrames => throw new InvalidDataException(
+                "GDI extraction writes 2352-byte tracks, so raw 2448-byte frames are not supported for GDI output. Clear the raw-frame option or choose CD (.cue), Split BIN/CUE or TOC output."
+            ),
             ChdExtractionLayout.Gdi => ExtractGdi(
                 chd,
-                rawFrames,
                 outputDir,
                 baseFileName,
                 progress,
@@ -421,9 +424,8 @@ internal static class ChdExtractionService
             throw new InvalidDataException("GD-ROM CUE extraction requires a GD-ROM image.");
         EnsureCdTracks(chd);
 
-        var rawTracks = chd.Tracks!;
         var cueTracks = chd.GetTracksForCue();
-        if (cueTracks.Count != rawTracks.Count)
+        if (cueTracks.Count != chd.Tracks!.Count)
             throw new InvalidDataException("The GD-ROM track metadata could not be parsed consistently.");
 
         var created = new List<string>();
@@ -433,10 +435,11 @@ internal static class ChdExtractionService
             var fileName = GetTrackFileName(baseFileName, index + 1);
             var filePath = Path.Join(outputDir, fileName);
             var error = rawFrames
-                ? chd.WriteTrackToFile(
-                    rawTracks[index],
+                ? WriteGdRomRawTrack(
+                    chd,
+                    cueTracks,
+                    index,
                     filePath,
-                    cooked: false,
                     progress,
                     token
                 )
@@ -462,9 +465,179 @@ internal static class ChdExtractionService
         return created;
     }
 
+    /// <summary>
+    ///     Writes a GD-ROM track as raw 2448-byte frames using the Redump CUE track layout fixup,
+    ///     including split pregap frames pulled from the previous track and padding exclusion.
+    /// </summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="tracks">GD-ROM track list after the Redump CUE fixup.</param>
+    /// <param name="trackIndex">Zero-based track index.</param>
+    /// <param name="path">Output file path.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The extraction error code, or none on success.</returns>
+    private static ChdError WriteGdRomRawTrack(
+        ChdFile chd,
+        IReadOnlyList<ChdTrackInfo> tracks,
+        int trackIndex,
+        string path,
+        IProgress<ChdProgress>? progress,
+        CancellationToken token
+    )
+    {
+        var track = tracks[trackIndex];
+        var unitBytes = chd.UnitBytes;
+        if (unitBytes == 0)
+            return ChdError.Chderrinvalidparameter;
+
+        var actualFrames = track.Frames - track.PadFrames + track.SplitFrames;
+        if (actualFrames < 0)
+            actualFrames = 0;
+
+        var swapCdda = chd.IsLittleEndianAudio && unitBytes == 2448;
+        const int framesPerChunk = 256;
+        var buffer = new byte[(int)unitBytes * framesPerChunk];
+        var stopwatch = progress is not null ? Stopwatch.StartNew() : null;
+        var totalBytes = (ulong)actualFrames * unitBytes;
+        var writtenBytes = 0UL;
+
+        try
+        {
+            using var output = new FileStream(
+                path,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                1024 * 1024
+            );
+
+            if (track.SplitFrames > 0 && trackIndex > 0)
+            {
+                var previous = tracks[trackIndex - 1];
+                var splitStart = previous.StartFrame
+                    + (ulong)Math.Max(previous.Frames - track.SplitFrames, 0);
+                var error = WriteRawFrames(
+                    chd,
+                    output,
+                    splitStart,
+                    track.SplitFrames,
+                    buffer,
+                    unitBytes,
+                    swapCdda && previous.TrackType == ChdTrackType.Audio,
+                    progress,
+                    stopwatch,
+                    totalBytes,
+                    ref writtenBytes,
+                    token
+                );
+                if (error != ChdError.Chderrnone)
+                    return error;
+            }
+
+            var currentFrames = track.Frames - track.PadFrames;
+            if (currentFrames < 0)
+                currentFrames = 0;
+            return WriteRawFrames(
+                chd,
+                output,
+                track.StartFrame,
+                currentFrames,
+                buffer,
+                unitBytes,
+                swapCdda && track.TrackType == ChdTrackType.Audio,
+                progress,
+                stopwatch,
+                totalBytes,
+                ref writtenBytes,
+                token
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return ex is InvalidDataException
+                ? ChdError.Chderrdecompressionerror
+                : ChdError.Chderrwriteerror;
+        }
+    }
+
+    /// <summary>Copies a contiguous range of raw frames from the CHD to an output stream.</summary>
+    /// <param name="chd">Opened CHD image.</param>
+    /// <param name="output">Destination stream.</param>
+    /// <param name="startFrame">First CHD frame to copy.</param>
+    /// <param name="frameCount">Number of frames to copy.</param>
+    /// <param name="buffer">Reusable read buffer.</param>
+    /// <param name="unitBytes">Frame size in bytes.</param>
+    /// <param name="swapCdda">True to byte-swap legacy little-endian GD-ROM CDDA frames in this range.</param>
+    /// <param name="progress">Optional progress reporter.</param>
+    /// <param name="stopwatch">Elapsed timer for progress reports, or null.</param>
+    /// <param name="totalBytes">Total output bytes for progress.</param>
+    /// <param name="writtenBytes">Running output byte count.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The extraction error code, or none on success.</returns>
+    private static ChdError WriteRawFrames(
+        ChdFile chd,
+        Stream output,
+        ulong startFrame,
+        int frameCount,
+        byte[] buffer,
+        uint unitBytes,
+        bool swapCdda,
+        IProgress<ChdProgress>? progress,
+        Stopwatch? stopwatch,
+        ulong totalBytes,
+        ref ulong writtenBytes,
+        CancellationToken token
+    )
+    {
+        var framesPerChunk = buffer.Length / (int)unitBytes;
+        var remaining = frameCount;
+        var frame = startFrame;
+        while (remaining > 0)
+        {
+            token.ThrowIfCancellationRequested();
+            var chunkFrames = Math.Min(remaining, framesPerChunk);
+            var chunkBytes = chunkFrames * (int)unitBytes;
+            var error = chd.Read(frame * unitBytes, buffer, 0, chunkBytes, token);
+            if (error != ChdError.Chderrnone)
+                return error;
+
+            if (swapCdda)
+            {
+                for (var index = 0; index < chunkFrames; index++)
+                {
+                    var offset = index * (int)unitBytes;
+                    for (var sample = 0; sample < 2352; sample += 2)
+                        (buffer[offset + sample], buffer[offset + sample + 1]) = (
+                            buffer[offset + sample + 1],
+                            buffer[offset + sample]
+                        );
+                }
+            }
+
+            output.Write(buffer, 0, chunkBytes);
+            writtenBytes += (ulong)chunkBytes;
+            frame += (ulong)chunkFrames;
+            remaining -= chunkFrames;
+            progress?.Report(
+                new ChdProgress(
+                    0,
+                    0,
+                    (long)Math.Min(writtenBytes, totalBytes),
+                    (long)totalBytes,
+                    stopwatch?.Elapsed ?? TimeSpan.Zero
+                )
+            );
+        }
+
+        return ChdError.Chderrnone;
+    }
+
     /// <summary>Extracts a GD-ROM image as per-track binary files plus a GDI descriptor.</summary>
     /// <param name="chd">Opened CHD image.</param>
-    /// <param name="rawFrames">True to write raw 2448-byte frames.</param>
     /// <param name="outputDir">Destination directory.</param>
     /// <param name="baseFileName">Base output name.</param>
     /// <param name="progress">Optional progress reporter.</param>
@@ -472,7 +645,6 @@ internal static class ChdExtractionService
     /// <returns>The created file paths.</returns>
     private static IReadOnlyList<string> ExtractGdi(
         ChdFile chd,
-        bool rawFrames,
         string outputDir,
         string baseFileName,
         IProgress<ChdProgress>? progress,
@@ -492,7 +664,7 @@ internal static class ChdExtractionService
             baseFileName,
             progress,
             token,
-            cooked: !rawFrames
+            cooked: true
         );
         ThrowIfFailed(result);
         return result.CreatedFiles;

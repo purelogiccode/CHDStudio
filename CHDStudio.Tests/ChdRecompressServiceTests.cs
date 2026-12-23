@@ -311,6 +311,171 @@ public class ChdRecompressServiceTests : IDisposable
     }
 
     [Fact]
+    public void Recompress_WithByteSlice_RejectsCd()
+    {
+        File.WriteAllBytes(PathFor("cd-slice.bin"), new byte[2352 * 5]);
+        var cuePath = PathFor("cd-slice.cue");
+        File.WriteAllText(
+            cuePath,
+            "FILE \"cd-slice.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+        );
+        var sourcePath = PathFor("cd-slice-source.chd");
+        ChdSharpEncoderService.Encode(
+            "createcd",
+            cuePath,
+            sourcePath,
+            false,
+            2,
+            CancellationToken.None
+        );
+        var outputPath = PathFor("cd-slice-output.chd");
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ChdRecompressService.Recompress(
+                sourcePath,
+                outputPath,
+                ChdCompressionPreset.Default,
+                null,
+                true,
+                2,
+                CancellationToken.None,
+                inputStartBytes: 2352
+            )
+        );
+
+        Assert.Contains("slicing", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("CD", error.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(outputPath));
+    }
+
+    [Fact]
+    public void Recompress_WithByteSlice_RejectsLaserDisc()
+    {
+        var aviPath = Path.Join(
+            AppContext.BaseDirectory,
+            "Fixtures",
+            "laserdisc-small.avi"
+        );
+        Assert.True(File.Exists(aviPath), $"AVI fixture missing: {aviPath}");
+        var sourcePath = PathFor("ld-slice-source.chd");
+        ChdSharpEncoderService.Encode(
+            "createld",
+            aviPath,
+            sourcePath,
+            false,
+            2,
+            CancellationToken.None
+        );
+        var outputPath = PathFor("ld-slice-output.chd");
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ChdRecompressService.Recompress(
+                sourcePath,
+                outputPath,
+                ChdCompressionPreset.Default,
+                null,
+                true,
+                2,
+                CancellationToken.None,
+                inputStartBytes: 1024
+            )
+        );
+
+        Assert.Contains("laserdisc", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(outputPath));
+    }
+
+    [Fact]
+    public void Recompress_WithByteSlice_StripsStaleLayoutMetadata()
+    {
+        var sourceInput = PathFor("hdd-slice.bin");
+        var sourceBytes = new byte[512 * 512];
+        for (var i = 0; i < sourceBytes.Length; i++)
+            sourceBytes[i] = (byte)((i * 7) % 251);
+        File.WriteAllBytes(sourceInput, sourceBytes);
+        var sourcePath = PathFor("hdd-slice-source.chd");
+        ChdSharpEncoderService.Encode(
+            "createhd",
+            sourceInput,
+            sourcePath,
+            false,
+            2,
+            CancellationToken.None
+        );
+        ChdMetadataService.SetEntry(sourcePath, "IDNT", new byte[512], 0, true);
+        ChdMetadataService.SetEntry(sourcePath, "KEY ", [1, 2, 3], 0, true);
+        ChdMetadataService.SetEntry(sourcePath, "CIS ", [4, 5, 6], 0, true);
+        ChdMetadataService.SetEntry(sourcePath, "GAME", "test\0"u8.ToArray(), 0, true);
+
+        var outputPath = PathFor("hdd-slice-output.chd");
+        ChdRecompressService.Recompress(
+            sourcePath,
+            outputPath,
+            ChdCompressionPreset.Default,
+            null,
+            true,
+            2,
+            CancellationToken.None,
+            inputStartBytes: 512 * 64,
+            inputLengthBytes: 512 * 128
+        );
+
+        AssertVerifies(outputPath);
+        Assert.Equal(ChdError.Chderrnone, ChdFile.Open(outputPath, out var output));
+        using (output)
+        {
+            Assert.NotNull(output);
+            Assert.Equal(512UL * 128UL, output.TotalBytes);
+            Assert.DoesNotContain(
+                output.Metadata,
+                static entry => entry.Tag is "GDDD" or "IDNT" or "KEY " or "CIS "
+            );
+            Assert.Contains(
+                output.Metadata,
+                static entry => string.Equals(entry.Tag, "GAME", StringComparison.Ordinal)
+            );
+        }
+    }
+
+    [Fact]
+    public void Recompress_WithByteSlice_KeepsDvdMetadata()
+    {
+        var sourceInput = PathFor("dvd-slice.iso");
+        File.WriteAllBytes(sourceInput, new byte[2048 * 16]);
+        var sourcePath = PathFor("dvd-slice-source.chd");
+        ChdSharpEncoderService.Encode(
+            "createdvd",
+            sourceInput,
+            sourcePath,
+            false,
+            2,
+            CancellationToken.None
+        );
+
+        var outputPath = PathFor("dvd-slice-output.chd");
+        ChdRecompressService.Recompress(
+            sourcePath,
+            outputPath,
+            ChdCompressionPreset.Default,
+            null,
+            true,
+            2,
+            CancellationToken.None,
+            inputStartBytes: 2048 * 4,
+            inputLengthBytes: 2048 * 8
+        );
+
+        AssertVerifies(outputPath);
+        Assert.Equal(ChdError.Chderrnone, ChdFile.Open(outputPath, out var output));
+        using (output)
+        {
+            Assert.NotNull(output);
+            Assert.True(output.IsDvd);
+            Assert.Equal(2048UL * 8UL, output.TotalBytes);
+        }
+    }
+
+    [Fact]
     public void Recompress_WithByteSlice_WritesSlicedImageAndVerifies()
     {
         var source = new byte[4096 * 16];

@@ -52,25 +52,7 @@ internal sealed record ChdQuickInfo(string Type, string Details, string ToolTip)
             );
         }
 
-        string? classification;
-        try
-        {
-            _ = Chd.Classify(path, out classification);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            classification = null;
-        }
-
-        var baseType = classification switch
-        {
-            "cd" => "CD",
-            "dvd" => "DVD",
-            "hdd" => "HDD",
-            "gd-rom" => "GD-ROM",
-            null => header.HasParent ? "Child" : "A/V (laserdisc)",
-            _ => classification.ToUpperInvariant(),
-        };
+        var baseType = header.HasParent ? "Child" : DescribeImageType(path);
         var type =
             header.HasParent && !string.Equals(baseType, "Child", StringComparison.Ordinal)
                 ? $"Child ({baseType})"
@@ -122,6 +104,58 @@ internal sealed record ChdQuickInfo(string Type, string Details, string ToolTip)
         }
 
         return new ChdQuickInfo(type, detailsBuilder.ToString(), tooltip.ToString().TrimEnd());
+    }
+
+    /// <summary>
+    ///     Determines the image type from the CHD flags and metadata. Laserdisc A/V images are
+    ///     recognized by their AVAV/AVLD metadata; other images without CD/DVD/HDD metadata are raw.
+    /// </summary>
+    /// <param name="path">Path of the CHD image.</param>
+    /// <returns>The short type label.</returns>
+    private static string DescribeImageType(string path)
+    {
+        try
+        {
+            var error = ChdFile.Open(path, out var chd);
+            if (error != ChdError.Chderrnone || chd is null)
+                return "Raw";
+
+            using (chd)
+            {
+                if (chd.IsGdRom)
+                    return "GD-ROM";
+                if (chd.IsCd)
+                    return "CD";
+                if (chd.IsDvd)
+                    return "DVD";
+                if (chd.IsHdd)
+                    return "HDD";
+                return HasAvMetadata(chd) ? "A/V (laserdisc)" : "Raw";
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return "Raw";
+        }
+    }
+
+    /// <summary>Returns whether the CHD carries laserdisc A/V metadata.</summary>
+    /// <param name="chd">The opened CHD.</param>
+    /// <returns>True when AVAV or AVLD metadata is present.</returns>
+    private static bool HasAvMetadata(ChdFile chd)
+    {
+        foreach (var entry in chd.Metadata)
+        {
+            if (
+                string.Equals(entry.Tag, "AVAV", StringComparison.Ordinal)
+                || string.Equals(entry.Tag, "AVLD", StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Formats a hash as lowercase hex, or a placeholder when absent.</summary>

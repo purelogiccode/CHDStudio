@@ -156,7 +156,11 @@ public static class MdsInputPreparer
                 var pregap = perTrackPregaps[track.Number];
                 return (pregap.Representable && !pregap.PregapInFile, pregap.PregapInFile);
             };
-        var useTrackOffsets = dataFiles.Count == 1 && !decodedTrackData;
+        var offsetLayoutKnown =
+            disc.SessionCount <= 1
+            && disc.Tracks.All(static t => t.LengthSectors > 0)
+            && (!disc.HasPregapInfo || perTrackPregaps is not null || pregapPlan != PregapPlan.None);
+        var useTrackOffsets = dataFiles.Count == 1 && !decodedTrackData && offsetLayoutKnown;
 
         if (missingPregaps > 0)
         {
@@ -668,7 +672,14 @@ public static class MdsInputPreparer
         bool useTrackOffsets
     )
     {
-        if (!useTrackOffsets) return false;
+        if (
+            !useTrackOffsets
+            || disc.SessionCount > 1
+            || disc.Tracks.Any(static t => t.LengthSectors <= 0)
+        )
+        {
+            return false;
+        }
 
         long position = 0;
         foreach (var track in disc.Tracks)

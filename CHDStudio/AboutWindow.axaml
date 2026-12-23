@@ -29,7 +29,7 @@
                 Margin="15,0,0,0"
                 VerticalAlignment="Center"
                 ToolTip.Tip="Application identity">
-                <Image Source="/Assets/logo.png" Width="20" Height="20" ToolTip.Tip="CHD Studio logo" />
+                <Image Source="avares://CHDStudio/Assets/logo.png" Width="20" Height="20" ToolTip.Tip="CHD Studio logo" />
                 <TextBlock Text="About CHD Studio" Classes="headerTitle" ToolTip.Tip="Window title" />
             </StackPanel>
             <Button
@@ -50,7 +50,7 @@
             <!--  Logo Section  -->
             <Border Grid.Row="0" Classes="statCard" Margin="0,0,0,15" Padding="15" ToolTip.Tip="Application logo">
                 <StackPanel HorizontalAlignment="Center" ToolTip.Tip="Application logo section">
-                    <Image Width="130" Height="130" Source="/Assets/logo.png" ToolTip.Tip="CHD Studio application icon" />
+                    <Image Width="130" Height="130" Source="avares://CHDStudio/Assets/logo.png" ToolTip.Tip="CHD Studio application icon" />
                 </StackPanel>
             </Border>
 

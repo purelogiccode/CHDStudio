@@ -148,7 +148,7 @@ internal static class ChdInfoReport
         if (chd.IsHdd)
             flags.Add("hard disk");
         if (!chd.IsCd && !chd.IsGdRom && !chd.IsDvd && !chd.IsHdd)
-            flags.Add("A/V (laserdisc)");
+            flags.Add(HasAvMetadata(chd) ? "A/V (laserdisc)" : "raw");
         if (chd.RequiresParent)
             flags.Add("differential child");
         if (chd.IsLittleEndianAudio)
@@ -494,7 +494,7 @@ internal static class ChdInfoReport
                | data[offset + 2];
     }
 
-    /// <summary>Describes the image type from the CHD's own flags.</summary>
+    /// <summary>Describes the image type from the CHD's own flags and metadata.</summary>
     /// <param name="chd">The opened CHD.</param>
     /// <returns>The type name.</returns>
     private static string DescribeType(ChdFile chd)
@@ -503,7 +503,26 @@ internal static class ChdInfoReport
         if (chd.IsCd) return "CD";
         if (chd.IsDvd) return "DVD";
         if (chd.IsHdd) return "Hard disk";
-        return "A/V (laserdisc)";
+        return HasAvMetadata(chd) ? "A/V (laserdisc)" : "Raw";
+    }
+
+    /// <summary>Returns whether the CHD carries laserdisc A/V metadata.</summary>
+    /// <param name="chd">The opened CHD.</param>
+    /// <returns>True when AVAV or AVLD metadata is present.</returns>
+    private static bool HasAvMetadata(ChdFile chd)
+    {
+        foreach (var entry in chd.Metadata)
+        {
+            if (
+                string.Equals(entry.Tag, "AVAV", StringComparison.Ordinal)
+                || string.Equals(entry.Tag, "AVLD", StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Lists the configured codecs with their display names.</summary>

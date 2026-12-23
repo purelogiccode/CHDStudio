@@ -3,8 +3,7 @@
 _Last updated: 2026-12-22_
 
 This file tracks features and follow-ups that are not yet implemented in CHD Studio.
-The current application version is **3.22.1**; no release tag has been created for the
-unreleased work on `master`.
+The current application version is **3.23.0**; the `release_3.23.0` release is prepared from `master`.
 
 ## Recently completed (for context)
 
@@ -34,27 +33,7 @@ None of the previously listed roadmap features remain outstanding.
 
 None of the previously listed optional items remain outstanding.
 
-## Release follow-ups (not tagged yet)
+## Release follow-ups
 
-When preparing the next release:
-
-1. Bump `AssemblyVersion` / `FileVersion` in `CHDStudio/CHDStudio.csproj` and
-   `CHDStudio.Tests/CHDStudio.Tests.csproj`.
-2. Add the next `WhatsNew.md` section covering:
-   - metadata editor and SHA-256 checksum reports;
-   - blank hard-disk CHD creation;
-   - split BIN/CUE, TOC, GD-ROM Redump CUE/BIN, GDI, raw frames and CUE styles;
-   - conversion/extraction/recompression slicing;
-   - recompress hunk-size override and delta output;
-   - richer Image Info (flags, IDNT, KEY, CIS, LBA/MSF tracks, AVAV/AVLD laserdisc details);
-   - Explorer sector inspector, hunk viewer, TOC export, cache/preload options and quick CHD info;
-   - CUE style tools and custom conversion geometry.
-3. Copy `WhatsNew.md` byte-for-byte to `docs/WhatsNew.md` and update current-version
-   documentation tables as needed.
-4. Run the full suite, `node scripts/ci/version.mjs`, and
-   `jb inspectcode --output=InspectCode.log CSharp_CHDStudio.sln` (0 warnings/errors).
-5. Commit, tag `release_<version>`, push the tag, and let the `Release` workflow
-   build the twelve native bundles.
-6. Download the CI assets into `CHDStudio/bin/Release/` without deleting anything.
-
-Do not tag until the release checklist above is complete.
+No release follow-ups remain for 3.23.0; follow the routine in
+[`docs/14-release-and-deployment.md`](docs/14-release-and-deployment.md) for future releases.

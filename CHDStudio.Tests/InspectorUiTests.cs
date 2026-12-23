@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -5,6 +7,7 @@ using CHDSharp.Models;
 using CHDStudio.Dialogs;
 using CHDStudio.Models;
 using CHDStudio.Services;
+using VideoGameFileSystemParser.Models;
 
 namespace CHDStudio.Tests;
 
@@ -109,6 +112,97 @@ public class InspectorUiTests : IDisposable
         return chdPath;
     }
 
+    private string CreateIsoChd()
+    {
+        const int sectorSize = 2048;
+        var image = new byte[sectorSize * 20];
+        var pvd = image.AsSpan(16 * sectorSize);
+        pvd[0] = 1;
+        "CD001"u8.CopyTo(pvd[1..]);
+        pvd[6] = 1;
+        FillAscii(pvd[8..40], "CHDSTUDIO");
+        FillAscii(pvd[40..72], "TESTDISC");
+        BinaryPrimitives.WriteUInt32LittleEndian(pvd[80..], 20);
+        BinaryPrimitives.WriteUInt32BigEndian(pvd[84..], 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(pvd[120..], 1);
+        BinaryPrimitives.WriteUInt16BigEndian(pvd[122..], 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(pvd[124..], 1);
+        BinaryPrimitives.WriteUInt16BigEndian(pvd[126..], 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(pvd[128..], sectorSize);
+        BinaryPrimitives.WriteUInt16BigEndian(pvd[130..], sectorSize);
+        WriteDirectoryRecord(pvd[156..], 18, 2048, isDirectory: true, [0]);
+        pvd[879] = 1;
+
+        var terminator = image.AsSpan(17 * sectorSize);
+        terminator[0] = 255;
+        "CD001"u8.CopyTo(terminator[1..]);
+        terminator[6] = 1;
+
+        var root = image.AsSpan(18 * sectorSize);
+        var offset = 0;
+        offset += WriteDirectoryRecord(root[offset..], 18, 2048, isDirectory: true, [0]);
+        offset += WriteDirectoryRecord(root[offset..], 18, 2048, isDirectory: true, [1]);
+        WriteDirectoryRecord(
+            root[offset..],
+            19,
+            5,
+            isDirectory: false,
+            "HELLO.TXT;1"u8.ToArray()
+        );
+        "HELLO"u8.CopyTo(image.AsSpan(19 * sectorSize));
+
+        var isoPath = PathFor("explorer-test.bin");
+        File.WriteAllBytes(isoPath, image);
+        var cuePath = PathFor("explorer-test.cue");
+        File.WriteAllText(
+            cuePath,
+            "FILE \"explorer-test.bin\" BINARY\n"
+                + "  TRACK 01 MODE1/2048\n"
+                + "    INDEX 01 00:00:00\n"
+        );
+        var chdPath = PathFor("explorer-test.chd");
+        ChdSharpEncoderService.Encode(
+            "createcd",
+            cuePath,
+            chdPath,
+            false,
+            2,
+            CancellationToken.None
+        );
+        return chdPath;
+    }
+
+    private static void FillAscii(Span<byte> destination, string value)
+    {
+        destination.Fill((byte)' ');
+        Encoding.ASCII.GetBytes(value, destination);
+    }
+
+    private static int WriteDirectoryRecord(
+        Span<byte> destination,
+        uint lba,
+        uint length,
+        bool isDirectory,
+        byte[] identifier
+    )
+    {
+        var recordLength = 33 + identifier.Length;
+        if (recordLength % 2 != 0)
+            recordLength++;
+        destination[..recordLength].Clear();
+        destination[0] = (byte)recordLength;
+        BinaryPrimitives.WriteUInt32LittleEndian(destination[2..], lba);
+        BinaryPrimitives.WriteUInt32BigEndian(destination[6..], lba);
+        BinaryPrimitives.WriteUInt32LittleEndian(destination[10..], length);
+        BinaryPrimitives.WriteUInt32BigEndian(destination[14..], length);
+        destination[25] = isDirectory ? (byte)2 : (byte)0;
+        BinaryPrimitives.WriteUInt16LittleEndian(destination[28..], 1);
+        BinaryPrimitives.WriteUInt16BigEndian(destination[30..], 1);
+        destination[32] = (byte)identifier.Length;
+        identifier.CopyTo(destination[33..]);
+        return recordLength;
+    }
+
     [Fact]
     public void MainWindow_ExplorerInspectionControlsStartDisabledAndCacheControlsExist()
     {
@@ -136,6 +230,56 @@ public class InspectorUiTests : IDisposable
             Assert.NotNull(Find<CheckBox>(window, "ExplorerPreloadCheckBox"));
             Assert.NotNull(Find<Expander>(window, "ExplorerCacheExpander"));
             Assert.NotNull(Find<Button>(window, "ExtractCueToolsButton"));
+        });
+    }
+
+    [Fact]
+    public void MainWindow_InvalidExplorerCacheOptionsKeepTheOpenImage()
+    {
+        var chdPath = CreateIsoChd();
+
+        UiTestSession.RunAsync(async () =>
+        {
+            using var window = new MainWindow(new DonationState());
+            var pathBox = Find<TextBox>(window, "ExplorerChdPathTextBox");
+            pathBox.Text = chdPath;
+            var parserBox = Find<ComboBox>(window, "ExplorerParserComboBox");
+            var parserItems = parserBox.ItemsSource!.Cast<ConsoleTypeInfo>().ToList();
+            parserBox.SelectedItem = parserItems.First(entry =>
+                entry.Type == ConsoleType.GenericIso9660
+            );
+            await WaitForAsync(
+                () =>
+                    (Find<TextBox>(window, "ExplorerInfoTextBox").Text ?? string.Empty).Contains(
+                        "File:",
+                        StringComparison.Ordinal
+                    ),
+                "Explorer did not open the CHD image."
+            );
+
+            var info = Find<TextBox>(window, "ExplorerInfoTextBox").Text;
+            var grid = Find<DataGrid>(window, "ExplorerEntriesDataGrid");
+            var entries = grid.ItemsSource;
+            Assert.NotNull(entries);
+            Assert.Contains(
+                entries.Cast<ChdExplorerItem>().Select(static item => item.Name),
+                static name => string.Equals(name, "HELLO.TXT", StringComparison.OrdinalIgnoreCase)
+            );
+
+            Find<TextBox>(window, "ExplorerCacheHunksTextBox").Text = "0";
+            parserBox.SelectedItem = parserItems.First(entry =>
+                entry.Type == ConsoleType.PlayStation
+            );
+            await WaitForAsync(
+                () =>
+                    (Find<TextBlock>(window, "ExplorerStatusTextBlock").Text ?? string.Empty)
+                        .Contains("Cache size must be", StringComparison.Ordinal),
+                "Invalid cache settings were not reported."
+            );
+
+            Assert.Equal(info, Find<TextBox>(window, "ExplorerInfoTextBox").Text);
+            Assert.Same(entries, grid.ItemsSource);
+            Assert.True(Find<Button>(window, "ExplorerHunkViewerButton").IsEnabled);
         });
     }
 
@@ -277,6 +421,66 @@ public class InspectorUiTests : IDisposable
                 Click(dialog, "GoButton");
                 Assert.Contains(
                     "outside the image",
+                    Find<TextBlock>(dialog, "StatusTextBlock").Text,
+                    StringComparison.Ordinal
+                );
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void CueStyleWindow_ConvertingToChdmanKeepsExistingBinReference()
+    {
+        var cuePath = PathFor("chdman-convert.cue");
+        const string cueText =
+            "FILE \"chdman-convert.bin\" BINARY\r\n  TRACK 01 MODE1/2352\r\n    INDEX 01 00:00:00\r\n";
+        File.WriteAllText(cuePath, cueText);
+        File.WriteAllBytes(PathFor("chdman-convert.bin"), [1, 2, 3, 4]);
+        var outputPath = PathFor("converted-chdman.cue");
+
+        UiTestSession.RunAsync(async () =>
+        {
+            var dialog = new CueStyleWindow();
+            try
+            {
+                dialog.Show();
+                dialog.PickCueFileAsync = () => Task.FromResult<string?>(cuePath);
+                Click(dialog, "BrowseCueButton");
+                await WaitForAsync(
+                    () =>
+                        string.Equals(
+                            Find<TextBox>(dialog, "CuePathTextBox").Text,
+                            cuePath,
+                            StringComparison.Ordinal
+                        ),
+                    "Browse did not select the CUE file."
+                );
+
+                Find<ComboBox>(dialog, "TargetStyleComboBox").SelectedItem =
+                    ChdCueStyleInfo.All.First(info => info.Style == ChdCueStyle.Chdman);
+                dialog.PickSavePathAsync = () => Task.FromResult<string?>(outputPath);
+                Click(dialog, "ConvertButton");
+                await WaitForAsync(
+                    () =>
+                        File.Exists(outputPath)
+                        && Find<TextBlock>(dialog, "StatusTextBlock")
+                            .Text!.Contains("Saved converted CUE", StringComparison.Ordinal),
+                    "Convert did not write the converted CUE."
+                );
+
+                var converted = File.ReadAllText(outputPath);
+                Assert.Contains(
+                    "FILE \"chdman-convert.bin\" BINARY",
+                    converted,
+                    StringComparison.Ordinal
+                );
+                Assert.DoesNotContain("(Track 1)", converted, StringComparison.Ordinal);
+                Assert.Contains(
+                    "kept FILE reference 'chdman-convert.bin'",
                     Find<TextBlock>(dialog, "StatusTextBlock").Text,
                     StringComparison.Ordinal
                 );

@@ -79,7 +79,7 @@ The solution contains seven projects:
 | Serilog.Sinks.File | 8.0.0 | Rolling file logs |
 | Serilog.Sinks.Debug | 3.0.1 | Debugger sink |
 | SharpZipLib | 1.4.2 | Reference-compatible inflater for PBP PSAR and CSO deflate blocks |
-| Meziantou.Analyzer | 3.0.359 | Roslyn analyzers (build-time only) |
+| Meziantou.Analyzer | 3.0.362 | Roslyn analyzers (build-time only) |
 | Roslynator.Analyzers | 5.1.0 | Roslyn analyzers (build-time only) |
 
 ---

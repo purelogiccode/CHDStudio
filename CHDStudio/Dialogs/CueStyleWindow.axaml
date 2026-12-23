@@ -95,7 +95,7 @@
                         Classes="secondary"
                         FontSize="11"
                         TextWrapping="Wrap"
-                        Text="Conversion normalizes line endings to CRLF and only rewrites the CUE text; referenced BIN files are untouched."
+                        Text="Conversion normalizes line endings to CRLF and only rewrites the CUE text; referenced BIN files are untouched. If a style renames a single-track BIN that does not exist, the original FILE reference is kept."
                         ToolTip.Tip="Conversion does not modify the source CUE or binary files" />
                 </StackPanel>
             </Border>

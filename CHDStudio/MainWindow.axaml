@@ -36,7 +36,7 @@
                 Margin="15,0,0,0"
                 VerticalAlignment="Center"
                 ToolTip.Tip="Application identity">
-                <Image Source="/Assets/chd.png" Width="20" Height="20" ToolTip.Tip="CHD Studio logo" />
+                <Image Source="avares://CHDStudio/Assets/chd.png" Width="20" Height="20" ToolTip.Tip="CHD Studio logo" />
                 <TextBlock Text="CHD Studio" Classes="headerTitle" ToolTip.Tip="Application name" />
             </StackPanel>
 
@@ -937,7 +937,7 @@
                                                         x:Name="ExtractRawFramesCheckBox"
                                                         Content="Write raw 2448-byte frames (include subcode)"
                                                         HorizontalAlignment="Left"
-                                                        ToolTip.Tip="Keep full 2448-byte CD frames (data + 96-byte subcode) for CD, GDI and split-BIN extraction instead of cooked sectors; TOC output always preserves subcode" />
+                                                        ToolTip.Tip="Keep full 2448-byte CD frames (data + 96-byte subcode) for CD/GD-ROM CUE and split-BIN extraction instead of cooked sectors; GDI output always uses 2352-byte tracks, and TOC output always preserves subcode" />
                                                     <StackPanel
                                                         Orientation="Horizontal"
                                                         Spacing="5"

@@ -83,6 +83,40 @@ public class CueStyleServiceTests : IDisposable
     }
 
     [Fact]
+    public void ConvertForSaveKeepsOriginalBinReferenceWhenRenamedFileIsMissing()
+    {
+        var outputPath = PathFor("disc_chdman.cue");
+
+        var converted = CueStyleService.ConvertForSave(
+            RedumpCue,
+            outputPath,
+            CueStyle.Chdman,
+            out var preserved
+        );
+
+        Assert.Equal("disc.bin", preserved);
+        Assert.Contains("FILE \"disc.bin\" BINARY", converted, StringComparison.Ordinal);
+        Assert.DoesNotContain("(Track 1)", converted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ConvertForSaveUsesRenamedReferenceWhenFileExists()
+    {
+        var outputPath = PathFor("disc_chdman_exists.cue");
+        File.WriteAllBytes(PathFor("disc (Track 1).bin"), [1, 2, 3]);
+
+        var converted = CueStyleService.ConvertForSave(
+            RedumpCue,
+            outputPath,
+            CueStyle.Chdman,
+            out var preserved
+        );
+
+        Assert.Null(preserved);
+        Assert.Contains("FILE \"disc (Track 1).bin\" BINARY", converted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ConvertFileAndSaveConvertedFileRoundTrip()
     {
         var cuePath = PathFor("disc.cue");

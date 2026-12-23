@@ -299,6 +299,31 @@ public class ChdExtractionServiceTests : IDisposable
     }
 
     [Fact]
+    public void ExtractGdi_WithRawFrames_RejectsInsteadOfWritingMismatchedDescriptor()
+    {
+        var chdPath = CreateGdRomChd();
+        using var chd = Open(chdPath);
+        var outputDir = PathFor("gdi-raw");
+        Directory.CreateDirectory(outputDir);
+
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ChdExtractionService.ExtractCdToDirectory(
+                chd,
+                ChdExtractionLayout.Gdi,
+                rawFrames: true,
+                outputDir,
+                "dreamcast",
+                null,
+                CancellationToken.None
+            )
+        );
+
+        Assert.Contains("raw", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("GDI", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Directory.GetFiles(outputDir));
+    }
+
+    [Fact]
     public void ExtractGdi_OnGdRom_ProducesDescriptorAndTrackFiles()
     {
         var chdPath = CreateGdRomChd();
@@ -430,6 +455,44 @@ public class ChdExtractionServiceTests : IDisposable
         Assert.Contains("TRACK 03 MODE1/2352", cue, StringComparison.Ordinal);
         Assert.DoesNotContain("TRACK 04", cue, StringComparison.Ordinal);
         Assert.Equal(3, ChdExtractionService.GetCueReferencedFiles(cuePath).Count);
+    }
+
+    [Fact]
+    public void ExtractGdRomCue_RawFrames_UsesRedumpTrackBoundaries()
+    {
+        var chdPath = CreateGdRomChd();
+        using var chd = Open(chdPath);
+        Assert.True(chd.IsGdRom);
+        var outputDir = PathFor("gdrom-cue-raw");
+        Directory.CreateDirectory(outputDir);
+
+        var created = ChdExtractionService.ExtractCdToDirectory(
+            chd,
+            ChdExtractionLayout.GdRomCue,
+            rawFrames: true,
+            outputDir,
+            "dreamcast",
+            null,
+            CancellationToken.None
+        );
+
+        Assert.Equal(4, created.Count);
+        var track1 = Path.Join(outputDir, "dreamcast01.bin");
+        var track2 = Path.Join(outputDir, "dreamcast02.bin");
+        var track3 = Path.Join(outputDir, "dreamcast03.bin");
+        Assert.Equal(450L * 2448, new FileInfo(track1).Length);
+        Assert.Equal(676L * 2448, new FileInfo(track2).Length);
+        Assert.Equal(100L * 2448, new FileInfo(track3).Length);
+        var track3Bytes = File.ReadAllBytes(track3);
+        var sourceTrack3 = File.ReadAllBytes(PathFor("track03.bin"));
+        Assert.Equal(
+            sourceTrack3.AsSpan(0, 2352).ToArray(),
+            track3Bytes.AsSpan(0, 2352).ToArray()
+        );
+        Assert.Equal(
+            sourceTrack3.AsSpan(2352, 2352).ToArray(),
+            track3Bytes.AsSpan(2448, 2352).ToArray()
+        );
     }
 
     [Theory]

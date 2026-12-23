@@ -459,6 +459,7 @@ public static class IszDecoder
             );
         }
 
+        var totalChunks = (long)ImplicitChunkCount(header);
         var segments = new List<IszSegment>((int)segmentCount);
         long chunkCountSoFar = 0;
         long previousLeftSize = 0;
@@ -472,7 +473,7 @@ public static class IszDecoder
 
             if (segmentIndex == segmentCount - 1)
             {
-                chunkCount = header.ChunkCount - chunkCountSoFar;
+                chunkCount = totalChunks - chunkCountSoFar;
                 chunkOffset = header.DataOffset + previousLeftSize;
                 leftSize = 0;
             }

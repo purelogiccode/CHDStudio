@@ -1185,6 +1185,89 @@ public class MdsTests : IDisposable
     }
 
     [Fact]
+    public async Task TrackStartOffsetsWithoutTrackLengthsKeepTheOriginalFileLayout()
+    {
+        var mds = WriteMds(
+            "NoLengthOffsets.mds",
+            (0xEC, 1, 2352, 0),
+            (0xA9, 2, 2352, 2)
+        );
+        var bytes = File.ReadAllBytes(mds);
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            bytes.AsSpan(TrackBlockStart + TrackBlockSize + 0x28),
+            2 * 2352
+        );
+        File.WriteAllBytes(mds, bytes);
+        var mdfPath = Path.Join(_tempDir, "NoLengthOffsets.mdf");
+        var image = new byte[2352 * 4];
+        for (var i = 0; i < image.Length; i++)
+            image[i] = (byte)(i % 251);
+        await File.WriteAllBytesAsync(mdfPath, image);
+        var workDir = Path.Join(_tempDir, "worknolengthoffsets");
+        Directory.CreateDirectory(workDir);
+
+        var disc = MdsParser.Parse(mds);
+        var result = await MdsInputPreparer.PrepareAsync(
+            disc,
+            workDir,
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        Assert.NotNull(result.CuePath);
+        Assert.False(File.Exists(Path.Join(workDir, "NoLengthOffsets.rebuilt.bin")));
+        var cue = await File.ReadAllTextAsync(result.CuePath);
+        Assert.Contains("TRACK 01", cue, StringComparison.Ordinal);
+        Assert.Contains("TRACK 02", cue, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MultiSessionTrackOffsetsDoNotDropStoredGapBytes()
+    {
+        var mdsPath = Path.Join(_tempDir, "MultiSessionGap.mds");
+        await File.WriteAllBytesAsync(mdsPath, "MEDIA DESCRIPTOR"u8.ToArray());
+        var mdfPath = Path.Join(_tempDir, "MultiSessionGap.mdf");
+        var image = new byte[2352 * 6];
+        for (var i = 0; i < image.Length; i++)
+            image[i] = (byte)(i % 239);
+        await File.WriteAllBytesAsync(mdfPath, image);
+        var tracks = new[]
+        {
+            new MdsTrack(1, 0x02, 2352, 0)
+            {
+                LengthSectors = 2,
+                StartOffset = 0
+            },
+            new MdsTrack(2, 0xA9, 2352, 4)
+            {
+                LengthSectors = 2,
+                StartOffset = 4 * 2352
+            }
+        };
+        var disc = new MdsDisc(2, tracks, mdsPath, mdfPath)
+        {
+            DataFilePaths = [mdfPath]
+        };
+        var workDir = Path.Join(_tempDir, "workmultisessiongap");
+        Directory.CreateDirectory(workDir);
+
+        var result = await MdsInputPreparer.PrepareAsync(
+            disc,
+            workDir,
+            _log.Add,
+            CancellationToken.None
+        );
+
+        Assert.True(result.Success, result.FailureReason);
+        Assert.NotNull(result.CuePath);
+        Assert.False(File.Exists(Path.Join(workDir, "MultiSessionGap.rebuilt.bin")));
+        var cue = await File.ReadAllTextAsync(result.CuePath);
+        Assert.Contains("TRACK 01", cue, StringComparison.Ordinal);
+        Assert.Contains("TRACK 02", cue, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void DeclaredFileNameIsUsedWhenItDiffersFromTheDescriptorName()
     {
         var mds = WriteMds(

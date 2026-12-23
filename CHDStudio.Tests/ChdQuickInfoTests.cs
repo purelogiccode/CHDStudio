@@ -147,6 +147,48 @@ public class ChdQuickInfoTests : IDisposable
     }
 
     [Fact]
+    public void DescribeDistinguishesRawChdFromLaserDisc()
+    {
+        var rawInput = PathFor("raw.bin");
+        File.WriteAllBytes(rawInput, new byte[4096 * 4]);
+        var rawPath = PathFor("raw.chd");
+        ChdSharpEncoderService.Encode(
+            "createraw",
+            rawInput,
+            rawPath,
+            false,
+            2,
+            CancellationToken.None
+        );
+
+        var raw = ChdQuickInfo.Describe(rawPath);
+
+        Assert.Equal("Raw", raw.Type);
+        Assert.Contains("Type: Raw", raw.ToolTip, StringComparison.Ordinal);
+
+        var aviPath = Path.Join(
+            AppContext.BaseDirectory,
+            "Fixtures",
+            "laserdisc-small.avi"
+        );
+        Assert.True(File.Exists(aviPath), $"AVI fixture missing: {aviPath}");
+        var laserDiscPath = PathFor("laserdisc.chd");
+        ChdSharpEncoderService.Encode(
+            "createld",
+            aviPath,
+            laserDiscPath,
+            false,
+            2,
+            CancellationToken.None
+        );
+
+        var laserDisc = ChdQuickInfo.Describe(laserDiscPath);
+
+        Assert.Equal("A/V (laserdisc)", laserDisc.Type);
+        Assert.Contains("Type: A/V (laserdisc)", laserDisc.ToolTip, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void DescribeUnreadableFileReportsInsteadOfThrowing()
     {
         var path = PathFor("garbage.chd");
