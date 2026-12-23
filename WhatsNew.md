@@ -5,12 +5,28 @@ nav_order: 16
 
 # What's New
 
+## 3.23.1 (2026-12-23)
+
+### Fixes
+
+*   **Responsive Options panels.** Expanded **Options** content on the Convert, Verify, Extract and Recompress tabs now scrolls inside a bounded height instead of being clipped on smaller screens or higher display scaling. Long option rows wrap, the failure-action bar stays on one horizontally scrollable row, and compact tab headers keep all five tabs on one row at the default window width.
+*   **Removed blank hard-disk CHD creation.** The Convert tab's **Create Blank HD CHD** button and its dialog, service, models, tests and documentation were removed.
+*   **Bug-report hardening.** Explorer cache/preload validation warnings are no longer sent to the bug-report API, and `MessageBox`/`ShowError` now handle a non-visible or closed owner window without raising an unobserved `TaskScheduler.UnobservedTaskException`.
+*   **CodeQL cleanup.** Resolved the remaining code-scanning notes with explicit LINQ filtering/selects and filtered best-effort catch clauses.
+
+### Tests and verification
+
+*   **Test suite:** 1,725 tests pass (1,696 unit, including 47 headless UI test cases, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** zero open CodeQL alerts; CodeQL and Code Quality run on the release commit.
+
 ## 3.23.0 (2026-12-22)
 
 ### New features
 
 *   **CHD metadata editor.** The Explorer's **Edit Metadata...** dialog lists every metadata entry (tag, occurrence index, size, checksum flag and text/binary preview) and adds, replaces, deletes or exports entries. CHD v3-V5 files are rewritten atomically through CHDSharp's metadata API, updating only the metadata chain and combined SHA-1 while leaving image data, map and raw SHA-1 unchanged; large files show progress and block closing during the temporary-copy rewrite.
 *   **SHA-256 checksum reports.** Optional `.checksums.txt` reports now include SHA-256 alongside SHA-1, CRC-32 and XXH3-64 for both the whole image and each CD/GD-ROM track.
+*   **Blank hard-disk CHD creation.** The Convert tab's **Create Blank HD CHD...** dialog creates zero-filled hard-disk CHDs from a size (with `K`/`M`/`G`/`T` suffixes and `chdman`-style CHS guessing), explicit CHS geometry or a built-in disk template, with validated sector/hunk sizes, optional 512-byte ATA IDENTIFY (`IDNT`) metadata, staged output and deep verification.
 *   **Expanded CHD extraction.** CHDSharp-based extraction now covers single-BIN and split-BIN CUE, cdrdao TOC, GD-ROM Redump CUE/BIN, GDI, raw 2448-byte frames and CUE style conversion (chdman, Redump and Redump + CATALOG), with matching chdman fallback validation. GD-ROM raw-frame extraction now follows the Redump track boundaries and padding fixup.
 *   **Slicing and recompression overrides.** Conversion and extraction can slice raw/HDD/DVD inputs/outputs by bytes (`-isb`/`-ib`) and AVI laserdiscs by frames (`-isf`/`-if`). Recompression accepts a hunk-size override (`copy -hs`), delta output against an output parent (`copy -op`) and byte slicing (`copy -isb`/`-ib`).
 *   **Richer Image Info.** The Explorer report adds image flags, decoded ATA IDENTIFY (`IDNT`) model/serial/firmware/geometry/LBA fields, bounded `KEY`/`CIS` previews, track LBA/MSF addresses, decoded laserdisc `AVAV` parameters and `AVLD` VBI records, plus per-codec stored bytes.
@@ -34,7 +50,7 @@ nav_order: 16
 
 ### Tests and verification
 
-*   **Test suite:** 1,725 tests pass (1,696 unit, including 47 headless UI test cases, plus 29 integration-tagged tests).
+*   **Test suite:** 1,752 tests pass (1,723 unit, including 51 headless UI test cases, plus 29 integration-tagged tests).
 *   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
 *   **Code scanning:** CodeQL and Code Quality run on the release commit.
 
