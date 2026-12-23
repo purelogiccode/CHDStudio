@@ -35,6 +35,8 @@ internal partial class MainWindow
             ? "0"
             : options.ConversionSliceStart;
         ConversionSliceLengthTextBox.Text = options.ConversionSliceLength;
+        ConversionCustomHunkSizeTextBox.Text = options.ConversionCustomHunkSize;
+        ConversionCustomUnitSizeTextBox.Text = options.ConversionCustomUnitSize;
         SelectCompressionPreset(ConversionCompressionComboBox, options.ConversionCompression);
 
         SearchSubfoldersVerificationCheckBox.IsChecked = options.VerificationSearchSubfolders;
@@ -66,6 +68,20 @@ internal partial class MainWindow
             : options.RecompressSliceStart;
         RecompressSliceLengthTextBox.Text = options.RecompressSliceLength;
         AutoDetectRecompressParentCheckBox.IsChecked = options.RecompressAutoDetectParent;
+
+        ExplorerCacheHunksTextBox.Text = string.IsNullOrWhiteSpace(options.ExplorerCacheHunks)
+            ? ChdInspectionOptions.DefaultCacheHunks.ToString(
+                System.Globalization.CultureInfo.InvariantCulture
+            )
+            : options.ExplorerCacheHunks;
+        ExplorerPreloadCheckBox.IsChecked = options.ExplorerPreloadInMemory;
+        ExplorerPreloadLimitMbTextBox.Text = string.IsNullOrWhiteSpace(
+            options.ExplorerPreloadLimitMb
+        )
+            ? ChdInspectionOptions.DefaultPreloadLimitMb.ToString(
+                System.Globalization.CultureInfo.InvariantCulture
+            )
+            : options.ExplorerPreloadLimitMb;
     }
 
     /// <summary>Captures the current option controls into a persistable model.</summary>
@@ -86,6 +102,8 @@ internal partial class MainWindow
             ConversionCreateDelta = CreateDeltaChdCheckBox.IsChecked == true,
             ConversionSliceStart = ConversionSliceStartTextBox.Text ?? "0",
             ConversionSliceLength = ConversionSliceLengthTextBox.Text ?? string.Empty,
+            ConversionCustomHunkSize = ConversionCustomHunkSizeTextBox.Text ?? string.Empty,
+            ConversionCustomUnitSize = ConversionCustomUnitSizeTextBox.Text ?? string.Empty,
             ConversionCompression = GetSelectedCompressionPreset(ConversionCompressionComboBox),
             VerificationSearchSubfolders = SearchSubfoldersVerificationCheckBox.IsChecked == true,
             VerificationMoveSuccessFiles = MoveSuccessFilesCheckBox.IsChecked == true,
@@ -109,7 +127,10 @@ internal partial class MainWindow
             RecompressHunkSize = RecompressHunkSizeTextBox.Text ?? string.Empty,
             RecompressCreateDelta = RecompressCreateDeltaCheckBox.IsChecked == true,
             RecompressSliceStart = RecompressSliceStartTextBox.Text ?? "0",
-            RecompressSliceLength = RecompressSliceLengthTextBox.Text ?? string.Empty
+            RecompressSliceLength = RecompressSliceLengthTextBox.Text ?? string.Empty,
+            ExplorerCacheHunks = ExplorerCacheHunksTextBox.Text ?? string.Empty,
+            ExplorerPreloadInMemory = ExplorerPreloadCheckBox.IsChecked == true,
+            ExplorerPreloadLimitMb = ExplorerPreloadLimitMbTextBox.Text ?? string.Empty
         };
     }
 

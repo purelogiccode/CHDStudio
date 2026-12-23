@@ -17,82 +17,22 @@ These features are already implemented and covered by tests:
 - Recompress hunk-size override (`copy -hs`), delta output (`copy -op`), and byte slicing (`copy -isb/-ib`).
 - Conversion slicing (raw/HDD/DVD bytes, AVI laserdisc frames) and extraction slicing (raw/HDD/DVD bytes, laserdisc frames).
 - Richer Image Info: image flags, ATA IDENTIFY (`IDNT`) decoding, and `KEY`/`CIS` previews.
+- CD/GD-ROM **Sector Inspector** dialog with LBA/MSF navigation, 2352-byte sector and 2448-byte raw-frame reads, hex/text views, track-table/bounds validation and save actions.
+- TOC actions in the Explorer: **Copy TOC** (`ExportToc`) and **Export TOC** (`GenerateTocFileContents`), plus LBA/MSF fields in the Image Info track table.
+- Header-only **Quick CHD Info** columns and tooltips in the Convert, Verify, Extract and Recompress file lists (`Chd.ReadHeader`, `Chd.Classify`), including parent-aware child CHD display without opening the parent.
+- Explorer inspection cache and preload controls (`ConfigureCache`, `Precache` with a memory limit and fallback status, `FlushReadAhead`), persisted in options.
+- Laserdisc details: conversion logs report `LaserDiscEncodingInfo` (FPS, resolution, interlacing, channels, sample rate, frame range and hunk size), and Image Info decodes `AVAV` parameters and `AVLD` VBI records.
+- CUE style detector and converter dialog using `CueConverter.MatchCue` and `ConvertCue` for existing `.cue` files.
+- Developer **Hunk Viewer** dialog showing map type, codec, raw/compressed lengths and raw stored bytes (`ReadRawHunk`, `GetHunkCompressionType`, `GetHunkCompressedLength`).
+- Custom hunk and unit sizes for raw/HDD/DVD conversion (validated centrally; non-raw custom units use the built-in CHDSharp encoder).
 
 ## Priority features
 
-### 1. CD/GD-ROM sector and frame inspector
-
-Expose CHDSharp's random-access disc reads in the Explorer:
-
-- `ChdFile.ReadSector(lba, ...)` for 2352-byte sector data.
-- `ChdFile.ReadSectorMsf(m, s, f, ...)` for BCD MSF addressing.
-- `ChdFile.ReadFrame(lba, ...)` for full 2448-byte frames including subcode.
-- `CdRomAddress` for LBA/MSF conversion.
-
-Suggested UI: a **Sector Inspector** dialog or Explorer panel with LBA/MSF navigation,
-hex/text views, a raw 2448-byte frame toggle, and save-sector/save-frame actions.
-Validate addresses against the track table and image bounds.
-
-### 2. TOC export and richer track addressing
-
-- Add a **Copy/Export TOC** action using `ChdFile.ExportToc()` or
-  `ChdFile.GenerateTocFileContents(binFileName)`.
-- Add LBA and MSF columns/fields to the Image Info track table using track
-  `StartFrame` plus `CdRomAddress`.
-- Include unit tests for CD and GD-ROM track layouts.
-
-### 3. Quick CHD details in file lists
-
-Use header-only CHDSharp APIs to show CHD information without opening or decoding
-the image:
-
-- `Chd.Classify(path, out classification)` for CD/DVD/HDD/GD-ROM type.
-- `Chd.ReadHeader` / `Chd.ReadHeaderAsync` for version, hunk size, total size,
-  codecs and parent linkage.
-
-Suggested UI: optional columns or tooltips in the Convert/Verify/Extract/Recompress
-file lists, or a lightweight "Quick Info" dialog. Keep child CHDs parent-aware in
-the display without forcing a full open.
-
-### 4. Explorer caching and preload options
-
-CHDSharp supports larger hunk caches and whole-file preloading:
-
-- `ChdFile.ConfigureCache(int maxHunks)` for a larger decompressed-hunk LRU cache.
-- `ChdFile.Precache(long maxBytes)` to load the compressed CHD into memory.
-- `ChdFile.FlushReadAhead()` where seeks invalidate read-ahead state.
-
-Suggested UI: choose a cache size or enable an optional "Cache image in memory for
-browsing" mode for smaller CHDs, with a clear memory limit and fallback when the
-image exceeds it.
-
-### 5. Laserdisc metadata details
-
-- Surface `ChdEncoder.EncodeLaserDisc`'s `LaserDiscEncodingInfo` (FPS, resolution,
-  interlacing, channels, sample rate, frame range, hunk size) in conversion logs.
-- Decode and display `AVLD`/VBI metadata in Image Info.
-- Add tests for the reported laserdisc properties.
+None of the previously listed roadmap features remain outstanding.
 
 ## Lower-priority / optional
 
-### 6. CUE style matching and validation
-
-- Add a CUE style detector/validator using `CueConverter.MatchCue(cueText, dbHash)`
-  to identify chdman, Redump, or Redump + CATALOG style against a known hash.
-- Optionally expose CUE conversion for an existing `.cue` file outside extraction.
-
-### 7. Hunk-level inspection / debugging
-
-- Developer-oriented hunk viewer using `ReadRawHunk`, `GetHunkCompressionType` and
-  `GetHunkCompressedLength`.
-- Show per-hunk codec, raw/compressed length and map type for troubleshooting
-  encoder or corruption reports.
-
-### 8. Additional conversion geometry options
-
-- Consider exposing custom hunk/unit sizes for raw/HDD/DVD creation beyond the
-  existing PSP 2048-byte hunk preset and Recompress hunk-size override.
-- Only add if needed; keep chdman-compatible defaults and validation central.
+None of the previously listed optional items remain outstanding.
 
 ## Release follow-ups (not tagged yet)
 
@@ -106,7 +46,9 @@ When preparing the next release:
    - split BIN/CUE, TOC, GD-ROM Redump CUE/BIN, GDI, raw frames and CUE styles;
    - conversion/extraction/recompression slicing;
    - recompress hunk-size override and delta output;
-   - richer Image Info (flags, IDNT, KEY, CIS).
+   - richer Image Info (flags, IDNT, KEY, CIS, LBA/MSF tracks, AVAV/AVLD laserdisc details);
+   - Explorer sector inspector, hunk viewer, TOC export, cache/preload options and quick CHD info;
+   - CUE style tools and custom conversion geometry.
 3. Copy `WhatsNew.md` byte-for-byte to `docs/WhatsNew.md` and update current-version
    documentation tables as needed.
 4. Run the full suite, `node scripts/ci/version.mjs`, and

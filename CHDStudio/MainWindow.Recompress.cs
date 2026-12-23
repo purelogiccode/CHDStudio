@@ -48,12 +48,17 @@ internal partial class MainWindow
                     .Where(f =>
                         Path.GetExtension(f).Equals(".chd", StringComparison.OrdinalIgnoreCase)
                     )
-                    .Select(f => new FileItem
+                    .Select(f =>
                     {
-                        FileName = Path.GetRelativePath(inputFolder, f),
-                        FullPath = f,
-                        FileSize = new FileInfo(f).Length,
-                        IsSelected = !deselectedPaths.Contains(f)
+                        var item = new FileItem
+                        {
+                            FileName = Path.GetRelativePath(inputFolder, f),
+                            FullPath = f,
+                            FileSize = new FileInfo(f).Length,
+                            IsSelected = !deselectedPaths.Contains(f)
+                        };
+                        item.ApplyQuickInfo(ChdQuickInfo.Describe(f));
+                        return item;
                     })
                     .ToList();
 
@@ -736,6 +741,46 @@ internal partial class MainWindow
         }
 
         hunkBytes = parsed;
+        return true;
+    }
+
+    /// <summary>
+    ///     Parses an optional custom hunk or unit size field for conversion geometry.
+    /// </summary>
+    /// <param name="text">Text entered by the user; blank selects the default.</param>
+    /// <param name="optionName">Label used in the validation message.</param>
+    /// <param name="value">Receives the parsed size, or null when blank.</param>
+    /// <param name="error">Receives a user-facing validation error, or null on success.</param>
+    /// <returns>True when the text is blank or a valid size.</returns>
+    internal static bool TryParseOptionalGeometrySize(
+        string? text,
+        string optionName,
+        out uint? value,
+        out string? error
+    )
+    {
+        value = null;
+        error = null;
+        var trimmed = text?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return true;
+
+        if (
+            !uint.TryParse(
+                trimmed,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var parsed
+            )
+            || parsed is < 16 or > 1024 * 1024
+        )
+        {
+            error =
+                $"{optionName} must be a whole number between 16 bytes and 1,048,576 bytes (1 MiB), or blank for the default.";
+            return false;
+        }
+
+        value = parsed;
         return true;
     }
 

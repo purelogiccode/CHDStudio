@@ -165,6 +165,65 @@ public class ChdInfoReportTests : IDisposable
         Assert.Contains("01034142", report, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Build_ReportsTrackLbaMsfAndDecodedLaserdiscMetadata()
+    {
+        File.WriteAllBytes(PathFor("tracks.bin"), new byte[2352 * 8]);
+        var cuePath = PathFor("tracks.cue");
+        File.WriteAllText(
+            cuePath,
+            "FILE \"tracks.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+        );
+        var chdPath = PathFor("tracks.chd");
+        ChdSharpEncoderService.Encode(
+            "createcd",
+            cuePath,
+            chdPath,
+            false,
+            2,
+            CancellationToken.None
+        );
+        ChdMetadataService.SetEntry(
+            chdPath,
+            "AVAV",
+            "FPS:29.970000 WIDTH:720 HEIGHT:480 INTERLACED:1 CHANNELS:2 SAMPLERATE:48000\0"u8.ToArray(),
+            0,
+            true
+        );
+        var avld = new byte[32];
+        avld[3] = 1;
+        avld[4] = 0x12;
+        avld[5] = 0x34;
+        avld[6] = 0x56;
+        avld[16] = 0;
+        avld[17] = 0;
+        avld[18] = 1;
+        avld[23] = 0xAB;
+        avld[24] = 0xCD;
+        avld[25] = 0xEF;
+        avld[29] = 0xAB;
+        avld[30] = 0xCD;
+        avld[31] = 0xEF;
+        ChdMetadataService.SetEntry(chdPath, "AVLD", avld, 0, false);
+
+        var report = ChdInfoReport.Build(chdPath);
+
+        Assert.Contains("LBA 0 (00:02:00)", report, StringComparison.Ordinal);
+        Assert.Contains("Laserdisc metadata:", report, StringComparison.Ordinal);
+        Assert.Contains("AVAV (A/V parameters):", report, StringComparison.Ordinal);
+        Assert.Contains("FPS:         29.970000", report, StringComparison.Ordinal);
+        Assert.Contains("Resolution:  720x480", report, StringComparison.Ordinal);
+        Assert.Contains("Interlaced:  yes", report, StringComparison.Ordinal);
+        Assert.Contains("Channels:    2", report, StringComparison.Ordinal);
+        Assert.Contains("Sample rate: 48000 Hz", report, StringComparison.Ordinal);
+        Assert.Contains("AVLD (laserdisc VBI):", report, StringComparison.Ordinal);
+        Assert.Contains("Records:     2 frame(s) (32 bytes)", report, StringComparison.Ordinal);
+        Assert.Contains("Frame range: 0..1", report, StringComparison.Ordinal);
+        Assert.Contains("White flag:  1 of 2 frames", report, StringComparison.Ordinal);
+        Assert.Contains("line16=0x123456", report, StringComparison.Ordinal);
+        Assert.Contains("line17/18=0xABCDEF", report, StringComparison.Ordinal);
+    }
+
     private static void WriteAtaString(
         byte[] data,
         int startWord,

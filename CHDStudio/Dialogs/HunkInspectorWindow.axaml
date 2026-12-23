@@ -1,0 +1,140 @@
+<Window
+    x:Class="CHDStudio.Dialogs.HunkInspectorWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="CHD Hunk Inspector"
+    Width="920"
+    Height="680"
+    MinWidth="720"
+    MinHeight="520"
+    CanResize="True"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Background="#202020"
+    Icon="/Assets/chd.png"
+    ToolTip.Tip="Developer-oriented CHD hunk inspector dialog">
+    <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,*,Auto" ToolTip.Tip="Hunk inspector layout">
+        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10" ToolTip.Tip="Hunk inspector header">
+            <TextBlock
+                x:Name="HeaderText"
+                Classes="headerTitle"
+                Text="Hunk Inspector"
+                ToolTip.Tip="Open CHD image name" />
+            <TextBlock
+                Classes="secondary"
+                TextWrapping="Wrap"
+                Text="Inspect a single block-map hunk without decompression: map type, codec, raw and compressed lengths, and the stored on-disk bytes."
+                ToolTip.Tip="How the hunk inspector reads the block map" />
+        </StackPanel>
+
+        <WrapPanel
+            Grid.Row="1"
+            Orientation="Horizontal"
+            ItemSpacing="8"
+            LineSpacing="6"
+            Margin="0,0,0,8"
+            ToolTip.Tip="Hunk navigation controls">
+            <TextBlock
+                Text="Hunk:"
+                Foreground="#e6edf3"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Zero-based hunk index" />
+            <TextBox
+                x:Name="HunkIndexTextBox"
+                Width="100"
+                VerticalContentAlignment="Center"
+                AutomationProperties.Name="Hunk index"
+                ToolTip.Tip="Zero-based hunk index to inspect" />
+            <Button
+                x:Name="GoButton"
+                Classes="primary"
+                Content="Go"
+                Click="GoButton_Click"
+                ToolTip.Tip="Inspect the entered hunk index" />
+            <Button
+                x:Name="PrevButton"
+                Classes="secondary"
+                Content="◀ Prev"
+                Click="PrevButton_Click"
+                ToolTip.Tip="Inspect the previous hunk" />
+            <Button
+                x:Name="NextButton"
+                Classes="secondary"
+                Content="Next ▶"
+                Click="NextButton_Click"
+                ToolTip.Tip="Inspect the next hunk" />
+            <TextBlock
+                x:Name="RangeTextBlock"
+                Classes="secondary"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Available hunk range" />
+        </WrapPanel>
+
+        <Border Grid.Row="2" Classes="groupBox" Margin="0,0,0,8" ToolTip.Tip="Hunk details">
+            <StackPanel Spacing="3" ToolTip.Tip="Hunk map entry details">
+                <TextBlock
+                    x:Name="HunkIndexTextBlock"
+                    Foreground="#e6edf3"
+                    ToolTip.Tip="Current hunk index" />
+                <TextBlock
+                    x:Name="MapTypeTextBlock"
+                    Foreground="#e6edf3"
+                    ToolTip.Tip="Raw CHD block-map compression type" />
+                <TextBlock
+                    x:Name="CodecTextBlock"
+                    Foreground="#e6edf3"
+                    ToolTip.Tip="Codec or pseudo-codec name" />
+                <TextBlock
+                    x:Name="RawLengthTextBlock"
+                    Foreground="#e6edf3"
+                    ToolTip.Tip="Decompressed hunk length in bytes" />
+                <TextBlock
+                    x:Name="CompressedLengthTextBlock"
+                    Foreground="#e6edf3"
+                    ToolTip.Tip="Stored compressed length in bytes" />
+                <TextBlock
+                    x:Name="StatusTextBlock"
+                    Foreground="#8b949e"
+                    TextWrapping="Wrap"
+                    ToolTip.Tip="Current hunk inspector status" />
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="3" Classes="groupBox" ToolTip.Tip="Raw stored hunk bytes preview">
+            <Grid RowDefinitions="Auto,*" ToolTip.Tip="Raw hunk preview layout">
+                <TextBlock
+                    Text="Raw stored bytes (hex preview, first 4096 bytes)"
+                    Classes="groupBoxHeader"
+                    Margin="0,0,0,4"
+                    ToolTip.Tip="On-disk compressed bytes returned by CHDSharp ReadRawHunk" />
+                <TextBox
+                    x:Name="RawHunkHexTextBox"
+                    Grid.Row="1"
+                    IsReadOnly="True"
+                    AcceptsReturn="True"
+                    TextWrapping="NoWrap"
+                    FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                    AutomationProperties.Name="Raw hunk hex preview"
+                    ToolTip.Tip="Raw stored hunk bytes in hexadecimal" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="4" Margin="0,12,0,0" ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="Hunk inspector actions">
+            <Button
+                x:Name="SaveRawHunkButton"
+                Classes="primary"
+                Content="Save Raw Hunk..."
+                Click="SaveRawHunkButton_ClickAsync"
+                ToolTip.Tip="Save the current hunk's raw stored bytes to a file" />
+            <Button
+                x:Name="CloseButton"
+                Grid.Column="2"
+                Classes="secondary"
+                Content="_Close"
+                Click="CloseButton_Click"
+                ToolTip.Tip="Close the hunk inspector" />
+        </Grid>
+    </Grid>
+</Window>

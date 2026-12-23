@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -23,6 +25,11 @@ namespace CHDStudio;
     "ReSharper",
     "UnusedParameter.Local",
     Justification = "Event handler signatures are fixed by Avalonia."
+)]
+[SuppressMessage(
+    "ReSharper",
+    "UnusedMember.Local",
+    Justification = "Event handlers are referenced from XAML."
 )]
 internal partial class MainWindow
 {
@@ -390,6 +397,15 @@ internal partial class MainWindow
 
         ExplorerInfoTextBox.Text = string.Empty;
 
+        if (!TryGetExplorerInspectionOptions(out var inspectionOptions, out var optionsError))
+        {
+            var message = optionsError ?? "The Explorer cache settings are not valid.";
+            ExplorerStatusTextBlock.Text = message;
+            LogWarning($"Explorer: {message}");
+            ShowError(message);
+            return;
+        }
+
         SetExplorerBusy(true, $"Opening '{Path.GetFileName(chdPath)}' as {parserName}...");
         LogMessage($"Explorer: opening '{chdPath}' with the {parserName} parser...");
 
@@ -401,7 +417,12 @@ internal partial class MainWindow
             (service, error) = await Task.Run(
                 () =>
                 {
-                    var opened = ChdExplorerService.TryOpen(chdPath, consoleType, out var openError);
+                    var opened = ChdExplorerService.TryOpen(
+                        chdPath,
+                        consoleType,
+                        inspectionOptions,
+                        out var openError
+                    );
                     return (opened, openError);
                 },
                 token
@@ -464,6 +485,21 @@ internal partial class MainWindow
         LogMessage(
             $"Explorer: parsed as {parserName} - volume '{service.VolumeName}' ({ChdExplorerItem.FormatSize(service.VolumeSize)})."
         );
+        LogMessage($"Explorer: {service.CacheStatus}.");
+        if (!string.IsNullOrEmpty(service.InspectionError))
+        {
+            LogWarning(
+                $"Explorer: inspection tools unavailable: {service.InspectionError}"
+            );
+        }
+        else if (
+            inspectionOptions.PreloadInMemory
+            && service.Inspection is { IsPrecached: false }
+        )
+        {
+            LogMessage($"Explorer: {service.Inspection.PreloadStatus}.");
+        }
+
         await LoadExplorerDirectoryAsync("/");
     }
 
@@ -782,6 +818,249 @@ internal partial class MainWindow
         return !string.IsNullOrWhiteSpace(path) && File.Exists(path);
     }
 
+    /// <summary>Parses the Explorer cache and preload controls into inspection options.</summary>
+    /// <param name="options">Receives the validated options on success.</param>
+    /// <param name="error">Receives a user-facing error, or null on success.</param>
+    /// <returns>True when the settings are valid.</returns>
+    private bool TryGetExplorerInspectionOptions(
+        out ChdInspectionOptions options,
+        out string? error
+    )
+    {
+        return ChdInspectionOptions.TryParse(
+            ExplorerCacheHunksTextBox.Text,
+            ExplorerPreloadCheckBox.IsChecked == true,
+            ExplorerPreloadLimitMbTextBox.Text,
+            out options,
+            out error
+        );
+    }
+
+    /// <summary>Opens the CD/GD-ROM sector inspector for the open image.</summary>
+    /// <param name="sender">Event sender.</param>
+    /// <param name="e">Click event arguments.</param>
+    private async void ExplorerSectorInspectorButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var inspection = _explorerService?.Inspection;
+            if (inspection is null)
+            {
+                ShowError("Open a CD or GD-ROM image before using the sector inspector.");
+                return;
+            }
+
+            var dialog = new SectorInspectorWindow(inspection);
+            await dialog.ShowDialog(this);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError($"Explorer: sector inspector failed: {ex.Message}", ex);
+            ShowError($"The sector inspector failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Opens the developer hunk viewer for the open image.</summary>
+    /// <param name="sender">Event sender.</param>
+    /// <param name="e">Click event arguments.</param>
+    private async void ExplorerHunkViewerButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var inspection = _explorerService?.Inspection;
+            if (inspection is null)
+            {
+                ShowError("Open a CHD image before using the hunk viewer.");
+                return;
+            }
+
+            var dialog = new HunkInspectorWindow(inspection);
+            await dialog.ShowDialog(this);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError($"Explorer: hunk viewer failed: {ex.Message}", ex);
+            ShowError($"The hunk viewer failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Copies the human-readable TOC summary of the open CD/GD-ROM image.</summary>
+    /// <param name="sender">Event sender.</param>
+    /// <param name="e">Click event arguments.</param>
+    private async void ExplorerCopyTocButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var token = _explorerCts.Token;
+            var toc = await UseExplorerAsync(
+                service =>
+                    service.Inspection is { } inspection && (inspection.IsCd || inspection.IsGdRom)
+                        ? inspection.ExportToc()
+                        : null,
+                token
+            );
+            if (string.IsNullOrEmpty(toc))
+            {
+                ShowError("The open image has no CD/GD-ROM track metadata to export.");
+                return;
+            }
+
+            var clipboard = GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                ShowError("The clipboard is not available.");
+                return;
+            }
+
+            await clipboard.SetTextAsync(toc);
+            LogMessage("Explorer: copied the CD/GD-ROM TOC summary to the clipboard.");
+            ExplorerStatusTextBlock.Text = "Copied the TOC summary to the clipboard.";
+        }
+        catch (OperationCanceledException)
+        {
+            // Window is closing; nothing to report.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError($"Explorer: failed to copy the TOC: {ex.Message}", ex);
+            ShowError($"Failed to copy the TOC: {ex.Message}");
+        }
+    }
+
+    /// <summary>Exports a cdrdao TOC descriptor for the open CD/GD-ROM image.</summary>
+    /// <param name="sender">Event sender.</param>
+    /// <param name="e">Click event arguments.</param>
+    private async void ExplorerExportTocButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var storageProvider = GetTopLevel(this)?.StorageProvider;
+            if (storageProvider is null)
+            {
+                ShowError("The file picker is not available.");
+                return;
+            }
+
+            var chdPath = ExplorerChdPathTextBox.Text;
+            var baseName = string.IsNullOrWhiteSpace(chdPath)
+                ? "disc"
+                : Path.GetFileNameWithoutExtension(chdPath);
+            var file = await storageProvider.SaveFilePickerAsync(
+                new FilePickerSaveOptions
+                {
+                    Title = "Export TOC descriptor",
+                    SuggestedFileName = baseName + FileExtensions.Toc,
+                    DefaultExtension = "toc",
+                    FileTypeChoices =
+                    [
+                        new FilePickerFileType("TOC descriptor") { Patterns = ["*.toc"] },
+                        FilePickerFileTypes.All
+                    ],
+                    ShowOverwritePrompt = true
+                }
+            );
+            if (file is null)
+                return;
+
+            var path = file.TryGetLocalPath();
+            if (string.IsNullOrEmpty(path))
+            {
+                ShowError("The selected destination is not available on the local file system.");
+                return;
+            }
+
+            if (string.IsNullOrEmpty(Path.GetExtension(path)))
+                path += FileExtensions.Toc;
+
+            var binName = Path.GetFileNameWithoutExtension(path) + FileExtensions.Bin;
+            var token = _explorerCts.Token;
+            var toc = await UseExplorerAsync(
+                service =>
+                    service.Inspection is { } inspection && (inspection.IsCd || inspection.IsGdRom)
+                        ? inspection.GenerateTocFileContents(binName)
+                        : null,
+                token
+            );
+            if (toc is null)
+            {
+                ShowError("The open image has no CD/GD-ROM track metadata to export.");
+                return;
+            }
+
+            await File.WriteAllTextAsync(path, toc, new UTF8Encoding(false), token);
+            LogMessage($"Explorer: exported TOC descriptor to '{path}'.");
+            ExplorerStatusTextBlock.Text = $"Exported TOC: {path}";
+        }
+        catch (OperationCanceledException)
+        {
+            // Window is closing; nothing to report.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError($"Explorer: failed to export the TOC: {ex.Message}", ex);
+            ShowError($"Failed to export the TOC: {ex.Message}");
+        }
+    }
+
+    /// <summary>Applies the Explorer cache and preload settings to the open image.</summary>
+    /// <param name="sender">Event sender.</param>
+    /// <param name="e">Click event arguments.</param>
+    private async void ExplorerApplyCacheButton_ClickAsync(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!TryGetExplorerInspectionOptions(out var options, out var error))
+            {
+                ShowError(error ?? "The Explorer cache settings are not valid.");
+                return;
+            }
+
+            var token = _explorerCts.Token;
+            var status = await UseExplorerAsync(
+                service =>
+                {
+                    service.Inspection?.ApplyOptions(options);
+                    return service.CacheStatus;
+                },
+                token
+            );
+            if (status is null)
+            {
+                ShowError("Open a CHD image before applying cache settings.");
+                return;
+            }
+
+            LogMessage($"Explorer: {status}.");
+            ExplorerStatusTextBlock.Text = $"Cache settings applied: {status}";
+        }
+        catch (OperationCanceledException)
+        {
+            // Window is closing; nothing to report.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogError($"Explorer: failed to apply cache settings: {ex.Message}", ex);
+            ShowError($"Failed to apply cache settings: {ex.Message}");
+        }
+    }
+
+    /// <summary>Updates the inspection tool and cache control state for the open image.</summary>
+    /// <param name="busy">Whether an Explorer operation is running.</param>
+    private void UpdateExplorerToolButtons(bool busy)
+    {
+        var inspection = _explorerService?.Inspection;
+        var hasInspection = inspection is not null;
+        var isCd = hasInspection && (inspection!.IsCd || inspection.IsGdRom);
+        ExplorerSectorInspectorButton.IsEnabled = !busy && isCd;
+        ExplorerHunkViewerButton.IsEnabled = !busy && hasInspection;
+        ExplorerCopyTocButton.IsEnabled = !busy && isCd;
+        ExplorerExportTocButton.IsEnabled = !busy && isCd;
+        ExplorerApplyCacheButton.IsEnabled = !busy && hasInspection;
+        ExplorerCacheHunksTextBox.IsEnabled = !busy;
+        ExplorerPreloadCheckBox.IsEnabled = !busy;
+        ExplorerPreloadLimitMbTextBox.IsEnabled = !busy;
+    }
+
     /// <summary>
     ///     Updates the navigation bar and action button state for the current path and selection.
     /// </summary>
@@ -793,6 +1072,7 @@ internal partial class MainWindow
         ExplorerExtractButton.IsEnabled =
             _explorerService is not null && ExplorerEntriesDataGrid.SelectedItem is ChdExplorerItem;
         ExplorerMetadataButton.IsEnabled = !_explorerBusy && IsExplorerMetadataAvailable();
+        UpdateExplorerToolButtons(_explorerBusy);
     }
 
     /// <summary>
@@ -819,6 +1099,7 @@ internal partial class MainWindow
         ExplorerExtractButton.IsEnabled =
             !busy && _explorerService is not null && ExplorerEntriesDataGrid.SelectedItem is ChdExplorerItem;
         ExplorerMetadataButton.IsEnabled = !busy && IsExplorerMetadataAvailable();
+        UpdateExplorerToolButtons(busy);
 
         if (!string.IsNullOrEmpty(status))
         {

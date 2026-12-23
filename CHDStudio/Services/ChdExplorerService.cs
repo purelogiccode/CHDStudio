@@ -1,3 +1,4 @@
+using CHDStudio.Models;
 using CHDStudio.Utilities;
 using VideoGameFileSystemParser.Models;
 using VideoGameFileSystemParser.Parsers;
@@ -15,6 +16,7 @@ internal sealed class ChdExplorerService : IDisposable
     private const int CopyBufferSize = 256 * 1024;
 
     private readonly ChdContainer _container;
+    private readonly ChdInspectionService? _inspection;
     private bool _disposed;
 
     /// <summary>
@@ -22,16 +24,40 @@ internal sealed class ChdExplorerService : IDisposable
     /// </summary>
     /// <param name="container">The parsed container backing this explorer.</param>
     /// <param name="infoReport">The pre-built Image Info report for the CHD.</param>
-    private ChdExplorerService(ChdContainer container, string infoReport)
+    /// <param name="inspection">The random-access inspection session, or null when unavailable.</param>
+    /// <param name="inspectionError">The reason inspection could not be opened, or null.</param>
+    private ChdExplorerService(
+        ChdContainer container,
+        string infoReport,
+        ChdInspectionService? inspection,
+        string? inspectionError
+    )
     {
         _container = container;
         InfoReport = infoReport;
+        _inspection = inspection;
+        InspectionError = inspectionError;
     }
 
     /// <summary>
     ///     Gets the Image Info report (header, metadata, tracks, hunk codecs) for the open image.
     /// </summary>
     internal string InfoReport { get; }
+
+    /// <summary>
+    ///     Gets the random-access inspection session for the open image, or null when unavailable.
+    /// </summary>
+    internal ChdInspectionService? Inspection => _inspection;
+
+    /// <summary>
+    ///     Gets the reason the inspection session could not be opened, or null.
+    /// </summary>
+    internal string? InspectionError { get; }
+
+    /// <summary>
+    ///     Gets the cache and preload status text for the open image.
+    /// </summary>
+    internal string CacheStatus => _inspection?.CacheStatus ?? "inspection unavailable";
 
     /// <summary>
     ///     Gets the volume label reported by the parsed file system.
@@ -55,7 +81,29 @@ internal sealed class ChdExplorerService : IDisposable
     /// <param name="consoleType">The file system parser to use.</param>
     /// <param name="error">Receives the failure reason when the image cannot be parsed.</param>
     /// <returns>The opened explorer, or <see langword="null" /> when parsing fails.</returns>
-    internal static ChdExplorerService? TryOpen(string chdPath, ConsoleType consoleType, out string? error)
+    internal static ChdExplorerService? TryOpen(
+        string chdPath,
+        ConsoleType consoleType,
+        out string? error
+    )
+    {
+        return TryOpen(chdPath, consoleType, null, out error);
+    }
+
+    /// <summary>
+    ///     Opens a CHD image with the given parser and inspection cache/preload options.
+    /// </summary>
+    /// <param name="chdPath">Path of the CHD image to open.</param>
+    /// <param name="consoleType">The file system parser to use.</param>
+    /// <param name="inspectionOptions">Cache and preload options, or null for defaults.</param>
+    /// <param name="error">Receives the failure reason when the image cannot be parsed.</param>
+    /// <returns>The opened explorer, or <see langword="null" /> when parsing fails.</returns>
+    internal static ChdExplorerService? TryOpen(
+        string chdPath,
+        ConsoleType consoleType,
+        ChdInspectionOptions? inspectionOptions,
+        out string? error
+    )
     {
         ChdContainer? container = null;
         try
@@ -81,7 +129,23 @@ internal sealed class ChdExplorerService : IDisposable
                 infoReport = $"Image info unavailable: {ex.Message}";
             }
 
-            return new ChdExplorerService(container, infoReport);
+            ChdInspectionService? inspection = null;
+            string? inspectionError;
+            try
+            {
+                inspection = ChdInspectionService.TryOpen(
+                    chdPath,
+                    null,
+                    inspectionOptions,
+                    out inspectionError
+                );
+            }
+            catch (Exception ex)
+            {
+                inspectionError = ex.Message;
+            }
+
+            return new ChdExplorerService(container, infoReport, inspection, inspectionError);
         }
         catch (Exception ex)
         {
@@ -165,6 +229,7 @@ internal sealed class ChdExplorerService : IDisposable
         if (_disposed) return;
 
         _disposed = true;
+        _inspection?.Dispose();
         _container.Dispose();
     }
 
