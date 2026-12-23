@@ -42,6 +42,12 @@ internal sealed class AppOptions
     /// <summary>Gets or sets the conversion slice length (bytes, or frames for AVI laserdisc inputs); empty encodes to the end.</summary>
     public string ConversionSliceLength { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the optional custom hunk size in bytes for raw/HDD/DVD creation.</summary>
+    public string ConversionCustomHunkSize { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the optional custom unit size in bytes for raw/HDD/DVD creation.</summary>
+    public string ConversionCustomUnitSize { get; set; } = string.Empty;
+
     /// <summary>Gets or sets a value indicating whether verification searches subfolders.</summary>
     public bool VerificationSearchSubfolders { get; set; }
 
@@ -110,4 +116,13 @@ internal sealed class AppOptions
 
     /// <summary>Gets or sets the recompression slice length in bytes; empty copies to the end.</summary>
     public string RecompressSliceLength { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the Explorer inspection cache size in hunks, as entered by the user.</summary>
+    public string ExplorerCacheHunks { get; set; } = "16";
+
+    /// <summary>Gets or sets a value indicating whether Explorer inspection preloads the image into memory.</summary>
+    public bool ExplorerPreloadInMemory { get; set; }
+
+    /// <summary>Gets or sets the Explorer preload memory limit in megabytes, as entered by the user.</summary>
+    public string ExplorerPreloadLimitMb { get; set; } = "256";
 }

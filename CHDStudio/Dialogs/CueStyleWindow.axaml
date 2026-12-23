@@ -1,0 +1,143 @@
+<Window
+    x:Class="CHDStudio.Dialogs.CueStyleWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="CUE Style Tools"
+    Width="880"
+    Height="660"
+    MinWidth="720"
+    MinHeight="520"
+    CanResize="True"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Background="#202020"
+    Icon="/Assets/chd.png"
+    ToolTip.Tip="CUE style detection and conversion dialog">
+    <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,*,Auto" ToolTip.Tip="CUE style tools layout">
+        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10" ToolTip.Tip="CUE style tools header">
+            <TextBlock
+                Classes="headerTitle"
+                Text="CUE Style Tools"
+                ToolTip.Tip="Detect and convert CUE sheet styles" />
+            <TextBlock
+                Classes="secondary"
+                TextWrapping="Wrap"
+                Text="Detect whether an existing CUE sheet matches chdman, Redump or Redump + CATALOG style against a known SHA-1 hash, or convert the CUE to another style without extracting a CHD."
+                ToolTip.Tip="Uses CHDSharp CueConverter.MatchCue and ConvertCue" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,0,0,10" ColumnDefinitions="100,*,Auto" ToolTip.Tip="CUE file selection">
+            <TextBlock
+                Text="CUE file:"
+                FontWeight="Bold"
+                Foreground="#e6edf3"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Existing .cue file to inspect or convert" />
+            <TextBox
+                x:Name="CuePathTextBox"
+                Grid.Column="1"
+                Margin="5,0"
+                VerticalContentAlignment="Center"
+                PlaceholderText="Select or enter a .cue file path"
+                AutomationProperties.Name="CUE file path"
+                ToolTip.Tip="Path of the CUE sheet to detect or convert" />
+            <Button
+                x:Name="BrowseCueButton"
+                Grid.Column="2"
+                Classes="primary"
+                Content="_Browse..."
+                Click="BrowseCueButton_ClickAsync"
+                ToolTip.Tip="Choose an existing .cue file" />
+        </Grid>
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,12,*" ToolTip.Tip="CUE detection and conversion sections">
+            <Border Grid.Column="0" Classes="groupBox" ToolTip.Tip="CUE style detection">
+                <StackPanel Spacing="6" ToolTip.Tip="Detect the style against a known hash">
+                    <TextBlock Text="Detect style" Classes="groupBoxHeader" ToolTip.Tip="Identify the CUE style by matching a known SHA-1 hash" />
+                    <TextBlock Text="Known SHA-1 hash:" Foreground="#e6edf3" ToolTip.Tip="Reference SHA-1 hash of the normalized CUE" />
+                    <TextBox
+                        x:Name="ExpectedHashTextBox"
+                        PlaceholderText="40-character SHA-1 hex"
+                        AutomationProperties.Name="Known CUE SHA-1 hash"
+                        ToolTip.Tip="SHA-1 hash that one of the normalized CUE styles should match" />
+                    <Button
+                        x:Name="DetectButton"
+                        Classes="primary"
+                        Content="_Detect Style"
+                        HorizontalAlignment="Left"
+                        Click="DetectButton_Click"
+                        ToolTip.Tip="Try chdman, Redump and Redump + CATALOG normalization against the hash" />
+                    <TextBlock
+                        x:Name="DetectionTextBlock"
+                        Classes="secondary"
+                        TextWrapping="Wrap"
+                        Text="Choose a CUE file and enter a known hash to detect its style."
+                        ToolTip.Tip="Detected style or match failure" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Classes="groupBox" ToolTip.Tip="CUE style conversion">
+                <StackPanel Spacing="6" ToolTip.Tip="Convert the CUE to another style">
+                    <TextBlock Text="Convert style" Classes="groupBoxHeader" ToolTip.Tip="Convert an existing CUE sheet to another style" />
+                    <TextBlock Text="Target style:" Foreground="#e6edf3" ToolTip.Tip="Output CUE style" />
+                    <ComboBox
+                        x:Name="TargetStyleComboBox"
+                        HorizontalAlignment="Stretch"
+                        ToolTip.Tip="chdman adds the single-track Track 1 suffix; Redump removes it; Redump + CATALOG prepends a CATALOG line" />
+                    <Button
+                        x:Name="ConvertButton"
+                        Classes="success"
+                        Content="Convert and _Save As..."
+                        HorizontalAlignment="Left"
+                        Click="ConvertButton_ClickAsync"
+                        ToolTip.Tip="Convert the CUE and save it to a new file" />
+                    <TextBlock
+                        Classes="secondary"
+                        FontSize="11"
+                        TextWrapping="Wrap"
+                        Text="Conversion normalizes line endings to CRLF and only rewrites the CUE text; referenced BIN files are untouched."
+                        ToolTip.Tip="Conversion does not modify the source CUE or binary files" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="3" Classes="groupBox" Margin="0,10,0,0" ToolTip.Tip="CUE preview">
+            <Grid RowDefinitions="Auto,*" ToolTip.Tip="CUE preview layout">
+                <TextBlock
+                    Text="Normalized CUE / style hashes"
+                    Classes="groupBoxHeader"
+                    Margin="0,0,0,4"
+                    ToolTip.Tip="Matched normalized CUE or the computed SHA-1 hashes for each style" />
+                <TextBox
+                    x:Name="CuePreviewTextBox"
+                    Grid.Row="1"
+                    IsReadOnly="True"
+                    AcceptsReturn="True"
+                    TextWrapping="NoWrap"
+                    FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                    AutomationProperties.Name="Normalized CUE preview"
+                    ToolTip.Tip="Normalized CUE sheet or computed hashes" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="4" Margin="0,12,0,0" ColumnDefinitions="*,Auto" ToolTip.Tip="CUE style tools status and close">
+            <TextBlock
+                x:Name="StatusTextBlock"
+                Classes="secondary"
+                TextWrapping="Wrap"
+                VerticalAlignment="Center"
+                Text="Select a CUE file to detect or convert its style."
+                ToolTip.Tip="Current CUE style tools status" />
+            <Button
+                x:Name="CloseButton"
+                Grid.Column="1"
+                Classes="secondary"
+                Content="_Close"
+                Margin="12,0,0,0"
+                Click="CloseButton_Click"
+                ToolTip.Tip="Close the CUE style tools dialog" />
+        </Grid>
+    </Grid>
+</Window>

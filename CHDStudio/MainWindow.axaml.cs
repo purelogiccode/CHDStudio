@@ -155,6 +155,8 @@ internal partial class MainWindow : Window, IDisposable
     private string? _conversionParentPath;
     private bool _createDeltaChd;
     private bool _pspHunkSize;
+    private uint? _customHunkBytes;
+    private uint? _customUnitBytes;
     private long _conversionSliceStart;
     private long? _conversionSliceLength;
     private long _extractionSliceStart;
@@ -1640,12 +1642,21 @@ internal partial class MainWindow : Window, IDisposable
                 paths = InputFileFilter.RemoveRarVolumeParts(paths, LogMessage);
 
                 var files = paths
-                        .ConvertAll(f => new FileItem
+                        .ConvertAll(f =>
                         {
-                            FileName = Path.GetRelativePath(inputFolder, f),
-                            FullPath = f,
-                            FileSize = new FileInfo(f).Length,
-                            IsSelected = !deselectedPaths.Contains(f)
+                            var item = new FileItem
+                            {
+                                FileName = Path.GetRelativePath(inputFolder, f),
+                                FullPath = f,
+                                FileSize = new FileInfo(f).Length,
+                                IsSelected = !deselectedPaths.Contains(f)
+                            };
+                            if (
+                                Path.GetExtension(f)
+                                    .Equals(FileExtensions.Chd, StringComparison.OrdinalIgnoreCase)
+                            )
+                                item.ApplyQuickInfo(ChdQuickInfo.Describe(f));
+                            return item;
                         })
                     ;
 
@@ -1725,12 +1736,17 @@ internal partial class MainWindow : Window, IDisposable
                         return !firstPart.Equals("Success", StringComparison.OrdinalIgnoreCase)
                                && !firstPart.Equals("Failed", StringComparison.OrdinalIgnoreCase);
                     })
-                    .Select(f => new FileItem
+                    .Select(f =>
                     {
-                        FileName = Path.GetRelativePath(inputFolder, f),
-                        FullPath = f,
-                        FileSize = new FileInfo(f).Length,
-                        IsSelected = !deselectedPaths.Contains(f)
+                        var item = new FileItem
+                        {
+                            FileName = Path.GetRelativePath(inputFolder, f),
+                            FullPath = f,
+                            FileSize = new FileInfo(f).Length,
+                            IsSelected = !deselectedPaths.Contains(f)
+                        };
+                        item.ApplyQuickInfo(ChdQuickInfo.Describe(f));
+                        return item;
                     })
                     .ToList();
 
@@ -1810,12 +1826,17 @@ internal partial class MainWindow : Window, IDisposable
                         return !firstPart.Equals("Success", StringComparison.OrdinalIgnoreCase)
                                && !firstPart.Equals("Failed", StringComparison.OrdinalIgnoreCase);
                     })
-                    .Select(f => new FileItem
+                    .Select(f =>
                     {
-                        FileName = Path.GetRelativePath(inputFolder, f),
-                        FullPath = f,
-                        FileSize = new FileInfo(f).Length,
-                        IsSelected = !deselectedPaths.Contains(f)
+                        var item = new FileItem
+                        {
+                            FileName = Path.GetRelativePath(inputFolder, f),
+                            FullPath = f,
+                            FileSize = new FileInfo(f).Length,
+                            IsSelected = !deselectedPaths.Contains(f)
+                        };
+                        item.ApplyQuickInfo(ChdQuickInfo.Describe(f));
+                        return item;
                     })
                     .ToList();
 
@@ -2981,11 +3002,54 @@ internal partial class MainWindow : Window, IDisposable
             }
 
             var pspHunk = PspHunkSizeCheckBox.IsChecked == true;
+            if (
+                !TryParseOptionalHunkSize(
+                    ConversionCustomHunkSizeTextBox.Text,
+                    out var customHunkBytes,
+                    out var customHunkError
+                )
+            )
+            {
+                ShowError(customHunkError ?? "The custom hunk size is not valid.");
+                return;
+            }
+
+            if (
+                !TryParseOptionalGeometrySize(
+                    ConversionCustomUnitSizeTextBox.Text,
+                    "Unit size",
+                    out var customUnitBytes,
+                    out var customUnitError
+                )
+            )
+            {
+                ShowError(customUnitError ?? "The custom unit size is not valid.");
+                return;
+            }
+
+            if (pspHunk && (customHunkBytes.HasValue || customUnitBytes.HasValue))
+            {
+                ShowError(
+                    "The PSP 2048-byte hunk preset cannot be combined with a custom hunk or unit size. "
+                        + "Uncheck one of the options."
+                );
+                return;
+            }
+
             if (createDelta && pspHunk)
             {
                 ShowError(
                     "The PSP 2048-byte hunk size cannot be combined with a delta CHD. "
                         + "The parent CHD's hunk size must match, so uncheck one of the options."
+                );
+                return;
+            }
+
+            if (createDelta && (customHunkBytes.HasValue || customUnitBytes.HasValue))
+            {
+                ShowError(
+                    "Custom hunk/unit sizes cannot be combined with a delta CHD. "
+                        + "The parent CHD's geometry must match."
                 );
                 return;
             }
@@ -3011,6 +3075,8 @@ internal partial class MainWindow : Window, IDisposable
             _createDeltaChd = createDelta;
             _conversionParentPath = createDelta ? parentPath : null;
             _pspHunkSize = pspHunk;
+            _customHunkBytes = customHunkBytes;
+            _customUnitBytes = customUnitBytes;
             _conversionSliceStart = sliceStart;
             _conversionSliceLength = sliceLength;
 
@@ -3046,6 +3112,13 @@ internal partial class MainWindow : Window, IDisposable
                 LogMessage(
                     "PSP mode: using createdvd with a 2048-byte hunk size (-hs 2048)."
                 );
+            if (customHunkBytes.HasValue || customUnitBytes.HasValue)
+            {
+                LogMessage(
+                    $"Custom geometry: hunk size {customHunkBytes?.ToString(CultureInfo.InvariantCulture) ?? "default"}, unit size {customUnitBytes?.ToString(CultureInfo.InvariantCulture) ?? "default"}."
+                );
+            }
+
             _wasCancelled = false;
 
             try
@@ -3435,6 +3508,8 @@ internal partial class MainWindow : Window, IDisposable
         ForceCreateCdCheckBox.IsEnabled = enabled;
         ForceCreateDvdCheckBox.IsEnabled = enabled;
         PspHunkSizeCheckBox.IsEnabled = enabled;
+        ConversionCustomHunkSizeTextBox.IsEnabled = enabled;
+        ConversionCustomUnitSizeTextBox.IsEnabled = enabled;
         ConversionCompressionComboBox.IsEnabled = enabled;
         CreateDeltaChdCheckBox.IsEnabled = enabled;
         ConversionParentChdTextBox.IsEnabled = enabled;
@@ -8846,6 +8921,8 @@ internal partial class MainWindow : Window, IDisposable
         // 2048-byte hunk. Laserdisc input has its own verb/hunk layout, so the option does
         // not apply to it.
         var pspHunk = _pspHunkSize && !isAvi;
+        var customHunk = _customHunkBytes;
+        var customUnit = _customUnitBytes;
 
         string command;
         if (isAvi)
@@ -8870,6 +8947,26 @@ internal partial class MainWindow : Window, IDisposable
             );
             return false;
         }
+
+        var chdSharpHunkOverride = pspHunk ? 2048u : customHunk;
+        try
+        {
+            ChdSharpEncoderService.ValidateGeometry(
+                command,
+                isRaw,
+                chdSharpHunkOverride,
+                customUnit
+            );
+        }
+        catch (ArgumentException ex)
+        {
+            LogError($" {Path.GetFileName(inputFile)} cannot be converted: {ex.Message}");
+            return false;
+        }
+
+        var forceChdSharp =
+            customUnit.HasValue
+            && !string.Equals(command, "createraw", StringComparison.Ordinal);
 
         var effectivePreset = _conversionCompressionPreset;
         if (!ChdCompressionPresets.IsSupported(effectivePreset, command))
@@ -8907,7 +9004,9 @@ internal partial class MainWindow : Window, IDisposable
         {
             // Only createraw takes a unit size; createcd derives 2352 from the cue's track types
             // and createdvd/createhd reject "-us" ("Option '-us' not valid for this command").
-            args += " -us 2352";
+            args += customUnit is { } rawUnit
+                ? string.Create(CultureInfo.InvariantCulture, $" -us {rawUnit}")
+                : " -us 2352";
         }
 
         args += BuildChdmanCreateSliceArguments(
@@ -8918,6 +9017,8 @@ internal partial class MainWindow : Window, IDisposable
 
         if (pspHunk)
             args += " -hs 2048";
+        else if (customHunk is { } customHunkValue)
+            args += string.Create(CultureInfo.InvariantCulture, $" -hs {customHunkValue}");
 
         if (codecArgument is not null)
             args += $" -c {codecArgument}";
@@ -8930,13 +9031,18 @@ internal partial class MainWindow : Window, IDisposable
         string? asciiOutputFile = null;
         var originalOutputFile = outputFile;
         var diagnosticInputFile = sourceInputFile ?? inputFile;
-        uint? chdSharpHunkOverride = pspHunk ? 2048u : null;
         var (chdSharpHunkBytes, chdSharpUnitBytes) = ChdSharpEncoderService.ResolveGeometry(
             command,
             isRaw,
-            chdSharpHunkOverride
+            chdSharpHunkOverride,
+            customUnit
         );
         string? chdmanFailureContext = null;
+
+        void LogLaserDiscEncoding(LaserDiscEncodingInfo info)
+        {
+            LogMessage(" " + ChdSharpEncoderService.DescribeLaserDiscEncoding(info));
+        }
 
         string BuildChdmanDiagnostics(int? exitCode, string? errorOutput)
         {
@@ -9173,8 +9279,16 @@ internal partial class MainWindow : Window, IDisposable
         string? chdSharpFailure = null;
 
         // --- Primary encoder: chdman on Windows; the built-in CHDSharp encoder elsewhere ---
+        var chdmanAvailable = OperatingSystem.IsWindows() && File.Exists(chdmanPath);
         var useChdman =
-            OperatingSystem.IsWindows() && File.Exists(chdmanPath) && !_chdmanUnusableThisBatch;
+            chdmanAvailable && !_chdmanUnusableThisBatch && !forceChdSharp;
+        if (forceChdSharp && chdmanAvailable && !_chdmanUnusableThisBatch)
+        {
+            LogMessage(
+                $" CHDSHARP: custom unit size requires the built-in encoder for '{Path.GetFileName(originalInputFile)}'."
+            );
+        }
+
         if (!useChdman)
         {
             try
@@ -9956,7 +10070,9 @@ internal partial class MainWindow : Window, IDisposable
                             progress.ReportHunk,
                             codecTags: codecTags,
                             parentPath: _createDeltaChd ? _conversionParentPath : null,
-                            hunkBytesOverride: pspHunk ? 2048u : null,
+                            hunkBytesOverride: chdSharpHunkOverride,
+                            unitBytesOverride: customUnit,
+                            onLaserDiscEncoded: LogLaserDiscEncoding,
                             inputStartBytes: command
                                 is "createraw" or "createhd" or "createdvd"
                                     ? _conversionSliceStart
@@ -10293,7 +10409,9 @@ internal partial class MainWindow : Window, IDisposable
                                 progress.ReportHunk,
                                 conservativeCodecs: true,
                                 parentPath: _createDeltaChd ? _conversionParentPath : null,
-                                hunkBytesOverride: pspHunk ? 2048u : null,
+                                hunkBytesOverride: chdSharpHunkOverride,
+                                unitBytesOverride: customUnit,
+                                onLaserDiscEncoded: LogLaserDiscEncoding,
                                 inputStartBytes: command
                                     is "createraw" or "createhd" or "createdvd"
                                         ? _conversionSliceStart
@@ -10409,7 +10527,9 @@ internal partial class MainWindow : Window, IDisposable
                                     conservativeCodecs: false,
                                     codecTags: [CodecTags.None],
                                     parentPath: null,
-                                    hunkBytesOverride: pspHunk ? 2048u : null,
+                                    hunkBytesOverride: chdSharpHunkOverride,
+                                    unitBytesOverride: customUnit,
+                                    onLaserDiscEncoded: LogLaserDiscEncoding,
                                     inputStartBytes: command
                                         is "createraw" or "createhd" or "createdvd"
                                             ? _conversionSliceStart

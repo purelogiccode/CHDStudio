@@ -326,6 +326,136 @@ public class ChdSharpEncoderServiceTests : IDisposable
     }
 
     [Fact]
+    public void CreateLd_ReportsEncodingInfoThroughCallback()
+    {
+        var aviPath = Path.Join(
+            AppContext.BaseDirectory,
+            "Fixtures",
+            "laserdisc-small.avi"
+        );
+        Assert.True(File.Exists(aviPath), $"AVI fixture missing: {aviPath}");
+        var chdPath = PathFor("laserdisc-info.chd");
+        LaserDiscEncodingInfo? reported = null;
+
+        ChdSharpEncoderService.Encode(
+            "createld",
+            aviPath,
+            chdPath,
+            false,
+            2,
+            CancellationToken.None,
+            onLaserDiscEncoded: info => reported = info
+        );
+
+        Assert.NotNull(reported);
+        Assert.True(reported.Width > 0);
+        Assert.True(reported.Height > 0);
+        Assert.True(reported.Channels > 0);
+        Assert.True(reported.SampleRate > 0);
+        Assert.Equal(4UL, reported.Frames);
+        Assert.True(reported.HunkBytes >= reported.BytesPerFrame);
+        var description = ChdSharpEncoderService.DescribeLaserDiscEncoding(reported);
+        Assert.Contains("fps", description, StringComparison.Ordinal);
+        Assert.Contains($"{reported.Width}x{reported.Height}", description, StringComparison.Ordinal);
+        Assert.Contains(reported.SampleRate.ToString(System.Globalization.CultureInfo.InvariantCulture), description, StringComparison.Ordinal);
+        Assert.Contains("frames 0..3 (4 frames)", description, StringComparison.Ordinal);
+        Assert.Contains("hunk", description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CreateDvd_CustomHunkAndUnitSize_EncodesVerifiableChd()
+    {
+        File.WriteAllBytes(PathFor("custom-unit.iso"), new byte[4096 * 8]);
+        var chdPath = PathFor("custom-unit.chd");
+
+        ChdSharpEncoderService.Encode(
+            "createdvd",
+            PathFor("custom-unit.iso"),
+            chdPath,
+            false,
+            2,
+            CancellationToken.None,
+            hunkBytesOverride: 16384,
+            unitBytesOverride: 4096
+        );
+
+        AssertVerifies(chdPath);
+        var header = ReadHeader(chdPath);
+        Assert.Equal(16384u, header.HunkBytes);
+        Assert.Equal(4096u, header.UnitBytes);
+    }
+
+    [Fact]
+    public void CreateHd_CustomUnitSize_WritesMatchingGeometryMetadata()
+    {
+        File.WriteAllBytes(PathFor("custom-hd.img"), new byte[4096 * 4]);
+        var chdPath = PathFor("custom-hd.chd");
+
+        ChdSharpEncoderService.Encode(
+            "createhd",
+            PathFor("custom-hd.img"),
+            chdPath,
+            false,
+            2,
+            CancellationToken.None,
+            hunkBytesOverride: 8192,
+            unitBytesOverride: 4096
+        );
+
+        AssertVerifies(chdPath);
+        var header = ReadHeader(chdPath);
+        Assert.Equal(8192u, header.HunkBytes);
+        Assert.Equal(4096u, header.UnitBytes);
+        var error = ChdFile.Open(chdPath, out var chd);
+        Assert.Equal(ChdError.Chderrnone, error);
+        using (chd)
+        {
+            Assert.NotNull(chd);
+            Assert.Contains(
+                "BPS:4096",
+                chd.Metadata
+                    .Single(entry => string.Equals(entry.Tag, "GDDD", StringComparison.Ordinal))
+                    .GetText(),
+                StringComparison.Ordinal
+            );
+        }
+    }
+
+    [Fact]
+    public void Encode_CustomUnitSizeRejectedForCdAndLaserdisc()
+    {
+        File.WriteAllBytes(PathFor("unit-cd.bin"), new byte[2352 * 2]);
+        var cuePath = PathFor("unit-cd.cue");
+        File.WriteAllText(
+            cuePath,
+            "FILE \"unit-cd.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+        );
+
+        Assert.Throws<ArgumentException>(() =>
+            ChdSharpEncoderService.Encode(
+                "createcd",
+                cuePath,
+                PathFor("unit-cd.chd"),
+                false,
+                1,
+                CancellationToken.None,
+                unitBytesOverride: 4096
+            )
+        );
+        Assert.Throws<ArgumentException>(() =>
+            ChdSharpEncoderService.Encode(
+                "createld",
+                Path.Join(AppContext.BaseDirectory, "Fixtures", "laserdisc-small.avi"),
+                PathFor("unit-ld.chd"),
+                false,
+                1,
+                CancellationToken.None,
+                unitBytesOverride: 4096
+            )
+        );
+    }
+
+    [Fact]
     public void CreateLd_FrameSlice_EncodesRequestedFrames()
     {
         var aviPath = Path.Join(

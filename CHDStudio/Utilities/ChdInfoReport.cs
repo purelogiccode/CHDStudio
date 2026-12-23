@@ -109,6 +109,7 @@ internal static class ChdInfoReport
 
             AppendMetadata(builder, chd);
             AppendSpecialMetadata(builder, chd);
+            AppendLaserdiscMetadata(builder, chd);
             AppendTracks(builder, chd);
             AppendHunkDistribution(builder, chd);
         }
@@ -301,6 +302,198 @@ internal static class ChdInfoReport
         }
     }
 
+    /// <summary>Appends decoded AVAV A/V parameters and AVLD VBI records when present.</summary>
+    /// <param name="builder">Report builder.</param>
+    /// <param name="chd">The opened CHD.</param>
+    private static void AppendLaserdiscMetadata(StringBuilder builder, ChdFile chd)
+    {
+        ChdMetadataEntry? avav = null;
+        ChdMetadataEntry? avld = null;
+        foreach (var entry in chd.Metadata)
+        {
+            if (string.Equals(entry.Tag, "AVAV", StringComparison.Ordinal))
+                avav ??= entry;
+            else if (string.Equals(entry.Tag, "AVLD", StringComparison.Ordinal))
+                avld ??= entry;
+        }
+
+        if (avav is null && avld is null)
+            return;
+
+        builder.AppendLine();
+        builder.AppendLine("Laserdisc metadata:");
+        if (avav is not null)
+            AppendAvavMetadata(builder, avav);
+        if (avld is not null)
+            AppendAvldMetadata(builder, avld);
+    }
+
+    /// <summary>Appends decoded AVAV laserdisc A/V parameters.</summary>
+    /// <param name="builder">Report builder.</param>
+    /// <param name="entry">AVAV metadata entry.</param>
+    private static void AppendAvavMetadata(StringBuilder builder, ChdMetadataEntry entry)
+    {
+        var text = entry.GetText().TrimEnd('\0');
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (
+            var token in text.Split(
+                [' ', '\t', '\r', '\n'],
+                StringSplitOptions.RemoveEmptyEntries
+            )
+        )
+        {
+            var separator = token.IndexOf(':');
+            if (separator <= 0 || separator >= token.Length - 1)
+                continue;
+
+            fields[token[..separator].ToUpperInvariant()] = token[(separator + 1)..];
+        }
+
+        builder.AppendLine("  AVAV (A/V parameters):");
+        builder
+            .Append("    FPS:         ")
+            .AppendLine(fields.GetValueOrDefault("FPS", "(missing)"));
+        var width = fields.GetValueOrDefault("WIDTH");
+        var height = fields.GetValueOrDefault("HEIGHT");
+        builder
+            .Append("    Resolution:  ")
+            .AppendLine(
+                width is not null && height is not null
+                    ? $"{width}x{height}"
+                    : "(missing)"
+            );
+        var interlaced = fields.GetValueOrDefault("INTERLACED");
+        builder
+            .Append("    Interlaced:  ")
+            .AppendLine(interlaced switch
+            {
+                "1" => "yes",
+                "0" => "no",
+                null => "(missing)",
+                _ => interlaced
+            });
+        builder
+            .Append("    Channels:    ")
+            .AppendLine(fields.GetValueOrDefault("CHANNELS", "(missing)"));
+        builder
+            .Append("    Sample rate: ")
+            .Append(fields.GetValueOrDefault("SAMPLERATE", "(missing)"))
+            .AppendLine(" Hz");
+        builder.Append("    Raw:         ").AppendLine(text);
+    }
+
+    /// <summary>Appends decoded AVLD per-frame VBI records.</summary>
+    /// <param name="builder">Report builder.</param>
+    /// <param name="entry">AVLD metadata entry.</param>
+    private static void AppendAvldMetadata(StringBuilder builder, ChdMetadataEntry entry)
+    {
+        const int recordSize = 16;
+        var data = entry.Data;
+        var recordCount = data.Length / recordSize;
+        builder.AppendLine("  AVLD (laserdisc VBI):");
+        builder
+            .Append("    Records:     ")
+            .Append(recordCount.ToString("N0", CultureInfo.InvariantCulture))
+            .Append(" frame(s) (")
+            .Append(data.Length.ToString("N0", CultureInfo.InvariantCulture))
+            .AppendLine(" bytes)");
+        if (data.Length % recordSize != 0)
+        {
+            builder
+                .Append("    Trailing:    ")
+                .Append((data.Length % recordSize).ToString(CultureInfo.InvariantCulture))
+                .AppendLine(" byte(s) ignored");
+        }
+
+        if (recordCount == 0)
+        {
+            builder.AppendLine("    (no VBI records)");
+            return;
+        }
+
+        uint firstFrame = uint.MaxValue;
+        uint lastFrame = 0;
+        var whiteFrames = 0;
+        var nonZeroLine16 = 0;
+        var nonZeroLine17 = 0;
+        var nonZeroLine18 = 0;
+        var nonZeroLine1718 = 0;
+        var samples = new List<string>();
+        for (var record = 0; record < recordCount; record++)
+        {
+            var offset = record * recordSize;
+            var frame = ReadU24BigEndian(data, offset);
+            var white = data[offset + 3];
+            var line16 = ReadU24BigEndian(data, offset + 4);
+            var line17 = ReadU24BigEndian(data, offset + 7);
+            var line18 = ReadU24BigEndian(data, offset + 10);
+            var line1718 = ReadU24BigEndian(data, offset + 13);
+
+            firstFrame = Math.Min(firstFrame, frame);
+            lastFrame = Math.Max(lastFrame, frame);
+            if (white != 0) whiteFrames++;
+            if (line16 != 0) nonZeroLine16++;
+            if (line17 != 0) nonZeroLine17++;
+            if (line18 != 0) nonZeroLine18++;
+            if (line1718 != 0) nonZeroLine1718++;
+
+            if (samples.Count < 4)
+            {
+                samples.Add(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"frame {frame}: white={white} line16=0x{line16:X6} line17=0x{line17:X6} line18=0x{line18:X6} line17/18=0x{line1718:X6}"
+                    )
+                );
+            }
+        }
+
+        builder
+            .Append("    Frame range: ")
+            .Append(firstFrame.ToString(CultureInfo.InvariantCulture))
+            .Append("..")
+            .AppendLine(lastFrame.ToString(CultureInfo.InvariantCulture));
+        builder
+            .Append("    White flag:  ")
+            .Append(whiteFrames.ToString("N0", CultureInfo.InvariantCulture))
+            .Append(" of ")
+            .Append(recordCount.ToString("N0", CultureInfo.InvariantCulture))
+            .AppendLine(" frames");
+        builder
+            .Append("    Line 16:     ")
+            .Append(nonZeroLine16.ToString("N0", CultureInfo.InvariantCulture))
+            .AppendLine(" non-zero");
+        builder
+            .Append("    Line 17:     ")
+            .Append(nonZeroLine17.ToString("N0", CultureInfo.InvariantCulture))
+            .AppendLine(" non-zero");
+        builder
+            .Append("    Line 18:     ")
+            .Append(nonZeroLine18.ToString("N0", CultureInfo.InvariantCulture))
+            .AppendLine(" non-zero");
+        builder
+            .Append("    Line 17/18:  ")
+            .Append(nonZeroLine1718.ToString("N0", CultureInfo.InvariantCulture))
+            .AppendLine(" non-zero");
+        if (samples.Count > 0)
+        {
+            builder.AppendLine("    Sample:");
+            foreach (var sample in samples)
+                builder.Append("      ").AppendLine(sample);
+        }
+    }
+
+    /// <summary>Reads a 24-bit big-endian unsigned integer from a byte array.</summary>
+    /// <param name="data">Source bytes.</param>
+    /// <param name="offset">Byte offset.</param>
+    /// <returns>The 24-bit value.</returns>
+    private static uint ReadU24BigEndian(byte[] data, int offset)
+    {
+        return ((uint)data[offset] << 16)
+               | ((uint)data[offset + 1] << 8)
+               | data[offset + 2];
+    }
+
     /// <summary>Describes the image type from the CHD's own flags.</summary>
     /// <param name="chd">The opened CHD.</param>
     /// <returns>The type name.</returns>
@@ -366,6 +559,7 @@ internal static class ChdInfoReport
 
         builder.AppendLine();
         builder.AppendLine("Tracks:");
+        var firstTrack = chd.Tracks[0];
         foreach (var track in chd.Tracks)
         {
             builder
@@ -379,6 +573,13 @@ internal static class ChdInfoReport
                 .Append(FormatBytes((ulong)((long)track.Frames * track.DataSize)))
                 .Append(", start ")
                 .Append(track.StartFrame.ToString("N0", CultureInfo.InvariantCulture));
+            var startLba = ChdTrackAddressing.GetTrackStartLba(track, firstTrack);
+            builder
+                .Append(", LBA ")
+                .Append(startLba.ToString(CultureInfo.InvariantCulture))
+                .Append(" (")
+                .Append(ChdTrackAddressing.FormatMsf(startLba))
+                .Append(')');
 
             if (track.SubType != ChdSubType.None)
                 builder.Append(", subcode ").Append(track.GetSubTypeString());

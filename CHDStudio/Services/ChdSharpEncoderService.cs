@@ -1,3 +1,4 @@
+using System.Globalization;
 using CHDSharp.Encoder;
 using CHDSharp.Encoder.Models;
 
@@ -99,7 +100,16 @@ internal static class ChdSharpEncoderService
     ///     Number of source frames to encode for AVI laserdisc input (<c>-if</c>); null encodes
     ///     through the last frame.
     /// </param>
-    /// <exception cref="ArgumentException">The command, hunk size or slice option is not supported.</exception>
+    /// <param name="unitBytesOverride">
+    ///     Optional unit (sector/frame) size override for raw/HDD/DVD output. Must be a whole
+    ///     divisor of the hunk size; CD keeps its fixed 2448-byte unit and laserdisc geometry is
+    ///     derived from the AVI.
+    /// </param>
+    /// <param name="onLaserDiscEncoded">
+    ///     Optional callback receiving the derived laserdisc encoding properties after a successful
+    ///     <c>createld</c> encode.
+    /// </param>
+    /// <exception cref="ArgumentException">The command, hunk size, unit size or slice option is not supported.</exception>
     internal static void Encode(
         string command,
         string inputPath,
@@ -115,7 +125,9 @@ internal static class ChdSharpEncoderService
         long inputStartBytes = 0,
         long? inputLengthBytes = null,
         long inputStartFrame = 0,
-        long? inputLengthFrames = null
+        long? inputLengthFrames = null,
+        uint? unitBytesOverride = null,
+        Action<LaserDiscEncodingInfo>? onLaserDiscEncoded = null
     )
     {
         if (inputStartBytes < 0)
@@ -173,9 +185,10 @@ internal static class ChdSharpEncoderService
 
         var cdCodecs = conservativeCodecs ? CdCodecsCompatible : codecTags ?? CdCodecs;
         var rawCodecs = conservativeCodecs ? RawCodecsCompatible : codecTags ?? RawCodecs;
+        var effectiveUnitBytes = ResolveUnitBytes(command, rawUnits2352, unitBytesOverride);
 
         if (hunkBytesOverride is { } requestedHunk)
-            ValidateHunkSize(command, rawUnits2352, requestedHunk);
+            ValidateHunkSize(command, requestedHunk, effectiveUnitBytes);
 
         // chdman refuses inputs whose size is not a whole number of units for the raw commands.
         // The built-in encoder has to reject them too: encoding a partial trailing unit would drop
@@ -183,13 +196,7 @@ internal static class ChdSharpEncoderService
         long effectiveSize = 0;
         if (supportsByteSlice)
         {
-            var unitBytes = command switch
-            {
-                "createdvd" => DvdUnitBytes,
-                "createhd" => HardDiskUnitBytes,
-                _ => rawUnits2352 ? RawCdUnitBytes : HardDiskUnitBytes,
-            };
-
+            var unitBytes = effectiveUnitBytes;
             var fileSize = new FileInfo(inputPath).Length;
             if (inputStartBytes > fileSize)
             {
@@ -228,42 +235,52 @@ internal static class ChdSharpEncoderService
         switch (command)
         {
             case "createcd":
+            {
                 // EncodeCd parses CUE/GDI/TOC/ISO descriptors and writes standard 2448-byte CD
                 // frames; a 2352-byte source has its 96-byte subcode portion zero-filled by the
                 // reader, so the raw-units flag is not needed here.
+                var hunkBytes = hunkBytesOverride ?? CdHunkBytes;
+                ValidateHunkSize(command, hunkBytes, effectiveUnitBytes);
                 ChdEncoder.EncodeCd(
                     inputPath,
                     outputPath,
-                    hunkBytesOverride ?? CdHunkBytes,
+                    hunkBytes,
                     CdUnitBytes,
                     cdCodecs,
                     options,
                     token
                 );
                 break;
+            }
 
             case "createdvd":
+            {
                 // createdvd always stamps the 'DVD ' metadata tag (that is what makes it a DVD).
+                var hunkBytes = hunkBytesOverride ?? RawHunkBytes;
+                ValidateHunkSize(command, hunkBytes, effectiveUnitBytes);
                 options.Metadata = [MetadataWriter.BuildDvdMetadata()];
                 ChdEncoder.EncodeRaw(
                     inputPath,
                     outputPath,
-                    hunkBytesOverride ?? RawHunkBytes,
-                    DvdUnitBytes,
+                    hunkBytes,
+                    effectiveUnitBytes,
                     rawCodecs,
                     options,
                     token
                 );
                 break;
+            }
 
             case "createhd":
             {
                 // chdman createhd guesses CHS geometry from the image size, writes 'GDDD' metadata
                 // and makes the logical size the geometry product (which rounds sub-geometry
                 // inputs up past the actual file length).
+                var hunkBytes = hunkBytesOverride ?? RawHunkBytes;
+                ValidateHunkSize(command, hunkBytes, effectiveUnitBytes);
                 var geometry = MetadataWriter.GuessChs(
                     (ulong)effectiveSize,
-                    HardDiskUnitBytes
+                    effectiveUnitBytes
                 );
                 options.Metadata =
                 [
@@ -271,18 +288,21 @@ internal static class ChdSharpEncoderService
                         geometry.Cylinders,
                         geometry.Heads,
                         geometry.Sectors,
-                        HardDiskUnitBytes
+                        effectiveUnitBytes
                     )
                 ];
                 options.LogicalLengthBytes = (long)(
-                    (ulong)geometry.Cylinders * geometry.Heads * geometry.Sectors * HardDiskUnitBytes
+                    (ulong)geometry.Cylinders
+                    * geometry.Heads
+                    * geometry.Sectors
+                    * effectiveUnitBytes
                 );
 
                 ChdEncoder.EncodeRaw(
                     inputPath,
                     outputPath,
-                    hunkBytesOverride ?? RawHunkBytes,
-                    HardDiskUnitBytes,
+                    hunkBytes,
+                    effectiveUnitBytes,
                     rawCodecs,
                     options,
                     token
@@ -292,9 +312,10 @@ internal static class ChdSharpEncoderService
 
             case "createraw":
             {
-                var unitBytes = rawUnits2352 ? RawCdUnitBytes : HardDiskUnitBytes;
+                var unitBytes = effectiveUnitBytes;
                 var hunkBytes =
                     hunkBytesOverride ?? Math.Max(RawHunkBytes / unitBytes * unitBytes, unitBytes);
+                ValidateHunkSize(command, hunkBytes, unitBytes);
                 ChdEncoder.EncodeRaw(
                     inputPath,
                     outputPath,
@@ -308,9 +329,10 @@ internal static class ChdSharpEncoderService
             }
 
             case "createld":
+            {
                 // AVI laserdisc input; a hunk size of 0 selects one raw frame per hunk, matching
                 // chdman's createld default.
-                ChdEncoder.EncodeLaserDisc(
+                var laserDiscInfo = ChdEncoder.EncodeLaserDisc(
                     inputPath,
                     outputPath,
                     0,
@@ -320,7 +342,9 @@ internal static class ChdSharpEncoderService
                     inputLengthFrames,
                     token
                 );
+                onLaserDiscEncoded?.Invoke(laserDiscInfo);
                 break;
+            }
 
             default:
                 throw new ArgumentException(
@@ -369,55 +393,147 @@ internal static class ChdSharpEncoderService
     }
 
     /// <summary>
+    ///     Describes the derived laserdisc properties returned by CHDSharp's
+    ///     <see cref="ChdEncoder.EncodeLaserDisc" /> for conversion logs.
+    /// </summary>
+    /// <param name="info">Laserdisc encoding properties.</param>
+    /// <returns>A one-line description of FPS, resolution, interlacing, audio and frame geometry.</returns>
+    internal static string DescribeLaserDiscEncoding(LaserDiscEncodingInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var fps = info.FpsTimes1Million / 1_000_000d;
+        var frameRange = info.Frames == 0
+            ? $"none (start {info.FirstFrame})"
+            : $"{info.FirstFrame}..{info.FirstFrame + info.Frames - 1} ({info.Frames} frames)";
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"Laserdisc: {fps:0.000} fps, {info.Width}x{info.Height}, {(info.Interlaced ? "interlaced" : "progressive")}, {info.Channels} channel(s), {info.SampleRate} Hz, frames {frameRange}, hunk {info.HunkBytes:N0} bytes"
+        );
+    }
+
+    /// <summary>
     ///     Resolves the effective hunk and unit sizes for a call, for failure diagnostics. Returns
     ///     zeroes for the frame-dynamic laserdisc command.
     /// </summary>
     /// <param name="command">The chdman-compatible creation command.</param>
     /// <param name="rawUnits2352">Whether a raw source uses 2352-byte units.</param>
     /// <param name="hunkBytesOverride">Optional hunk size override.</param>
+    /// <param name="unitBytesOverride">Optional unit size override.</param>
     /// <returns>The resolved hunk and unit sizes in bytes.</returns>
     internal static (uint HunkBytes, uint UnitBytes) ResolveGeometry(
         string command,
         bool rawUnits2352,
-        uint? hunkBytesOverride
+        uint? hunkBytesOverride,
+        uint? unitBytesOverride = null
     )
     {
+        if (
+            command
+            is not ("createcd" or "createdvd" or "createhd" or "createraw" or "createld")
+        )
+        {
+            return (0u, 0u);
+        }
+
+        var unitBytes = ResolveUnitBytes(command, rawUnits2352, unitBytesOverride);
         return command switch
         {
-            "createcd" => (hunkBytesOverride ?? CdHunkBytes, CdUnitBytes),
-            "createdvd" => (hunkBytesOverride ?? RawHunkBytes, DvdUnitBytes),
-            "createhd" => (hunkBytesOverride ?? RawHunkBytes, HardDiskUnitBytes),
-            "createraw" => ResolveRawGeometry(rawUnits2352, hunkBytesOverride),
+            "createcd" => (hunkBytesOverride ?? CdHunkBytes, unitBytes),
+            "createdvd" => (hunkBytesOverride ?? RawHunkBytes, unitBytes),
+            "createhd" => (hunkBytesOverride ?? RawHunkBytes, unitBytes),
+            "createraw" => ResolveRawGeometry(hunkBytesOverride, unitBytes),
             _ => (0u, 0u),
         };
     }
 
     /// <summary>Resolves hunk/unit geometry for <c>createraw</c>.</summary>
-    /// <param name="rawUnits2352">Whether the raw source uses 2352-byte units.</param>
     /// <param name="hunkBytesOverride">Optional hunk size override.</param>
+    /// <param name="unitBytes">Effective unit size.</param>
     /// <returns>The resolved hunk and unit sizes in bytes.</returns>
     private static (uint HunkBytes, uint UnitBytes) ResolveRawGeometry(
-        bool rawUnits2352,
-        uint? hunkBytesOverride
+        uint? hunkBytesOverride,
+        uint unitBytes
     )
     {
-        var unitBytes = rawUnits2352 ? RawCdUnitBytes : HardDiskUnitBytes;
         var hunkBytes =
             hunkBytesOverride ?? Math.Max(RawHunkBytes / unitBytes * unitBytes, unitBytes);
         return (hunkBytes, unitBytes);
     }
 
     /// <summary>
-    ///     Rejects a requested hunk size that cannot be represented for the selected command.
-    ///     chdman requires the hunk size to be a whole multiple of the unit size; the built-in
-    ///     encoder enforces the same rule instead of writing a file it cannot describe correctly.
+    ///     Validates custom hunk/unit geometry for a creation command before encoding starts.
     /// </summary>
     /// <param name="command">The chdman-compatible creation command.</param>
     /// <param name="rawUnits2352">Whether a raw source uses 2352-byte units.</param>
-    /// <param name="hunkBytes">The requested hunk size in bytes.</param>
-    private static void ValidateHunkSize(string command, bool rawUnits2352, uint hunkBytes)
+    /// <param name="hunkBytesOverride">Optional hunk size override.</param>
+    /// <param name="unitBytesOverride">Optional unit size override.</param>
+    /// <exception cref="ArgumentException">The command or geometry override is not supported.</exception>
+    internal static void ValidateGeometry(
+        string command,
+        bool rawUnits2352,
+        uint? hunkBytesOverride,
+        uint? unitBytesOverride
+    )
     {
-        var unitBytes = command switch
+        var unitBytes = ResolveUnitBytes(command, rawUnits2352, unitBytesOverride);
+        if (string.Equals(command, "createld", StringComparison.Ordinal))
+        {
+            if (hunkBytesOverride.HasValue)
+            {
+                throw new ArgumentException(
+                    "A custom hunk size is not supported for 'createld'.",
+                    nameof(hunkBytesOverride)
+                );
+            }
+
+            return;
+        }
+
+        uint effectiveHunk;
+        if (hunkBytesOverride is { } requestedHunk)
+        {
+            effectiveHunk = requestedHunk;
+        }
+        else if (string.Equals(command, "createraw", StringComparison.Ordinal))
+        {
+            effectiveHunk = Math.Max(RawHunkBytes / unitBytes * unitBytes, unitBytes);
+        }
+        else
+        {
+            effectiveHunk = string.Equals(command, "createcd", StringComparison.Ordinal)
+                ? CdHunkBytes
+                : RawHunkBytes;
+        }
+
+        ValidateHunkSize(command, effectiveHunk, unitBytes);
+    }
+
+    /// <summary>Resolves and validates the effective unit size for a creation command.</summary>
+    /// <param name="command">The chdman-compatible creation command.</param>
+    /// <param name="rawUnits2352">Whether a raw source uses 2352-byte units.</param>
+    /// <param name="unitBytesOverride">Optional unit size override.</param>
+    /// <returns>The effective unit size in bytes, or 0 for laserdisc.</returns>
+    /// <exception cref="ArgumentException">The command or unit size override is not supported.</exception>
+    private static uint ResolveUnitBytes(
+        string command,
+        bool rawUnits2352,
+        uint? unitBytesOverride
+    )
+    {
+        if (string.Equals(command, "createld", StringComparison.Ordinal))
+        {
+            if (unitBytesOverride.HasValue)
+            {
+                throw new ArgumentException(
+                    "A custom unit size is not supported for 'createld'.",
+                    nameof(unitBytesOverride)
+                );
+            }
+
+            return 0;
+        }
+
+        var defaultUnitBytes = command switch
         {
             "createcd" => CdUnitBytes,
             "createdvd" => DvdUnitBytes,
@@ -426,11 +542,51 @@ internal static class ChdSharpEncoderService
             _ => 0u,
         };
 
+        if (defaultUnitBytes == 0)
+        {
+            throw new ArgumentException(
+                $"Unsupported encoder command '{command}'.",
+                nameof(command)
+            );
+        }
+
+        if (unitBytesOverride is not { } requestedUnit)
+            return defaultUnitBytes;
+
+        if (string.Equals(command, "createcd", StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                $"The CD unit size is fixed at {CdUnitBytes:N0} bytes.",
+                nameof(unitBytesOverride)
+            );
+        }
+
+        if (requestedUnit is < 16 or > 1024 * 1024)
+        {
+            throw new ArgumentException(
+                $"Unit size {requestedUnit:N0} must be between 16 and 1,048,576 bytes.",
+                nameof(unitBytesOverride)
+            );
+        }
+
+        return requestedUnit;
+    }
+
+    /// <summary>
+    ///     Rejects a requested hunk size that cannot be represented for the selected command.
+    ///     chdman requires the hunk size to be a whole multiple of the unit size; the built-in
+    ///     encoder enforces the same rule instead of writing a file it cannot describe correctly.
+    /// </summary>
+    /// <param name="command">The chdman-compatible creation command.</param>
+    /// <param name="hunkBytes">The requested hunk size in bytes.</param>
+    /// <param name="unitBytes">The effective unit size in bytes.</param>
+    private static void ValidateHunkSize(string command, uint hunkBytes, uint unitBytes)
+    {
         if (unitBytes == 0)
         {
             throw new ArgumentException(
                 $"A custom hunk size is not supported for '{command}'.",
-                nameof(command)
+                nameof(hunkBytes)
             );
         }
 

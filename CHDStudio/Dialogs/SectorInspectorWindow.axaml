@@ -1,0 +1,176 @@
+<Window
+    x:Class="CHDStudio.Dialogs.SectorInspectorWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="CD/GD-ROM Sector Inspector"
+    Width="1000"
+    Height="720"
+    MinWidth="760"
+    MinHeight="560"
+    CanResize="True"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Background="#202020"
+    Icon="/Assets/chd.png"
+    ToolTip.Tip="CD/GD-ROM sector and raw frame inspector dialog">
+    <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,*,Auto" ToolTip.Tip="Sector inspector layout">
+        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10" ToolTip.Tip="Sector inspector header">
+            <TextBlock
+                x:Name="HeaderText"
+                Classes="headerTitle"
+                Text="Sector Inspector"
+                ToolTip.Tip="Open CHD image name" />
+            <TextBlock
+                Classes="secondary"
+                TextWrapping="Wrap"
+                Text="Navigate CD/GD-ROM sectors by LBA or BCD MSF address. Reads use CHDSharp's random-access sector and frame APIs and validate the address against the track table and image bounds."
+                ToolTip.Tip="How the sector inspector reads the image" />
+        </StackPanel>
+
+        <WrapPanel
+            Grid.Row="1"
+            Orientation="Horizontal"
+            ItemSpacing="8"
+            LineSpacing="6"
+            Margin="0,0,0,8"
+            ToolTip.Tip="Sector navigation controls">
+            <TextBlock
+                Text="LBA:"
+                Foreground="#e6edf3"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Logical block address (0 = MSF 00:02:00)" />
+            <TextBox
+                x:Name="LbaTextBox"
+                Width="90"
+                VerticalContentAlignment="Center"
+                AutomationProperties.Name="Sector LBA"
+                ToolTip.Tip="Logical block address to read" />
+            <Button
+                x:Name="GoLbaButton"
+                Classes="primary"
+                Content="Go LBA"
+                Click="GoLbaButton_Click"
+                ToolTip.Tip="Read the sector at the entered LBA" />
+            <TextBlock
+                Text="MSF:"
+                Foreground="#e6edf3"
+                VerticalAlignment="Center"
+                ToolTip.Tip="Minute:second:frame address in decimal (00:02:00 = LBA 0)" />
+            <TextBox
+                x:Name="MsfTextBox"
+                Width="90"
+                VerticalContentAlignment="Center"
+                PlaceholderText="MM:SS:FF"
+                AutomationProperties.Name="Sector MSF address"
+                ToolTip.Tip="Minute:second:frame address (for example 00:02:00)" />
+            <Button
+                x:Name="GoMsfButton"
+                Classes="primary"
+                Content="Go MSF"
+                Click="GoMsfButton_Click"
+                ToolTip.Tip="Read the sector at the entered MSF address" />
+            <Button
+                x:Name="PrevButton"
+                Classes="secondary"
+                Content="◀ Prev"
+                Click="PrevButton_Click"
+                ToolTip.Tip="Read the previous LBA" />
+            <Button
+                x:Name="NextButton"
+                Classes="secondary"
+                Content="Next ▶"
+                Click="NextButton_Click"
+                ToolTip.Tip="Read the next LBA" />
+            <CheckBox
+                x:Name="RawFrameCheckBox"
+                Content="Raw 2448-byte frame (include subcode)"
+                IsCheckedChanged="RawFrameCheckBox_IsCheckedChanged"
+                ToolTip.Tip="Read the full 2448-byte frame (2352-byte sector plus 96-byte subcode) instead of the 2352-byte sector" />
+        </WrapPanel>
+
+        <StackPanel Grid.Row="2" Spacing="2" Margin="0,0,0,8" ToolTip.Tip="Address range, track and status">
+            <TextBlock
+                x:Name="RangeTextBlock"
+                Classes="secondary"
+                TextWrapping="Wrap"
+                ToolTip.Tip="Valid LBA and MSF range for this image" />
+            <TextBlock
+                x:Name="TrackTextBlock"
+                Foreground="#e6edf3"
+                TextWrapping="Wrap"
+                ToolTip.Tip="Track containing the current sector" />
+            <TextBlock
+                x:Name="StatusTextBlock"
+                Foreground="#8b949e"
+                TextWrapping="Wrap"
+                ToolTip.Tip="Current sector inspector status" />
+        </StackPanel>
+
+        <Grid Grid.Row="3" ColumnDefinitions="*,12,*" ToolTip.Tip="Sector data views">
+            <Border Grid.Column="0" Classes="groupBox" ToolTip.Tip="Sector hex view">
+                <Grid RowDefinitions="Auto,*" ToolTip.Tip="Hex view layout">
+                    <TextBlock
+                        Text="Hex"
+                        Classes="groupBoxHeader"
+                        Margin="0,0,0,4"
+                        ToolTip.Tip="Sector bytes in hexadecimal" />
+                    <TextBox
+                        x:Name="HexTextBox"
+                        Grid.Row="1"
+                        IsReadOnly="True"
+                        AcceptsReturn="True"
+                        TextWrapping="NoWrap"
+                        FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                        AutomationProperties.Name="Sector hex view"
+                        ToolTip.Tip="Hexadecimal byte view" />
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Classes="groupBox" ToolTip.Tip="Sector text view">
+                <Grid RowDefinitions="Auto,*" ToolTip.Tip="Text view layout">
+                    <TextBlock
+                        Text="Text"
+                        Classes="groupBoxHeader"
+                        Margin="0,0,0,4"
+                        ToolTip.Tip="Printable ASCII rendering of the sector bytes" />
+                    <TextBox
+                        x:Name="TextTextBox"
+                        Grid.Row="1"
+                        IsReadOnly="True"
+                        AcceptsReturn="True"
+                        TextWrapping="NoWrap"
+                        FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                        AutomationProperties.Name="Sector text view"
+                        ToolTip.Tip="ASCII text view" />
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="4" Margin="0,12,0,0" ColumnDefinitions="Auto,Auto,*,Auto" ToolTip.Tip="Sector inspector actions">
+            <Button
+                x:Name="SaveSectorButton"
+                Classes="primary"
+                Content="Save Sector..."
+                Click="SaveSectorButton_ClickAsync"
+                ToolTip.Tip="Save the current 2352-byte sector to a file" />
+            <Button
+                x:Name="SaveFrameButton"
+                Grid.Column="1"
+                Classes="primary"
+                Content="Save Frame..."
+                Margin="8,0,0,0"
+                Click="SaveFrameButton_ClickAsync"
+                ToolTip.Tip="Save the current full 2448-byte raw frame to a file" />
+            <Button
+                x:Name="CloseButton"
+                Grid.Column="3"
+                Classes="secondary"
+                Content="_Close"
+                Click="CloseButton_Click"
+                ToolTip.Tip="Close the sector inspector" />
+        </Grid>
+    </Grid>
+</Window>

@@ -334,6 +334,41 @@
                                                         IsCheckedChanged="PspHunkSizeCheckBox_IsCheckedChanged"
                                                         ToolTip.Tip="Create a DVD-mode CHD with a 2048-byte hunk size (chdman createdvd -hs 2048), recommended for PSP ISOs in PPSSPP" />
                                                 </StackPanel>
+                                                <StackPanel
+                                                    Orientation="Horizontal"
+                                                    Spacing="5"
+                                                    ToolTip.Tip="Optional custom hunk and unit (sector/frame) sizes for raw, HDD and DVD output; leave blank for chdman-compatible defaults">
+                                                    <TextBlock
+                                                        Text="Custom hunk size:"
+                                                        Foreground="#e6edf3"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Hunk size in bytes for raw/HDD/DVD output (16 to 1,048,576 bytes)" />
+                                                    <TextBox
+                                                        x:Name="ConversionCustomHunkSizeTextBox"
+                                                        Width="90"
+                                                        VerticalContentAlignment="Center"
+                                                        PlaceholderText="default"
+                                                        AutomationProperties.Name="Custom conversion hunk size"
+                                                        ToolTip.Tip="Custom hunk size in bytes; leave blank for the chdman-compatible default" />
+                                                    <TextBlock
+                                                        Text="Unit size:"
+                                                        Foreground="#e6edf3"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Unit (sector/frame) size in bytes for raw/HDD/DVD output" />
+                                                    <TextBox
+                                                        x:Name="ConversionCustomUnitSizeTextBox"
+                                                        Width="90"
+                                                        VerticalContentAlignment="Center"
+                                                        PlaceholderText="default"
+                                                        AutomationProperties.Name="Custom conversion unit size"
+                                                        ToolTip.Tip="Custom unit size in bytes; leave blank for the default (raw 512/2352, HDD 512, DVD 2048)" />
+                                                    <TextBlock
+                                                        Text="(bytes; raw/HDD/DVD)"
+                                                        FontSize="11"
+                                                        Foreground="#8b949e"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="Custom geometry applies to raw, hard-disk and DVD creation only" />
+                                                </StackPanel>
                                                 <TextBlock
                                                     Text="Compression:"
                                                     Margin="0,6,0,0"
@@ -434,6 +469,20 @@
                                                     <TextBlock Text="File Name" ToolTip.Tip="Name of the file" />
                                                 </DataGridTextColumn.Header>
                                             </DataGridTextColumn>
+                                            <DataGridTemplateColumn Width="1.6*" SortMemberPath="ChdDetails">
+                                                <DataGridTemplateColumn.Header>
+                                                    <TextBlock Text="CHD Info" ToolTip.Tip="Header-only CHD type, version, hunk size, total size and codecs (hover for full details)" />
+                                                </DataGridTemplateColumn.Header>
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate x:DataType="models:FileItem">
+                                                        <TextBlock
+                                                            Text="{Binding ChdDetails}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="{Binding ChdToolTip}" />
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTextColumn Binding="{Binding DisplaySize}" SortMemberPath="DisplaySize" Width="130" IsReadOnly="True">
                                                 <DataGridTextColumn.Header>
                                                     <TextBlock Text="Size" ToolTip.Tip="File size" />
@@ -698,6 +747,20 @@
                                                     <TextBlock Text="File Name" ToolTip.Tip="Name of the file" />
                                                 </DataGridTextColumn.Header>
                                             </DataGridTextColumn>
+                                            <DataGridTemplateColumn Width="1.6*" SortMemberPath="ChdDetails">
+                                                <DataGridTemplateColumn.Header>
+                                                    <TextBlock Text="CHD Info" ToolTip.Tip="Header-only CHD type, version, hunk size, total size and codecs (hover for full details)" />
+                                                </DataGridTemplateColumn.Header>
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate x:DataType="models:FileItem">
+                                                        <TextBlock
+                                                            Text="{Binding ChdDetails}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="{Binding ChdToolTip}" />
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTextColumn Binding="{Binding DisplaySize}" SortMemberPath="DisplaySize" Width="130" IsReadOnly="True">
                                                 <DataGridTextColumn.Header>
                                                     <TextBlock Text="Size" ToolTip.Tip="File size" />
@@ -889,6 +952,13 @@
                                                             MinWidth="190"
                                                             ToolTip.Tip="chdman = chdman-compatible; Redump = no CATALOG line; Redump + CATALOG = Redump style with a CATALOG line" />
                                                     </StackPanel>
+                                                    <Button
+                                                        x:Name="ExtractCueToolsButton"
+                                                        Classes="secondary"
+                                                        Content="_CUE Tools..."
+                                                        HorizontalAlignment="Left"
+                                                        Click="ExtractCueToolsButton_ClickAsync"
+                                                        ToolTip.Tip="Detect an existing CUE sheet's style against a known SHA-1 hash or convert a .cue file to another style" />
                                                     <StackPanel
                                                         Orientation="Horizontal"
                                                         Spacing="5"
@@ -986,6 +1056,20 @@
                                                     <TextBlock Text="File Name" ToolTip.Tip="Name of the file" />
                                                 </DataGridTextColumn.Header>
                                             </DataGridTextColumn>
+                                            <DataGridTemplateColumn Width="1.6*" SortMemberPath="ChdDetails">
+                                                <DataGridTemplateColumn.Header>
+                                                    <TextBlock Text="CHD Info" ToolTip.Tip="Header-only CHD type, version, hunk size, total size and codecs (hover for full details)" />
+                                                </DataGridTemplateColumn.Header>
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate x:DataType="models:FileItem">
+                                                        <TextBlock
+                                                            Text="{Binding ChdDetails}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="{Binding ChdToolTip}" />
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTextColumn Binding="{Binding DisplaySize}" SortMemberPath="DisplaySize" Width="130" IsReadOnly="True">
                                                 <DataGridTextColumn.Header>
                                                     <TextBlock Text="Size" ToolTip.Tip="File size" />
@@ -1250,6 +1334,20 @@
                                                     <TextBlock Text="File Name" ToolTip.Tip="Name of the file" />
                                                 </DataGridTextColumn.Header>
                                             </DataGridTextColumn>
+                                            <DataGridTemplateColumn Width="1.6*" SortMemberPath="ChdDetails">
+                                                <DataGridTemplateColumn.Header>
+                                                    <TextBlock Text="CHD Info" ToolTip.Tip="Header-only CHD type, version, hunk size, total size and codecs (hover for full details)" />
+                                                </DataGridTemplateColumn.Header>
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate x:DataType="models:FileItem">
+                                                        <TextBlock
+                                                            Text="{Binding ChdDetails}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="{Binding ChdToolTip}" />
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
                                             <DataGridTextColumn Binding="{Binding DisplaySize}" SortMemberPath="DisplaySize" Width="130" IsReadOnly="True">
                                                 <DataGridTextColumn.Header>
                                                     <TextBlock Text="Size" ToolTip.Tip="File size" />
@@ -1299,7 +1397,7 @@
                                 CornerRadius="0,0,6,6"
                                 Padding="15"
                                 ToolTip.Tip="Explorer tab content">
-                                <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" ToolTip.Tip="CHD file system explorer controls">
+                                <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" ToolTip.Tip="CHD file system explorer controls">
                                     <Grid Grid.Row="0" Margin="0,0,0,10" ColumnDefinitions="120,*,Auto" ToolTip.Tip="CHD image selection">
                                         <TextBlock
                                             Text="CHD File:"
@@ -1376,7 +1474,91 @@
                                             ToolTip.Tip="Add, replace, delete or export CHD metadata entries" />
                                     </Grid>
 
-                                    <Grid Grid.Row="3" Margin="0,0,0,5" ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="Explorer navigation bar">
+                                    <Grid Grid.Row="3" Margin="0,0,0,5" ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="Explorer inspection tools and cache settings">
+                                        <WrapPanel
+                                            Grid.Column="0"
+                                            Orientation="Horizontal"
+                                            ItemSpacing="8"
+                                            LineSpacing="6"
+                                            VerticalAlignment="Top"
+                                            ToolTip.Tip="Inspect CD/GD-ROM sectors, hunks or TOC">
+                                            <Button
+                                                x:Name="ExplorerSectorInspectorButton"
+                                                Classes="primary"
+                                                Content="_Sector Inspector..."
+                                                IsEnabled="False"
+                                                Click="ExplorerSectorInspectorButton_ClickAsync"
+                                                ToolTip.Tip="Inspect CD/GD-ROM sectors and raw 2448-byte frames by LBA or MSF" />
+                                            <Button
+                                                x:Name="ExplorerHunkViewerButton"
+                                                Classes="primary"
+                                                Content="_Hunk Viewer..."
+                                                IsEnabled="False"
+                                                Click="ExplorerHunkViewerButton_ClickAsync"
+                                                ToolTip.Tip="Developer hunk viewer: map type, codec, lengths and raw stored bytes" />
+                                            <Button
+                                                x:Name="ExplorerCopyTocButton"
+                                                Classes="secondary"
+                                                Content="Copy _TOC"
+                                                IsEnabled="False"
+                                                Click="ExplorerCopyTocButton_ClickAsync"
+                                                ToolTip.Tip="Copy the human-readable CD/GD-ROM TOC summary to the clipboard" />
+                                            <Button
+                                                x:Name="ExplorerExportTocButton"
+                                                Classes="secondary"
+                                                Content="Export T_OC..."
+                                                IsEnabled="False"
+                                                Click="ExplorerExportTocButton_ClickAsync"
+                                                ToolTip.Tip="Export a cdrdao TOC descriptor for this CD/GD-ROM image" />
+                                        </WrapPanel>
+                                        <Expander
+                                            x:Name="ExplorerCacheExpander"
+                                            Grid.Column="2"
+                                            Header="Cache &amp; Preload"
+                                            IsExpanded="False"
+                                            VerticalAlignment="Top"
+                                            ToolTip.Tip="Choose the decompressed-hunk cache size and optional in-memory preload limit for inspection tools">
+                                            <StackPanel
+                                                Orientation="Horizontal"
+                                                Spacing="6"
+                                                Margin="0,4,0,0"
+                                                ToolTip.Tip="Inspection cache and preload settings">
+                                                <TextBlock
+                                                    Text="Cache hunks:"
+                                                    Foreground="#e6edf3"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip.Tip="Number of decompressed hunks kept in the LRU cache (1-4096)" />
+                                                <TextBox
+                                                    x:Name="ExplorerCacheHunksTextBox"
+                                                    Width="55"
+                                                    Text="16"
+                                                    VerticalContentAlignment="Center"
+                                                    AutomationProperties.Name="Explorer cache size in hunks"
+                                                    ToolTip.Tip="Decompressed hunk cache size (1-4096); memory is hunks multiplied by the hunk size" />
+                                                <CheckBox
+                                                    x:Name="ExplorerPreloadCheckBox"
+                                                    Content="Preload into memory, max MB:"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip.Tip="Load the compressed CHD into memory for faster random inspection when it fits within the limit" />
+                                                <TextBox
+                                                    x:Name="ExplorerPreloadLimitMbTextBox"
+                                                    Width="55"
+                                                    Text="256"
+                                                    VerticalContentAlignment="Center"
+                                                    AutomationProperties.Name="Explorer preload limit in megabytes"
+                                                    ToolTip.Tip="Maximum compressed CHD size to preload into memory (1-8192 MB); larger images fall back to normal reads" />
+                                                <Button
+                                                    x:Name="ExplorerApplyCacheButton"
+                                                    Classes="secondary"
+                                                    Content="_Apply"
+                                                    IsEnabled="False"
+                                                    Click="ExplorerApplyCacheButton_ClickAsync"
+                                                    ToolTip.Tip="Apply the cache and preload settings to the open image" />
+                                            </StackPanel>
+                                        </Expander>
+                                    </Grid>
+
+                                    <Grid Grid.Row="4" Margin="0,0,0,5" ColumnDefinitions="Auto,*,Auto" ToolTip.Tip="Explorer navigation bar">
                                         <Button
                                             x:Name="ExplorerUpButton"
                                             Classes="secondary"
@@ -1402,7 +1584,7 @@
                                     </Grid>
 
                                     <DataGrid
-                                        Grid.Row="4"
+                                        Grid.Row="5"
                                         x:Name="ExplorerEntriesDataGrid"
                                         Margin="0,5"
                                         AutoGenerateColumns="False"
@@ -1447,7 +1629,7 @@
                                         </DataGrid.Columns>
                                     </DataGrid>
 
-                                    <Grid Grid.Row="5" Margin="0,5,0,0" ColumnDefinitions="*,Auto" ToolTip.Tip="Explorer status and progress">
+                                    <Grid Grid.Row="6" Margin="0,5,0,0" ColumnDefinitions="*,Auto" ToolTip.Tip="Explorer status and progress">
                                         <TextBlock
                                             x:Name="ExplorerStatusTextBlock"
                                             Classes="secondary"

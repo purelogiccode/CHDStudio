@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using CHDStudio.Utilities;
 
 namespace CHDStudio.Models;
 
@@ -17,6 +18,9 @@ internal class FileItem : INotifyPropertyChanged
     private bool _isSelected = true;
     private string _status = string.Empty;
     private string _failureReason = string.Empty;
+    private string _chdType = string.Empty;
+    private string _chdDetails = string.Empty;
+    private string _chdToolTip = string.Empty;
 
     /// <summary>
     ///     Gets or sets whether this file is selected for processing.
@@ -124,6 +128,61 @@ internal class FileItem : INotifyPropertyChanged
             _failureReason = value;
             OnPropertyChanged();
         }
+    }
+
+    /// <summary>
+    ///     Gets or sets the short CHD type label shown in file lists (for example CD or DVD).
+    /// </summary>
+    public string ChdType
+    {
+        get => _chdType;
+        set
+        {
+            if (string.Equals(_chdType, value, StringComparison.Ordinal)) return;
+
+            _chdType = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    ///     Gets or sets the compact header-only CHD details shown in file lists.
+    /// </summary>
+    public string ChdDetails
+    {
+        get => _chdDetails;
+        set
+        {
+            if (string.Equals(_chdDetails, value, StringComparison.Ordinal)) return;
+
+            _chdDetails = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    ///     Gets or sets the full header-only CHD details tooltip for file list rows.
+    /// </summary>
+    public string ChdToolTip
+    {
+        get => _chdToolTip;
+        set
+        {
+            if (string.Equals(_chdToolTip, value, StringComparison.Ordinal)) return;
+
+            _chdToolTip = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Applies a header-only CHD quick-info summary to this row.</summary>
+    /// <param name="info">The quick-info summary to apply.</param>
+    internal void ApplyQuickInfo(ChdQuickInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ChdType = info.Type;
+        ChdDetails = info.Details;
+        ChdToolTip = info.ToolTip;
     }
 
     /// <summary>

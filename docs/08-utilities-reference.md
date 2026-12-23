@@ -352,7 +352,15 @@ The 10%-step rule matches `EcmImageDecoder`, so a CD-sized image produces about 
 
 ### ChdInfoReport (`Utilities/ChdInfoReport.cs`)
 
-`Build(chdPath, parentPath = null)` produces the Explorer's Image Info text: header fields (`Chd.ReadHeader`), unit count, header/map/metadata offsets, raw and combined SHA-1, image type and image flags (CD/GD-ROM/DVD/HDD/A-V, differential child, legacy little-endian CDDA), raw header flag decoding, codec list, metadata tags with short text previews, decoded ATA IDENTIFY (`IDNT`) model/serial/firmware/geometry/LBA fields and bounded hex previews for `KEY` and PCMCIA `CIS` metadata, the track table (start frame, pregap/postgap, padding), the per-codec hunk distribution with stored bytes from `ChdFile.GetHunkInfo` (capped at the first 1,000,000 hunks), and the detected platform/title/serial from `DiscDetector`. It never throws - an unreadable header or failed open is described in the text.
+`Build(chdPath, parentPath = null)` produces the Explorer's Image Info text: header fields (`Chd.ReadHeader`), unit count, header/map/metadata offsets, raw and combined SHA-1, image type and image flags (CD/GD-ROM/DVD/HDD/A-V, differential child, legacy little-endian CDDA), raw header flag decoding, codec list, metadata tags with short text previews, decoded ATA IDENTIFY (`IDNT`) model/serial/firmware/geometry/LBA fields and bounded hex previews for `KEY` and PCMCIA `CIS` metadata, decoded laserdisc `AVAV` parameters (FPS, resolution, interlacing, channels, sample rate) and `AVLD` VBI records (record count, frame range, white flag and code counts, sample records), the track table (start frame, LBA/MSF via `ChdTrackAddressing`, pregap/postgap, padding), the per-codec hunk distribution with stored bytes from `ChdFile.GetHunkInfo` (capped at the first 1,000,000 hunks), and the detected platform/title/serial from `DiscDetector`. It never throws - an unreadable header or failed open is described in the text.
+
+### ChdQuickInfo (`Utilities/ChdQuickInfo.cs`)
+
+`Describe(path)` reads only the CHD header (`Chd.ReadHeader`) and type classification (`Chd.Classify`) and returns `Type`, a compact `Details` line and a multi-line `ToolTip` with version, hunk/logical sizes, codecs and parent linkage. Child CHDs are marked `Child (...)` with parent hashes and `parent required` without opening the parent. `FileItem.ApplyQuickInfo` populates the file-list columns.
+
+### ChdTrackAddressing (`Utilities/ChdTrackAddressing.cs`)
+
+Track/LBA/MSF helpers shared by Image Info and the inspection service: `GetBaseFrame`, `GetMaxLba`, `GetTrackStartLba`, `FormatMsf`/`TryFormatMsf`, `TryParseMsf` and `ValidateLba` (CD/GD-ROM track table and image-bounds checks) built on CHDSharp's `CdRomAddress`.
 
 ### ChdCompressionPresets (`Utilities/ChdCompressionPresets.cs`)
 
@@ -392,7 +400,7 @@ Moves the conversion inputs marked `Failed` into a `Failed` folder inside the so
 
 ### FileItem (`Models/FileItem.cs`)
 
-Bindable row for the file list DataGrids: `FileName` (relative path when searching subfolders), `FullPath`, `FileSize` (long), `IsSelected` (INotifyPropertyChanged), and `Status` (the batch outcome shown in the conversion list: `Pending`, `Converting`, `OK`, `Failed` or `Skipped`). `DisplaySize` formats bytes with binary units `B/KB/MB/GB/TB` (`{size:0.##} {suffix}`).
+Bindable row for the file list DataGrids: `FileName` (relative path when searching subfolders), `FullPath`, `FileSize` (long), `IsSelected` (INotifyPropertyChanged), and `Status` (the batch outcome shown in the conversion list: `Pending`, `Converting`, `OK`, `Failed` or `Skipped`). `ChdType`, `ChdDetails` and `ChdToolTip` hold the header-only CHD quick info shown in the CHD Info column. `DisplaySize` formats bytes with binary units `B/KB/MB/GB/TB` (`{size:0.##} {suffix}`).
 
 ### PbpExtractionResult (`Models/PbpExtractionResult.cs`)
 

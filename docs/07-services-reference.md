@@ -343,3 +343,25 @@ CHDSharp performs the actual rewrite atomically: it copies the existing file to 
 | `GetCueReferencedFiles(cuePath)` (static) | Parses `FILE` lines (quoted or unquoted) for chdman fallback output validation and cleanup. |
 
 The dialog/UI flag `rawFrames` switches CD/GD-ROM/GDI/split layouts from cooked sectors (`DataSize` per frame) to full 2448-byte frames with subcode; TOC output always preserves subcode. The chdman fallback passes `-sb` with an `%02t` bin template for split/GD-ROM CUE output, verifies CUE-referenced files and TOC bin outputs, and skips fallback when GDI or raw-frame output was requested because chdman cannot produce it.
+
+---
+
+## 7.22 ChdInspectionService
+
+`internal sealed class ChdInspectionService : IDisposable` (`Services/ChdInspectionService.cs`) is the random-access inspection session used by the Explorer's Sector Inspector, Hunk Viewer, TOC actions and cache/preload controls.
+
+| Member | Purpose |
+|--------|---------|
+| `TryOpen(chdPath, parentPath, options, out error)` (static) | Opens a CHD with `ChdFile.Open`, applies `ChdInspectionOptions` and returns null with a friendly error on failure. |
+| `ApplyOptions(options)` | Calls `ChdFile.ConfigureCache`, `ConfigureReadAhead` and (when enabled) `Precache(maxBytes)`, recording whether the image was precached or fell back to normal reads because it exceeded the limit. Exposes `CacheStatus`, `PreloadStatus`, `IsPrecached`, `CacheHunks` and `Options`. |
+| `TryValidateLba`, `TryReadSector`, `TryReadSectorMsf`, `TryReadFrame`, `TryReadDisc` | Validate LBA/MSF addresses against the CD/GD-ROM track table and image bounds, then read 2352-byte sectors or 2448-byte frames via `ChdFile.ReadSector`, `ReadSectorMsf` and `ReadFrame`; `FlushReadAhead` is called on seeks. |
+| `ExportToc`, `GenerateTocFileContents` | Wrap CHDSharp's human-readable TOC summary and cdrdao TOC descriptor generator. |
+| `GetHunkDetails`, `ReadRawHunk` | Read block-map type, codec, raw/compressed lengths (`GetHunkCompressionType`, `GetHunkCompressedLength`, `GetHunkCodecName`) and stored hunk bytes (`ReadRawHunk`). |
+
+`ChdTrackAddressing` (`Utilities/ChdTrackAddressing.cs`) centralizes track INDEX 01 / LBA / BCD MSF conversion (`CdRomAddress`) and validation used by both the service and Image Info.
+
+---
+
+## 7.23 CueStyleService
+
+`internal static class CueStyleService` (`Services/CueStyleService.cs`) wraps CHDSharp's `CueConverter` for the Extract tab's **CUE Tools...** dialog (`Dialogs/CueStyleWindow.axaml(.cs)`): `Match(cueText, expectedHash)` identifies chdman, Redump or Redump + CATALOG style via `CueConverter.MatchCue`, `ComputeHash` returns the SHA-1 for a normalized style, and `Convert`, `ConvertFile` and `SaveConvertedFile` convert an existing `.cue` without extracting a CHD.
