@@ -41,7 +41,7 @@ All classes live in `CHDStudio/Utilities/` (and `Models/` where noted).
 `internal static class CueNormalizer` — produces a canonical, chdman-safe cue or cdrdao TOC.
 
 - `NormalizeAsync(cuePath, token, transform?)`:
-  1. Reads lines with `GameFileParser.ReadLinesWithDetectedEncodingAsync` (encoding + BOM detection).
+  1. Reads lines with `GameFileParser` (encoding + BOM detection); wrapped quoted `FILE` lines are healed during decoding and flag `NeedsRewrite`.
   2. Cues: processes lines starting with `FILE ` (case-insensitive); everything else passes through verbatim. cdrdao TOCs (`.toc`): processes `FILE`/`DATAFILE`/`AUDIOFILE` lines and keeps the argument tokens after the name (`SWAP`, `#decimal`/MSF offsets and lengths) verbatim — they describe positions inside the file, which copying does not change.
   3. Resolves each reference: **exact case-sensitive** match → **case-insensitive** match → **zero-padding-tolerant** match (`(Track 2)` ↔ `(Track 02)`/`(Track 002)` via `TrackNumberRegex`).
   4. Applies an optional transform (used to rewrite MP3 → WAV names and track types).
@@ -97,7 +97,7 @@ chdman's cue parser does **not** skip a UTF-8 BOM — the first token becomes `"
 - `GetReferencedFilesFromCueAsync` / `FromGdiAsync` / `FromTocAsync` — extract referenced file names from descriptors:
   - **cue/toc**: `FILE ` lines; quoted or unquoted names; the last space-delimited token is stripped when it is a known track type. TOCs also recognize the cdrdao keywords `DATAFILE`/`AUDIOFILE` (unquoted names are a single token; offset/length arguments never become part of the name). A backslash directly before the closing quote is treated as the escape half of a quoted name (`FILE \"track01.bin\"` from tools that escape their quotes).
   - **gdi**: skips line 0 (track-count header); quoted names between first/last quote; unquoted lines need ≥ 5 whitespace parts, with names spanning parts 4..end when > 6 parts (spaces in filenames).
-- `ReadLinesWithDetectedEncodingAsync` — BOM detection (UTF-8 → **UTF-32LE before UTF-16LE** → UTF-16LE → UTF-16BE), then strict UTF-8, then legacy codepages `[932, 949, 936, 1251, 866, 1252]` ("ordered by likelihood for game rips") scored +10 per `FILE` line whose name resolves to an existing file; ties broken by declared order; last resort `Encoding.Default`.
+- `ReadLinesWithDetectedEncodingAsync` — BOM detection (UTF-8 → **UTF-32LE before UTF-16LE** → UTF-16LE → UTF-16BE), then strict UTF-8, then legacy codepages `[932, 949, 936, 1251, 866, 1252]` ("ordered by likelihood for game rips") scored +10 per `FILE` line whose name resolves to an existing file; ties broken by declared order; last resort `Encoding.Default`. Descriptor decoding joins quoted `FILE` names wrapped across physical lines before scoring and returns a healed flag from `ReadLinesWithDetectedEncodingCoreAsync` so `CueNormalizer` rewrites the canonical descriptor.
 - `CueDeclaresTracksAsync` — true when a cue/toc descriptor has at least one `TRACK ` line. `ConvertToChdAsync` uses it to reject a track-less descriptor before starting chdman, which would otherwise read zero tracks and then loop forever on an empty disc.
 - Used by the conversion pipeline for dependency validation, by `CueNormalizer`, by that track check, and by `DeleteOriginalGameFilesAsync`.
 

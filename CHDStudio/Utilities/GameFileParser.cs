@@ -392,6 +392,28 @@ internal static class GameFileParser
         bool HasBom
         )> ReadLinesWithDetectedEncodingAsync(string filePath, CancellationToken token)
     {
+        var (lines, encoding, hasBom, _) = await ReadLinesWithDetectedEncodingCoreAsync(
+                filePath,
+                token
+            )
+            .ConfigureAwait(false);
+        return (lines, encoding, hasBom);
+    }
+
+    /// <summary>
+    ///     Reads a CUE/TOC file and returns its decoded lines together with the detected encoding,
+    ///     BOM flag and whether a wrapped FILE line had to be joined.
+    /// </summary>
+    /// <param name="filePath">Path of the descriptor file.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The decoded lines, detected encoding, BOM flag and line-healing flag.</returns>
+    internal static async Task<(
+        string[] Lines,
+        Encoding Encoding,
+        bool HasBom,
+        bool LinesHealed
+        )> ReadLinesWithDetectedEncodingCoreAsync(string filePath, CancellationToken token)
+    {
         var bytes = await File.ReadAllBytesAsync(filePath, token).ConfigureAwait(false);
 
         switch (bytes.Length)
@@ -400,33 +422,34 @@ internal static class GameFileParser
             case >= 3 when bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF:
             {
                 var bomUtf8 = new UTF8Encoding(false);
-                return (DecodeLines(bytes[3..], bomUtf8), bomUtf8, true);
+                var (lines, healed) = DecodeLines(bytes[3..], bomUtf8);
+                return (lines, bomUtf8, true, healed);
             }
             case >= 4
                 when bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00:
             {
                 // UTF-32LE BOM (FF FE 00 00) — must be checked before the UTF-16LE BOM.
                 var bomUtf32 = new UTF32Encoding(false, false);
-                return (DecodeLines(bytes[4..], bomUtf32), bomUtf32, true);
+                var (lines, healed) = DecodeLines(bytes[4..], bomUtf32);
+                return (lines, bomUtf32, true, healed);
             }
             case >= 2 when bytes[0] == 0xFF && bytes[1] == 0xFE:
-                return (DecodeLines(bytes[2..], Encoding.Unicode), Encoding.Unicode, true);
+            {
+                var (lines, healed) = DecodeLines(bytes[2..], Encoding.Unicode);
+                return (lines, Encoding.Unicode, true, healed);
+            }
             case >= 2 when bytes[0] == 0xFE && bytes[1] == 0xFF:
-                return (
-                    DecodeLines(bytes[2..], Encoding.BigEndianUnicode),
-                    Encoding.BigEndianUnicode,
-                    true
-                );
+            {
+                var (lines, healed) = DecodeLines(bytes[2..], Encoding.BigEndianUnicode);
+                return (lines, Encoding.BigEndianUnicode, true, healed);
+            }
         }
 
         // 2) Strict UTF-8 (throws on invalid byte sequences)
         try
         {
-            return (
-                DecodeLines(bytes, new UTF8Encoding(false, true)),
-                new UTF8Encoding(false),
-                false
-            );
+            var (lines, healed) = DecodeLines(bytes, new UTF8Encoding(false, true));
+            return (lines, new UTF8Encoding(false), false, healed);
         }
         catch (DecoderFallbackException)
         {
@@ -442,6 +465,7 @@ internal static class GameFileParser
 
         string[]? bestLines = null;
         Encoding? bestEncoding = null;
+        var bestHealed = false;
         var bestScore = int.MinValue;
         foreach (var codePage in FallbackCodePages)
         {
@@ -460,9 +484,10 @@ internal static class GameFileParser
             }
 
             string[] decoded;
+            bool healed;
             try
             {
-                decoded = DecodeLines(bytes, encoding);
+                (decoded, healed) = DecodeLines(bytes, encoding);
             }
             catch (DecoderFallbackException)
             {
@@ -493,13 +518,16 @@ internal static class GameFileParser
                 bestScore = score;
                 bestEncoding = encoding;
                 bestLines = decoded;
+                bestHealed = healed;
             }
         }
 
-        if (bestLines is not null && bestEncoding is not null) return (bestLines, bestEncoding, false);
+        if (bestLines is not null && bestEncoding is not null)
+            return (bestLines, bestEncoding, false, bestHealed);
 
         // 4) Last resort
-        return (DecodeLines(bytes, Encoding.Default), Encoding.Default, false);
+        var (fallbackLines, fallbackHealed) = DecodeLines(bytes, Encoding.Default);
+        return (fallbackLines, Encoding.Default, false, fallbackHealed);
     }
 
     /// <summary>
@@ -673,14 +701,117 @@ internal static class GameFileParser
     }
 
     /// <summary>
-    ///     Decodes bytes with the given encoding and splits them on any line ending.
+    ///     Decodes bytes with the given encoding, splits them on any line ending, and joins FILE
+    ///     lines whose quoted file name was wrapped across physical lines.
     /// </summary>
     /// <param name="bytes">Raw file bytes.</param>
     /// <param name="encoding">Encoding to decode with.</param>
     /// <returns>The decoded lines.</returns>
-    private static string[] DecodeLines(byte[] bytes, Encoding encoding)
+    private static (string[] Lines, bool Healed) DecodeLines(byte[] bytes, Encoding encoding)
     {
         var text = encoding.GetString(bytes);
-        return text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var merged = MergeWrappedFileLines(lines, out var healed);
+        return (merged, healed);
+    }
+
+    /// <summary>
+    ///     Joins a FILE line whose opening quote is never closed on the same physical line with
+    ///     continuation lines until the closing quote appears. Wrapped quoted names cannot be
+    ///     resolved against the filesystem and both chdman and CHDSharp reject the split FILE
+    ///     command, so the logical line is restored before any parsing or encoding detection.
+    /// </summary>
+    /// <param name="lines">Decoded physical lines.</param>
+    /// <param name="healed">True when at least one wrapped FILE line was joined.</param>
+    /// <returns>The lines with wrapped quoted FILE lines joined.</returns>
+    private static string[] MergeWrappedFileLines(string[] lines, out bool healed)
+    {
+        healed = false;
+        List<string>? result = null;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var trimmed = line.TrimStart();
+            var quotes = CountQuotes(trimmed);
+            if (
+                (quotes & 1) != 0
+                && trimmed.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                var builder = new StringBuilder(line);
+                var next = i + 1;
+                while (next < lines.Length && (quotes & 1) != 0)
+                {
+                    var continuation = lines[next];
+                    var continuationTrimmed = continuation.TrimStart();
+                    if (
+                        continuationTrimmed.Length == 0
+                        || StartsWithCueDirective(continuationTrimmed)
+                    )
+                    {
+                        break;
+                    }
+
+                    builder.Append(continuation);
+                    quotes += CountQuotes(continuation);
+                    next++;
+                }
+
+                if (next > i + 1 && (quotes & 1) == 0)
+                {
+                    if (result is null)
+                    {
+                        result = new List<string>(lines.Length);
+                        for (var j = 0; j < i; j++) result.Add(lines[j]);
+                    }
+
+                    result.Add(builder.ToString());
+                    healed = true;
+                    i = next - 1;
+                    continue;
+                }
+            }
+
+            result?.Add(line);
+        }
+
+        return result?.ToArray() ?? lines;
+    }
+
+    /// <summary>Counts double-quote characters in a line.</summary>
+    /// <param name="line">Line to scan.</param>
+    /// <returns>The number of quote characters.</returns>
+    private static int CountQuotes(string line)
+    {
+        var count = 0;
+        foreach (var c in line)
+        {
+            if (c == '"') count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>Returns whether a trimmed CUE line starts with a descriptor directive keyword.</summary>
+    /// <param name="trimmedLine">The trimmed line to inspect.</param>
+    /// <returns><see langword="true" /> when the first token is a CUE directive.</returns>
+    private static bool StartsWithCueDirective(string trimmedLine)
+    {
+        var end = trimmedLine.IndexOfAny(Separator);
+        var keyword = end < 0 ? trimmedLine : trimmedLine[..end];
+        return keyword.Equals("FILE", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("TRACK", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("INDEX", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("REM", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("TITLE", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("PERFORMER", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("SONGWRITER", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("CATALOG", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("PREGAP", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("POSTGAP", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("FLAGS", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("SESSION", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("ISRC", StringComparison.OrdinalIgnoreCase)
+            || keyword.Equals("CDTEXTFILE", StringComparison.OrdinalIgnoreCase);
     }
 }

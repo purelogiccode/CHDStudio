@@ -85,7 +85,7 @@ CSharp_CHDStudio.sln
          ┌──────────────────────┐  ┌─────────────────────┐
          │       MDSSharp       │  │       ISZSharp      │
          └──────────────────────┘  └─────────────────────┘
-     NuGet: CHDSharp 1.7.9, Avalonia, SharpCompress, NAudio, Serilog
+     NuGet: CHDSharp 1.7.10, Avalonia, SharpCompress, NAudio, Serilog
 ```
 
 - The app references `MDSSharp`, `CCDSharp`, `CSOSharp`, `PBPSharp` and `ISZSharp` as project references.

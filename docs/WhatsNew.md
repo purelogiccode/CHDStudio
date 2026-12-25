@@ -5,6 +5,21 @@ nav_order: 16
 
 # What's New
 
+## 3.23.2 (2026-12-25)
+
+### Fixes
+
+*   **Wrapped CUE `FILE` lines now resolve and convert.** Descriptor decoding joins quoted `FILE` names split across physical lines before encoding detection, reference resolution and canonicalization, and marks the cue for rewrite so staging produces a valid canonical command instead of copying the malformed line verbatim. Wrapped UTF-8 and Shift-JIS/CP932 single-bin cues that previously left track files unresolved now resolve against the correct file and convert; regression tests cover normalization, CP932 detection, work-directory staging and referenced-file extraction.
+*   **CHDSharp 1.7.10.** Updated the bundled CHDSharp library from 1.7.9 to 1.7.10. Pooled zlib deflate-state buffers are now cleared after every `DeflateEnd` and on a failed `DeflateInit`, so a reused state cannot return the same pooled arrays twice and corrupt a later zlib hunk (map CRC16 verification failure). Public API and normal encoder output are unchanged.
+*   **UI test stability and CodeQL cleanup.** The Explorer cache-options UI test now waits for the rendered entries before reading them, and CUE style `FILE` parsing maps filtered lines explicitly for CodeQL with no behavior change.
+
+### Tests and verification
+
+*   **Test suite:** 1,730 tests pass (1,701 unit, including 47 headless UI test cases, plus 29 integration-tagged tests).
+*   **CHDSharp 1.7.10 battle harness:** 3,566 / 3,566 combined report checks pass (3,174 synthetic plus 392 real-corpus checks; all 952 corpus battle rows OK with 224 parity matches across 56 real CHDs).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** zero open CodeQL alerts; CodeQL and Code Quality run on the release commit.
+
 ## 3.23.1 (2026-12-23)
 
 ### Fixes

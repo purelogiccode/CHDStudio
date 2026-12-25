@@ -82,8 +82,8 @@ internal static class CueNormalizer
         CueFileLineTransform? transform = null
     )
     {
-        var (lines, encoding, hasBom) = await GameFileParser
-            .ReadLinesWithDetectedEncodingAsync(cuePath, token)
+        var (lines, encoding, hasBom, linesHealed) = await GameFileParser
+            .ReadLinesWithDetectedEncodingCoreAsync(cuePath, token)
             .ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
 
@@ -91,7 +91,7 @@ internal static class CueNormalizer
         var references = new List<CueFileReference>();
         var unresolved = new List<string>();
         var canonicalLines = new List<string>(lines.Length);
-        var needsRewrite = false;
+        var needsRewrite = linesHealed;
         var referencesChanged = false;
 
         // Two FILE lines that name different files but resolve to the same one cannot describe the

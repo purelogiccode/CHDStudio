@@ -1491,6 +1491,56 @@ public class CueWorkDirectoryTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task PrepareAsyncWrappedQuotedFileLineCreatesWorkDirWithCopiedBin()
+    {
+        const string name = "SIMPLE2000シリーズ Vol.69 THE ボードゲームコレクション.bin";
+        var sourceBinPath = CreateFile(name, "bin-content");
+        CreateFile("another.bin", "dummy");
+        var cuePath = CreateFile(
+            "game.cue",
+            "FILE \"SIMPLE2000シリーズ Vol.69 THE ボードゲームコレクション\r\n.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00"
+        );
+
+        var (result, workDir) = await PrepareAsync(cuePath);
+
+        try
+        {
+            Assert.NotNull(workDir);
+            Assert.NotNull(result.WorkCuePath);
+            Assert.Empty(result.UnresolvedNames);
+            Assert.Equal(
+                ["game.cue", "track01.bin"],
+                Directory
+                    .GetFiles(workDir)
+                    .Select(Path.GetFileName)
+                    .OrderBy(static f => f, StringComparer.Ordinal)
+                    .ToList()
+            );
+
+            var workCue = await File.ReadAllTextAsync(result.WorkCuePath, Encoding.UTF8);
+            Assert.Contains("FILE \"track01.bin\" BINARY", workCue, StringComparison.Ordinal);
+            Assert.Equal(
+                await File.ReadAllTextAsync(sourceBinPath),
+                await File.ReadAllTextAsync(Path.Combine(workDir, "track01.bin"))
+            );
+        }
+        finally
+        {
+            if (workDir is not null)
+            {
+                try
+                {
+                    Directory.Delete(workDir, true);
+                }
+                catch
+                {
+                    /* ignore */
+                }
+            }
+        }
+    }
+
     private static async Task WriteCraftedMp3Async(string path)
     {
         // Craft a stream of MPEG-1 Layer III frames (128 kbps, 44.1 kHz, stereo) filled with silence.

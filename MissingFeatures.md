@@ -1,9 +1,9 @@
 # Missing Features and Remaining Tasks
 
-_Last updated: 2026-12-22_
+_Last updated: 2026-12-25_
 
 This file tracks features and follow-ups that are not yet implemented in CHD Studio.
-The current application version is **3.23.1**; the `release_3.23.1` release is prepared from `master`.
+The current application version is **3.23.2**; the `release_3.23.2` release is prepared from `master`.
 
 ## Recently completed (for context)
 
@@ -34,5 +34,5 @@ None of the previously listed optional items remain outstanding.
 
 ## Release follow-ups
 
-No release follow-ups remain for 3.23.1; follow the routine in
+No release follow-ups remain for 3.23.2; follow the routine in
 [`docs/14-release-and-deployment.md`](docs/14-release-and-deployment.md) for future releases.

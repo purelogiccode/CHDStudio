@@ -568,4 +568,60 @@ public class CueNormalizerTests : IDisposable
             StringComparison.Ordinal
         );
     }
+
+    [Fact]
+    public async Task NormalizeAsyncWrappedQuotedFileLineResolvesAndCanonicalizes()
+    {
+        const string name = "SIMPLE2000シリーズ Vol.69 THE ボードゲームコレクション.bin";
+        CreateFile(name, "dummy");
+        CreateFile("another.bin", "dummy");
+        var cuePath = CreateFile(
+            "game.cue",
+            "FILE \"SIMPLE2000シリーズ Vol.69 THE ボードゲームコレクション\r\n.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00"
+        );
+
+        var result = await CueNormalizer.NormalizeAsync(cuePath, CancellationToken.None);
+
+        Assert.Empty(result.UnresolvedNames);
+        var reference = Assert.Single(result.References);
+        Assert.True(reference.IsResolved);
+        Assert.Equal(name, reference.ResolvedName);
+        Assert.True(result.NeedsRewrite);
+        Assert.Contains(
+            $"FILE \"{name}\" BINARY",
+            result.CanonicalCueText,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(
+            "\n.bin\" BINARY",
+            result.CanonicalCueText,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task NormalizeAsyncWrappedQuotedCp932FileLineResolvesAndCanonicalizes()
+    {
+        const string name = "SIMPLE2000シリーズ Vol.24 ボウリングHYPER.bin";
+        CreateFile(name, "dummy");
+        CreateFile("another.bin", "dummy");
+        var cuePath = CreateFile(
+            "game.cue",
+            "FILE \"SIMPLE2000シリーズ Vol.24 ボウリングHYPER\r\n.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00",
+            Encoding.GetEncoding(932)
+        );
+
+        var result = await CueNormalizer.NormalizeAsync(cuePath, CancellationToken.None);
+
+        Assert.Equal(932, result.SourceEncoding.CodePage);
+        Assert.Empty(result.UnresolvedNames);
+        var reference = Assert.Single(result.References);
+        Assert.True(reference.IsResolved);
+        Assert.Equal(name, reference.ResolvedName);
+        Assert.Contains(
+            $"FILE \"{name}\" BINARY",
+            result.CanonicalCueText,
+            StringComparison.Ordinal
+        );
+    }
 }

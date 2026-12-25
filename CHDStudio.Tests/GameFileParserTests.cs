@@ -630,4 +630,50 @@ public class GameFileParserTests : IDisposable
         Assert.NotNull(problem);
         Assert.Contains("no preceding FILE line", problem, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task ReadLinesWithDetectedEncodingAsyncMergesWrappedFileLine()
+    {
+        const string name = "SIMPLE2000シリーズ Vol.69 THE ボードゲームコレクション.bin";
+        var cuePath = Path.Join(_tempDir, "wrapped.cue");
+        await File.WriteAllTextAsync(
+            cuePath,
+            "FILE \"SIMPLE2000シリーズ Vol.69 THE ボードゲームコレクション\r\n.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00",
+            new UTF8Encoding(false)
+        );
+
+        var (lines, _, _) = await GameFileParser.ReadLinesWithDetectedEncodingAsync(
+            cuePath,
+            CancellationToken.None
+        );
+
+        Assert.Equal($"FILE \"{name}\" BINARY", lines[0]);
+        Assert.Equal(3, lines.Length);
+        Assert.Null(
+            await GameFileParser.GetCueStructureProblemAsync(cuePath, CancellationToken.None)
+        );
+    }
+
+    [Fact]
+    public async Task GetReferencedFilesFromCueAsyncWrappedQuotedFileLineResolvesWithDecoy()
+    {
+        const string name = "SIMPLE2000シリーズ Vol.24 ボウリングHYPER.bin";
+        var binPath = Path.Join(_tempDir, name);
+        await File.WriteAllBytesAsync(binPath, [1, 2, 3]);
+        await File.WriteAllBytesAsync(Path.Join(_tempDir, "another.bin"), [4, 5, 6]);
+        var cuePath = Path.Join(_tempDir, "wrapped-sjis.cue");
+        await File.WriteAllTextAsync(
+            cuePath,
+            "FILE \"SIMPLE2000シリーズ Vol.24 ボウリングHYPER\r\n.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00",
+            Encoding.GetEncoding(932)
+        );
+
+        var referenced = await GameFileParser.GetReferencedFilesFromCueAsync(
+            cuePath,
+            static _ => { },
+            CancellationToken.None
+        );
+
+        Assert.Equal(binPath, Assert.Single(referenced));
+    }
 }
