@@ -1483,7 +1483,10 @@ public class CueWorkDirectoryTests : IDisposable
                 {
                     Directory.Delete(workDir, true);
                 }
-                catch
+                catch (Exception ex)
+                    when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                        or NotSupportedException
+                    )
                 {
                     /* ignore */
                 }
@@ -1522,7 +1525,7 @@ public class CueWorkDirectoryTests : IDisposable
             Assert.Contains("FILE \"track01.bin\" BINARY", workCue, StringComparison.Ordinal);
             Assert.Equal(
                 await File.ReadAllTextAsync(sourceBinPath),
-                await File.ReadAllTextAsync(Path.Combine(workDir, "track01.bin"))
+                await File.ReadAllTextAsync(Path.Join(workDir, "track01.bin"))
             );
         }
         finally
@@ -1533,7 +1536,10 @@ public class CueWorkDirectoryTests : IDisposable
                 {
                     Directory.Delete(workDir, true);
                 }
-                catch
+                catch (Exception ex)
+                    when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                        or NotSupportedException
+                    )
                 {
                     /* ignore */
                 }

@@ -478,7 +478,11 @@ internal static class GameFileParser
                     DecoderFallback.ExceptionFallback
                 );
             }
-            catch (Exception)
+            catch (ArgumentException)
+            {
+                continue;
+            }
+            catch (NotSupportedException)
             {
                 continue;
             }
@@ -781,16 +785,7 @@ internal static class GameFileParser
     /// <summary>Counts double-quote characters in a line.</summary>
     /// <param name="line">Line to scan.</param>
     /// <returns>The number of quote characters.</returns>
-    private static int CountQuotes(string line)
-    {
-        var count = 0;
-        foreach (var c in line)
-        {
-            if (c == '"') count++;
-        }
-
-        return count;
-    }
+    private static int CountQuotes(string line) => line.Count(static c => c == '"');
 
     /// <summary>Returns whether a trimmed CUE line starts with a descriptor directive keyword.</summary>
     /// <param name="trimmedLine">The trimmed line to inspect.</param>
