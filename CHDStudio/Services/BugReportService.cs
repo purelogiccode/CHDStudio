@@ -186,6 +186,9 @@ internal class BugReportService
         // incomplete user file. Content inspection has already tried every format the app knows.
         "Failed to open PBP file: InvalidHeader",
         "is not a PBP (its header is missing)",
+        // A .cso whose header is missing or damaged is an incomplete or renamed user file; a
+        // CSO that is really another format is routed by content before extraction.
+        "is not a valid CSO image",
         // A PBP whose PSAR block is short is damaged download data; the message tells the user
         // to re-download it. The decoder is not at fault.
         "the PBP's disc data is damaged",
@@ -225,6 +228,11 @@ internal class BugReportService
         "The device is not ready",
         "Could not find a part of the path",
         "The system cannot find the drive specified",
+        // Windows reports a failing disk or bad sector as a device I/O error ("The request
+        // failed due to a fatal device hardware error." / "The request could not be performed
+        // because of an I/O device error."). It is always a storage environment condition.
+        "fatal device hardware error",
+        "I/O device error",
         // Writing into the output folder is denied (root of C:\, "Program Files", read-only
         // drive); the app already shows one actionable dialog per batch start.
         "output folder is not writable",
@@ -413,6 +421,17 @@ internal class BugReportService
                 StringComparison.OrdinalIgnoreCase
             );
         if (isReportableChdSharpDefect) return false;
+
+        // A .cso with a missing or damaged header is a user-data condition; every other
+        // CSOSharp failure stays reportable so genuine decoder bugs still reach the API.
+        if (
+            baseMessage.Contains(
+                "CSOSharp failed to decompress",
+                StringComparison.OrdinalIgnoreCase
+            )
+            && baseMessage.Contains("InvalidHeader", StringComparison.OrdinalIgnoreCase)
+        )
+            return true;
 
         foreach (var pattern in ExcludedMessagePatterns)
         {

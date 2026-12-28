@@ -443,6 +443,27 @@ public class MainWindowHelperTests : IDisposable
         Assert.False(MainWindow.IsMissingDeviceError(errorOutput));
     }
 
+    [Theory]
+    [InlineData("CHD error occurred (main): The request failed due to a fatal device hardware error.")]
+    [InlineData("The request could not be performed because of an I/O device error.")]
+    [InlineData("Input/output error")]
+    [InlineData("read error")]
+    public void IsIoError_StorageIoFailures_ReturnsTrue(string errorOutput)
+    {
+        Assert.True(MainWindow.IsIoError(errorOutput));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("Access denied")]
+    [InlineData("couldn't find bin file")]
+    [InlineData("Error parsing input file")]
+    public void IsIoError_OtherFailures_ReturnsFalse(string? errorOutput)
+    {
+        Assert.False(MainWindow.IsIoError(errorOutput));
+    }
+
     [Fact]
     public void BuildChdmanExtractArgs_ExtractCd_PinsBinAndForces()
     {

@@ -28,6 +28,7 @@ using CHDSharp;
 using CHDSharp.Encoder;
 using CHDSharp.Encoder.Models;
 using CHDSharp.Models;
+using CSOSharp.Models;
 using MDSSharp;
 using PBPSharp;
 using PBPSharp.Models;
@@ -5173,7 +5174,10 @@ internal partial class MainWindow : Window, IDisposable
         return Path.Combine(targetDir, PathUtils.SanitizeFileName(chdBase) + FileExtensions.Chd);
     }
 
-    /// <summary>Decompresses a CSO image to a temporary ISO and converts it to CHD.</summary>
+    /// <summary>
+    ///     Decompresses a CSO image to a temporary ISO and converts it to CHD. A .cso that is not
+    ///     actually a CSO is routed by its content instead.
+    /// </summary>
     /// <param name="inputFile">Full path of the CSO file.</param>
     /// <param name="originalName">File name used in log messages.</param>
     /// <param name="outputFolder">Root of the conversion output folder.</param>
@@ -5204,6 +5208,30 @@ internal partial class MainWindow : Window, IDisposable
         string inputFolder
     )
     {
+        // A .cso that does not begin with CISO/ZISO is not a CSO at all: a renamed ISO or raw CD
+        // dump, an archive, a PBP, or another image. Route it by what its bytes actually are
+        // instead of letting CSOSharp reject it with InvalidHeader as though it were a defect.
+        var kind = DiscImageSignature.Detect(inputFile);
+        if (kind != DiscImageKind.Cso)
+        {
+            return await ProcessMislabelledCsoAsync(
+                inputFile,
+                originalName,
+                inputFolder,
+                outputFolder,
+                kind,
+                tempDirs,
+                token,
+                chdmanPath,
+                outputChd,
+                cores,
+                forceCd,
+                forceDvd,
+                timeoutMinutes,
+                deleteOriginal
+            );
+        }
+
         long csoSize = 0;
         try
         {
@@ -5242,8 +5270,24 @@ internal partial class MainWindow : Window, IDisposable
         );
         if (!result.Success)
         {
-            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            if (
+                result.ErrorMessage.EndsWith(
+                    $": {nameof(CsoError.InvalidHeader)}",
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                // The magic matched but the header is missing or damaged: an incomplete or corrupt
+                // user file, not a CSOSharp defect, so it goes to the activity log only.
+                LogMessage(
+                    $" {originalName} is not a valid CSO image (its header is missing or damaged) — skipping. Re-download the file if it should be a CSO."
+                );
+            }
+            else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
                 LogError($" {result.ErrorMessage}");
+            }
+
             return false;
         }
 
@@ -5273,6 +5317,156 @@ internal partial class MainWindow : Window, IDisposable
             inputFile,
             originalName,
             Path.GetExtension(inputFile).ToLowerInvariant(),
+            inputFolder,
+            outputChd,
+            deleteOriginal,
+            token
+        );
+    }
+
+    /// <summary>
+    ///     Handles a .cso whose content is not a CSO: an archive or PBP is extracted, an ECM/ISZ
+    ///     image is restored, and a plain disc image is converted directly by content.
+    /// </summary>
+    /// <param name="inputFile">Full path of the mislabelled .cso input.</param>
+    /// <param name="originalName">File name used in log messages.</param>
+    /// <param name="inputFolder">Root of the conversion input folder.</param>
+    /// <param name="outputFolder">Root of the conversion output folder.</param>
+    /// <param name="kind">What the file content was detected as.</param>
+    /// <param name="tempDirs">Temp directories to clean up when the file is done.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <param name="chdmanPath">Path of chdman.exe.</param>
+    /// <param name="outputChd">Destination CHD path.</param>
+    /// <param name="cores">Worker threads to give chdman.</param>
+    /// <param name="forceCd">Force the CD verb.</param>
+    /// <param name="forceDvd">Force the DVD verb.</param>
+    /// <param name="timeoutMinutes">Per-file timeout, or null for none.</param>
+    /// <param name="deleteOriginal">Whether to delete the input after a successful conversion.</param>
+    /// <returns>True when the file was converted successfully.</returns>
+    private async Task<bool> ProcessMislabelledCsoAsync(
+        string inputFile,
+        string originalName,
+        string inputFolder,
+        string outputFolder,
+        DiscImageKind kind,
+        List<string> tempDirs,
+        CancellationToken token,
+        string chdmanPath,
+        string outputChd,
+        int cores,
+        bool forceCd,
+        bool forceDvd,
+        int? timeoutMinutes,
+        bool deleteOriginal
+    )
+    {
+        if (DiscImageSignature.IsArchive(kind))
+        {
+            LogMessage(
+                $" {originalName} is named .cso but contains {DiscImageSignature.Describe(kind)}; extracting it instead."
+            );
+            return await ProcessArchiveFileForConversionAsync(
+                inputFile,
+                inputFolder,
+                outputFolder,
+                tempDirs,
+                token,
+                chdmanPath,
+                cores,
+                forceCd,
+                forceDvd,
+                timeoutMinutes,
+                deleteOriginal
+            );
+        }
+
+        if (kind == DiscImageKind.Pbp)
+        {
+            LogMessage(
+                $" {originalName} is named .cso but contains {DiscImageSignature.Describe(kind)}; extracting it instead."
+            );
+            return await ProcessPbpFileForConversionAsync(
+                inputFile,
+                originalName,
+                inputFolder,
+                outputFolder,
+                tempDirs,
+                token,
+                chdmanPath,
+                cores,
+                forceCd,
+                forceDvd,
+                timeoutMinutes,
+                deleteOriginal
+            );
+        }
+
+        var resolved = kind switch
+        {
+            DiscImageKind.Ecm => await ResolveEcmAsync(
+                inputFile,
+                originalName,
+                outputFolder,
+                tempDirs,
+                token
+            ),
+            DiscImageKind.Isz => await ResolveIszAsync(
+                inputFile,
+                originalName,
+                outputFolder,
+                tempDirs,
+                token
+            ),
+            DiscImageKind.Chd => ResolvedInput.Skip(
+                "this file is already a CHD. Copy it to the output folder rather than converting it."
+            ),
+            _ => await ResolveMislabelledContainerAsync(
+                inputFile,
+                originalName,
+                "a CSO compressed image",
+                kind,
+                tempDirs,
+                token
+            )
+        };
+
+        if (resolved.SkipReason is not null)
+        {
+            LogWarning($" {originalName}: {resolved.SkipReason}");
+            return false;
+        }
+
+        if (resolved.PathToConvert is null)
+        {
+            LogWarning($" {originalName}: resolved path is null; skipping.");
+            return false;
+        }
+
+        var outputDir = Path.GetDirectoryName(outputChd) ?? outputFolder;
+        if (!PathUtils.TryCreateDirectory(outputDir, out var outputDirError))
+        {
+            LogError($" Output folder is not available: {outputDir} ({outputDirError}).");
+            return false;
+        }
+
+        UpdateWriteSpeedDisplay(0);
+        var success = await ConvertToChdAsync(
+            chdmanPath,
+            resolved.PathToConvert,
+            outputChd,
+            cores,
+            forceCd,
+            resolved.ForceDvd || forceDvd,
+            timeoutMinutes,
+            token,
+            sourceInputFile: inputFile
+        );
+
+        return await HandleConversionResultAsync(
+            success,
+            inputFile,
+            originalName,
+            FileExtensions.Cso,
             inputFolder,
             outputChd,
             deleteOriginal,
@@ -12034,13 +12228,18 @@ internal partial class MainWindow : Window, IDisposable
     /// <summary>Returns whether chdman's error output indicates an I/O error.</summary>
     /// <param name="errorOutput">Captured chdman error output.</param>
     /// <returns>True when the output mentions an I/O failure.</returns>
-    private static bool IsIoError(string? errorOutput)
+    internal static bool IsIoError(string? errorOutput)
     {
         if (string.IsNullOrEmpty(errorOutput))
             return false;
 
         return errorOutput.Contains("Input/output error", StringComparison.OrdinalIgnoreCase)
                || errorOutput.Contains("I/O error", StringComparison.OrdinalIgnoreCase)
+               || errorOutput.Contains("I/O device error", StringComparison.OrdinalIgnoreCase)
+               || errorOutput.Contains(
+                   "fatal device hardware error",
+                   StringComparison.OrdinalIgnoreCase
+               )
                || errorOutput.Contains("read error", StringComparison.OrdinalIgnoreCase)
                || errorOutput.Contains("write error", StringComparison.OrdinalIgnoreCase);
     }

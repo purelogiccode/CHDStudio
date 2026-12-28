@@ -5,6 +5,20 @@ nav_order: 16
 
 # What's New
 
+## 3.23.3 (2026-12-27)
+
+### Fixes
+
+*   **Mislabelled `.cso` files convert by content.** A `.cso` that does not start with `CISO`/`ZISO` is now sniffed and routed like a mislabelled `.pbp`: archives and PBPs are extracted, ECM/ISZ images are restored, and plain raw-CD or ISO9660 images are converted directly instead of failing with `CSOSharp failed to decompress ...: InvalidHeader`. A CSO whose header is missing or damaged is skipped as incomplete user data with re-download guidance and no bug report; genuine CSOSharp decode failures (`DecompressionError`, `CorruptIndex`, etc.) remain reportable.
+*   **Storage device I/O failures are classified and excluded from bug reports.** chdman reporting a Win32 device error (`The request failed due to a fatal device hardware error.` or `The request could not be performed because of an I/O device error.`) now takes the I/O-error path with failing-disk/disconnected-drive guidance instead of becoming a generic conversion failure and bug report.
+*   **Analyzer and CodeQL maintenance.** Updated Meziantou.Analyzer to 3.0.365 and Roslynator.Analyzers to 5.1.1 across all projects, and narrowed filtered catches plus LINQ cleanup after 3.23.2 (no behavior changes).
+
+### Tests and verification
+
+*   **Test suite:** 1,746 tests pass (1,717 unit, including 47 headless UI test cases, plus 29 integration-tagged tests).
+*   **JetBrains InspectCode:** zero warnings and zero errors (notes only).
+*   **Code scanning:** zero open CodeQL alerts; CI, Docs, CodeQL, Code Quality and Scorecard pass on the release commit.
+
 ## 3.23.2 (2026-12-25)
 
 ### Fixes

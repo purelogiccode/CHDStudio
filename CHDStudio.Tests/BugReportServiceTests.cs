@@ -529,6 +529,19 @@ public class BugReportServiceTests
     [InlineData(
         " Tekken.PBP: the PBP's disc data is damaged (a compressed block ends before a full 16-sector block) — skipping. Re-download the file."
     )]
+    // A .cso with a missing/damaged header is an incomplete or mislabelled user file.
+    [InlineData(" CSOSharp failed to decompress Bomberman.cso: InvalidHeader")]
+    [InlineData(
+        " Bomberman.cso is not a valid CSO image (its header is missing or damaged) — skipping. Re-download the file if it should be a CSO."
+    )]
+    // chdman hitting a failing disk or bad sector reports a Win32 device error.
+    [InlineData(" CHD error occurred (main): The request failed due to a fatal device hardware error.")]
+    [InlineData(
+        " Failed to convert 'Dragon Slayer - The Legend of Heroes II (Japan).cue': CHD error occurred (main): The request failed due to a fatal device hardware error. [encoder diagnostics: encoder=chdman(chdman.exe); command=createcd]"
+    )]
+    [InlineData(
+        " CHD error occurred (main): The request could not be performed because of an I/O device error."
+    )]
     // No default browser / headless session: the app copies the URL instead.
     [InlineData("Failed to open browser: An error occurred trying to start process 'https://example.com' with working directory 'C:\\app'. Class not registered")]
     [InlineData("Error opening URL: https://example.com")]
@@ -579,6 +592,9 @@ public class BugReportServiceTests
     [InlineData(
         "Failed to extract PBP file: Ridge Racer Type 4.PBP (650,000,000 bytes) - Failed to extract disc 1 of 2: DecompressionError (code 8)"
     )]
+    // Real CSOSharp decode failures still reach the bug API.
+    [InlineData(" CSOSharp failed to decompress Bomberman.cso: DecompressionError")]
+    [InlineData(" CSOSharp failed to decompress Bomberman.cso: CorruptIndex")]
     [InlineData("Failed to read hunk 0: Chderrdecompressionerror")]
     // A failed uncompressed recovery is still a genuine encoder failure and must be reported.
     [InlineData(
